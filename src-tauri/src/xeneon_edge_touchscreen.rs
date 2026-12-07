@@ -10,19 +10,21 @@ use std::sync::Mutex;
 use std::time::Duration;
 
 use objc2_core_foundation::{
-    kCFRunLoopDefaultMode, CFArray, CFDictionary, CFIndex, CFNumber, CFRetained, CFRunLoop, CFRunLoopRunResult,
-    CFString,
+    kCFRunLoopDefaultMode, CFDictionary, CFNumber, CFRetained, CFRunLoop, CFRunLoopActivity, CFRunLoopMode,
+    CFRunLoopObserver, CFRunLoopObserverContext, CFRunLoopRunResult, CFString,
 };
 use objc2_io_kit::{
-    kIOHIDMaxInputReportSizeKey, kIOHIDOptionsTypeNone, kIOHIDOptionsTypeSeizeDevice, kIOHIDProductIDKey,
-    kIOHIDVendorIDKey, kIOReturnNotPermitted, kIOReturnSuccess, IOHIDAccessType, IOHIDCheckAccess, IOHIDDevice,
-    IOHIDElement, IOHIDElementType, IOHIDManager, IOHIDReportType, IOHIDRequestAccess, IOHIDRequestType, IOHIDValue,
-    IOPMAssertionDeclareUserActivity, IOPMAssertionID, IOPMUserActiveType, IOReturn,
+    kIOHIDOptionsTypeNone, kIOHIDOptionsTypeSeizeDevice, kIOHIDProductIDKey, kIOHIDVendorIDKey, kIOReturnNotPermitted,
+    kIOReturnSuccess, IOHIDAccessType, IOHIDCheckAccess, IOHIDDevice, IOHIDElementType, IOHIDManager,
+    IOHIDRequestAccess, IOHIDRequestType, IOHIDValue, IOPMAssertionDeclareUserActivity, IOPMAssertionID,
+    IOPMUserActiveType, IOReturn,
 };
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager};
 
-use crate::xeneon_edge_display_and_window::{xeneon_edge_display_size_in_points, SHELF_EDGE_WINDOW_LABEL};
+use crate::xeneon_edge_display_and_window::{
+    xeneon_edge_display_size_in_points, XeneonEdgeDisplaySizeInPoints, SHELF_EDGE_WINDOW_LABEL,
+};
 
 /// USB vendor `0x27C0` and product `0x0859`: the `wch.cn TouchScreen` controller in the Edge.
 const XENEON_EDGE_TOUCH_CONTROLLER_VENDOR_ID: i64 = 10176;
@@ -30,9 +32,6 @@ const XENEON_EDGE_TOUCH_CONTROLLER_PRODUCT_ID: i64 = 2137;
 
 /// The HID thread tries again to seize each interface that it could not seize, at this interval.
 const SEIZE_RETRY_INTERVAL_SECONDS: f64 = 3.0;
-
-/// The size of the input report buffer when the interface does not report `MaxInputReportSize`.
-const DEFAULT_INPUT_REPORT_BUFFER_LENGTH: usize = 64;
 
 // HID usage pages and usages of the elements that carry a touch.
 const HID_PAGE_GENERIC_DESKTOP: u32 = 0x01;
@@ -167,6 +166,70 @@ fn fraction_of_logical_range(value: i64, logical_min: i64, logical_max: i64) -> 
     ((value - logical_min) as f64 / (logical_max - logical_min) as f64).clamp(0.0, 1.0)
 }
 
+/// Groups the values of one interface into reports and gives them to a `XeneonEdgeTouchContactTracker`.
+/// IOKit sends each element value on its own. All values of one report have the same timestamp.
+/// A value with a new timestamp ends the report before it. `end_report` ends the last report.
+/// The tracker needs the `ContactId` of a finger before its other fields, but a report can send the tip switch first.
+/// So each finger collection gives its `ContactId` first, then its other fields in report order.
+#[derive(Debug, Default)]
+pub struct XeneonEdgeTouchReportAssembler {
+    contact_tracker: XeneonEdgeTouchContactTracker,
+    timestamp_of_report_in_progress: Option<u64>,
+    /// The fields of the report in progress, each with the key of its finger collection.
+    fields_of_report_in_progress: Vec<(usize, XeneonEdgeTouchField)>,
+}
+
+impl XeneonEdgeTouchReportAssembler {
+    /// Adds one value. Returns the event of the report before it, if this value starts a new report.
+    pub fn add_touch_field(
+        &mut self,
+        report_timestamp: u64,
+        finger_collection_key: usize,
+        touch_field: XeneonEdgeTouchField,
+    ) -> Option<XeneonEdgeTouchEvent> {
+        let touch_event = match self.timestamp_of_report_in_progress {
+            Some(timestamp_of_report_in_progress) if timestamp_of_report_in_progress != report_timestamp => {
+                self.end_report()
+            }
+            _ => None,
+        };
+        self.timestamp_of_report_in_progress = Some(report_timestamp);
+        self.fields_of_report_in_progress.push((finger_collection_key, touch_field));
+        touch_event
+    }
+
+    /// Ends the report in progress, if there is one, and returns its event.
+    pub fn end_report(&mut self) -> Option<XeneonEdgeTouchEvent> {
+        self.timestamp_of_report_in_progress.take()?;
+        let mut fields_of_report = std::mem::take(&mut self.fields_of_report_in_progress);
+        let mut finger_collection_keys_in_report_order: Vec<usize> = Vec::new();
+        for (finger_collection_key, _) in &fields_of_report {
+            if !finger_collection_keys_in_report_order.contains(finger_collection_key) {
+                finger_collection_keys_in_report_order.push(*finger_collection_key);
+            }
+        }
+        // A stable sort keeps the report order of the fields within each finger collection.
+        fields_of_report.sort_by_key(|(finger_collection_key, touch_field)| {
+            let finger_collection_index = finger_collection_keys_in_report_order
+                .iter()
+                .position(|key| key == finger_collection_key)
+                .unwrap_or(usize::MAX);
+            (finger_collection_index, !matches!(touch_field, XeneonEdgeTouchField::ContactId(_)))
+        });
+        for (_, touch_field) in fields_of_report {
+            self.contact_tracker.apply(touch_field);
+        }
+        self.contact_tracker.apply(XeneonEdgeTouchField::ReportEnd)
+    }
+
+    /// Forgets the report in progress and every contact. Returns an Up when a finger was down.
+    pub fn reset(&mut self) -> Option<XeneonEdgeTouchEvent> {
+        self.timestamp_of_report_in_progress = None;
+        self.fields_of_report_in_progress.clear();
+        self.contact_tracker.reset()
+    }
+}
+
 /// Several interfaces of the controller can report the same finger.
 /// The interface that sends a Down owns the touch until it sends the Up. Events from other interfaces are dropped.
 /// Returns whether to deliver `touch_event` from the interface `touch_interface_id`.
@@ -258,33 +321,12 @@ pub fn start_xeneon_edge_touchscreen(app_handle: AppHandle) {
     }
 }
 
-/// An element of an interface that carries one touch field.
-#[derive(Debug, Clone, Copy, PartialEq)]
-enum XeneonEdgeTouchElementKind {
-    ContactId,
-    X,
-    Y,
-    TipSwitch,
-}
-
-struct XeneonEdgeTouchElement {
-    hid_element: CFRetained<IOHIDElement>,
-    report_id: u32,
-    touch_element_kind: XeneonEdgeTouchElementKind,
-    logical_min: i64,
-    logical_max: i64,
-}
-
 /// One HID interface of the touch controller.
 struct XeneonEdgeTouchInterface {
     touch_interface_id: u64,
     hid_device: CFRetained<IOHIDDevice>,
     last_seize_result: Option<IOReturn>,
-    /// The touch elements in report order. A `ContactId` element comes before the other elements of its finger.
-    touch_elements: Vec<XeneonEdgeTouchElement>,
-    contact_tracker: XeneonEdgeTouchContactTracker,
-    /// IOKit copies each input report into this buffer. It must live while the input report callback is registered.
-    input_report_buffer: Box<[u8]>,
+    touch_report_assembler: XeneonEdgeTouchReportAssembler,
 }
 
 impl XeneonEdgeTouchInterface {
@@ -293,14 +335,17 @@ impl XeneonEdgeTouchInterface {
     }
 }
 
-/// The state of the HID thread. Only the HID thread uses it: in its main loop and in the IOKit callbacks.
+/// The state of the HID thread. Only the HID thread uses it: in its main loop and in the IOKit and run loop callbacks.
+/// The callbacks get it through one context pointer, which `run_xeneon_edge_touchscreen_hid_thread` makes once.
 struct XeneonEdgeTouchscreenHidThread {
     app_handle: AppHandle,
+    hid_thread_run_loop: CFRetained<CFRunLoop>,
+    default_run_loop_mode: &'static CFRunLoopMode,
     touch_interfaces: Vec<XeneonEdgeTouchInterface>,
-    /// Removed interfaces keep their report buffers, because IOKit can still hold a pointer to them. Hot plugging is rare.
-    removed_touch_interfaces: Vec<XeneonEdgeTouchInterface>,
     next_touch_interface_id: u64,
     touch_owning_interface_id: Option<u64>,
+    /// The Edge size at the last delivered event. An Up uses it when the Edge is no longer attached.
+    last_xeneon_edge_display_size: Option<XeneonEdgeDisplaySizeInPoints>,
     user_activity_assertion_id: IOPMAssertionID,
 }
 
@@ -327,33 +372,61 @@ fn run_xeneon_edge_touchscreen_hid_thread(app_handle: AppHandle) {
     let device_matching =
         CFDictionary::<CFString, CFNumber>::from_slices(&[&vendor_id_key, &product_id_key], &[&vendor_id, &product_id]);
 
-    // The IOKit callbacks get this state as their context. The thread runs for the life of the app, so the state is never freed.
-    let hid_thread_state = Box::into_raw(Box::new(XeneonEdgeTouchscreenHidThread {
+    // The thread runs for the life of the app, so the state is never freed.
+    // Every callback gets `hid_thread_context` as its context. No code makes another pointer to the state.
+    let hid_thread_context: *mut c_void = Box::into_raw(Box::new(XeneonEdgeTouchscreenHidThread {
         app_handle,
+        hid_thread_run_loop: hid_thread_run_loop.clone(),
+        default_run_loop_mode,
         touch_interfaces: Vec::new(),
-        removed_touch_interfaces: Vec::new(),
         next_touch_interface_id: 0,
         touch_owning_interface_id: None,
+        last_xeneon_edge_display_size: None,
         user_activity_assertion_id: 0,
-    }));
+    }))
+    .cast();
+
+    // Just before the run loop waits, IOKit has sent every queued value. The observer then ends the last report.
+    let mut report_end_observer_context = CFRunLoopObserverContext {
+        version: 0,
+        info: hid_thread_context,
+        retain: None,
+        release: None,
+        copyDescription: None,
+    };
+    // SAFETY: the callback matches CFRunLoopObserverCallBack. CoreFoundation copies the context during the call.
+    let report_end_observer = unsafe {
+        CFRunLoopObserver::new(
+            None,
+            CFRunLoopActivity::BeforeWaiting.0,
+            true,
+            0,
+            Some(on_xeneon_edge_touch_run_loop_before_waiting),
+            &mut report_end_observer_context,
+        )
+    };
+    match report_end_observer {
+        Some(report_end_observer) => {
+            hid_thread_run_loop.add_observer(Some(&report_end_observer), Some(default_run_loop_mode))
+        }
+        None => eprintln!("xeneon_edge_touchscreen: the run loop observer was not created"),
+    }
 
     // The manager is not opened: this thread opens each interface itself with the seize option.
     let hid_manager = IOHIDManager::new(None, kIOHIDOptionsTypeNone);
     // SAFETY: the matching dictionary has CFString keys and CFNumber values, as IOKit expects.
-    // The callbacks match IOHIDDeviceCallback. The context is the leaked thread state, which lives for the life of the app.
-    // IOKit schedules each matched device on this run loop, so every callback runs on this thread.
+    // The callbacks match IOHIDDeviceCallback. The context is the thread state, which lives for the life of the app.
+    // The manager is scheduled on this run loop, so every callback runs on this thread.
     unsafe {
         hid_manager.set_device_matching(Some(device_matching.as_ref()));
-        hid_manager
-            .register_device_matching_callback(Some(on_xeneon_edge_touch_interface_matched), hid_thread_state.cast());
-        hid_manager
-            .register_device_removal_callback(Some(on_xeneon_edge_touch_interface_removed), hid_thread_state.cast());
+        hid_manager.register_device_matching_callback(Some(on_xeneon_edge_touch_interface_matched), hid_thread_context);
+        hid_manager.register_device_removal_callback(Some(on_xeneon_edge_touch_interface_removed), hid_thread_context);
         hid_manager.schedule_with_run_loop(&hid_thread_run_loop, default_run_loop_mode);
     }
 
-    // SAFETY: as above, every access to the thread state is on this thread.
+    // SAFETY: every access to the thread state is on this thread.
     // No reference from a callback is live outside `run_in_mode`, and none from this loop is live inside it.
-    unsafe { &mut *hid_thread_state }.publish_xeneon_edge_touchscreen_status();
+    unsafe { hid_thread_state(hid_thread_context) }.publish_xeneon_edge_touchscreen_status();
     loop {
         let run_result = CFRunLoop::run_in_mode(Some(default_run_loop_mode), SEIZE_RETRY_INTERVAL_SECONDS, false);
         if run_result == CFRunLoopRunResult::Finished {
@@ -361,73 +434,83 @@ fn run_xeneon_edge_touchscreen_hid_thread(app_handle: AppHandle) {
             std::thread::sleep(Duration::from_secs_f64(SEIZE_RETRY_INTERVAL_SECONDS));
         }
         // SAFETY: see the comment before the loop.
-        unsafe { &mut *hid_thread_state }.seize_each_unseized_touch_interface();
+        unsafe { hid_thread_state(hid_thread_context) }.seize_each_unseized_touch_interface(hid_thread_context);
     }
+}
+
+/// Gives the thread state behind the context pointer.
+///
+/// # Safety
+///
+/// `hid_thread_context` is the pointer that `run_xeneon_edge_touchscreen_hid_thread` makes.
+/// Call this on the HID thread only, and drop the reference before any other code gets the state.
+unsafe fn hid_thread_state<'state>(hid_thread_context: *mut c_void) -> &'state mut XeneonEdgeTouchscreenHidThread {
+    unsafe { &mut *hid_thread_context.cast::<XeneonEdgeTouchscreenHidThread>() }
 }
 
 /// IOKit calls this once for each interface present at start, and once for each interface plugged in later.
 unsafe extern "C-unwind" fn on_xeneon_edge_touch_interface_matched(
-    context: *mut c_void,
+    hid_thread_context: *mut c_void,
     _result: IOReturn,
     _sender: *mut c_void,
     hid_device: NonNull<IOHIDDevice>,
 ) {
-    // SAFETY: the context is the thread state. IOKit calls this on the HID thread, inside `run_in_mode`.
+    // SAFETY: IOKit calls this on the HID thread, inside `run_in_mode`, with the thread's context.
     // IOKit passes a valid device. `retain` keeps it after the callback returns.
     let (hid_thread_state, hid_device) =
-        unsafe { (&mut *context.cast::<XeneonEdgeTouchscreenHidThread>(), CFRetained::retain(hid_device)) };
-    hid_thread_state.add_touch_interface(hid_device);
+        unsafe { (hid_thread_state(hid_thread_context), CFRetained::retain(hid_device)) };
+    hid_thread_state.add_touch_interface(hid_device, hid_thread_context);
 }
 
 unsafe extern "C-unwind" fn on_xeneon_edge_touch_interface_removed(
-    context: *mut c_void,
+    hid_thread_context: *mut c_void,
     _result: IOReturn,
     _sender: *mut c_void,
     hid_device: NonNull<IOHIDDevice>,
 ) {
-    // SAFETY: the context is the thread state. IOKit calls this on the HID thread, inside `run_in_mode`.
-    let hid_thread_state = unsafe { &mut *context.cast::<XeneonEdgeTouchscreenHidThread>() };
+    // SAFETY: IOKit calls this on the HID thread, inside `run_in_mode`, with the thread's context.
+    let hid_thread_state = unsafe { hid_thread_state(hid_thread_context) };
     hid_thread_state.remove_touch_interface(hid_device.as_ptr().cast());
 }
 
-/// The sender is the interface that sent the report. The report buffer is not read: the element values hold the report.
-unsafe extern "C-unwind" fn on_xeneon_edge_touch_input_report(
-    context: *mut c_void,
+/// IOKit calls this for each element value of each input report. The sender is the interface that sent it.
+unsafe extern "C-unwind" fn on_xeneon_edge_touch_input_value(
+    hid_thread_context: *mut c_void,
     _result: IOReturn,
     sender: *mut c_void,
-    _report_type: IOHIDReportType,
-    report_id: u32,
-    _report: NonNull<u8>,
-    _report_length: CFIndex,
+    hid_value: NonNull<IOHIDValue>,
 ) {
-    // SAFETY: the context is the thread state. IOKit calls this on the HID thread, inside `run_in_mode`.
-    let hid_thread_state = unsafe { &mut *context.cast::<XeneonEdgeTouchscreenHidThread>() };
-    hid_thread_state.handle_input_report(sender.cast_const(), report_id);
+    // SAFETY: IOKit calls this on the HID thread, inside `run_in_mode`, with the thread's context.
+    // IOKit passes a valid value for the length of the call.
+    let (hid_thread_state, hid_value) = unsafe { (hid_thread_state(hid_thread_context), hid_value.as_ref()) };
+    hid_thread_state.handle_input_value(sender.cast_const(), hid_value);
+}
+
+/// CoreFoundation calls this just before the HID run loop waits. It ends the last report of each interface.
+unsafe extern "C-unwind" fn on_xeneon_edge_touch_run_loop_before_waiting(
+    _observer: *mut CFRunLoopObserver,
+    _activity: CFRunLoopActivity,
+    hid_thread_context: *mut c_void,
+) {
+    // SAFETY: the observer runs on the HID run loop, inside `run_in_mode`, with the thread's context.
+    let hid_thread_state = unsafe { hid_thread_state(hid_thread_context) };
+    hid_thread_state.end_report_of_each_touch_interface();
 }
 
 impl XeneonEdgeTouchscreenHidThread {
-    fn add_touch_interface(&mut self, hid_device: CFRetained<IOHIDDevice>) {
+    fn add_touch_interface(&mut self, hid_device: CFRetained<IOHIDDevice>, hid_thread_context: *mut c_void) {
         let hid_device_pointer = CFRetained::as_ptr(&hid_device).as_ptr().cast_const().cast::<c_void>();
         if self.touch_interface_index(hid_device_pointer).is_some() {
             return;
         }
-        let input_report_buffer_length = hid_device
-            .property(&CFString::from_str(kIOHIDMaxInputReportSizeKey.to_str().unwrap_or("MaxInputReportSize")))
-            .and_then(|property| property.downcast::<CFNumber>().ok())
-            .and_then(|max_input_report_size| max_input_report_size.as_i64())
-            .and_then(|max_input_report_size| usize::try_from(max_input_report_size).ok())
-            .filter(|max_input_report_size| *max_input_report_size > 0)
-            .unwrap_or(DEFAULT_INPUT_REPORT_BUFFER_LENGTH);
         self.touch_interfaces.push(XeneonEdgeTouchInterface {
             touch_interface_id: self.next_touch_interface_id,
             hid_device,
             last_seize_result: None,
-            touch_elements: Vec::new(),
-            contact_tracker: XeneonEdgeTouchContactTracker::default(),
-            input_report_buffer: vec![0; input_report_buffer_length].into_boxed_slice(),
+            touch_report_assembler: XeneonEdgeTouchReportAssembler::default(),
         });
         self.next_touch_interface_id += 1;
-        self.seize_each_unseized_touch_interface();
+        self.seize_each_unseized_touch_interface(hid_thread_context);
     }
 
     fn remove_touch_interface(&mut self, hid_device_pointer: *const c_void) {
@@ -435,13 +518,18 @@ impl XeneonEdgeTouchscreenHidThread {
             return;
         };
         let mut touch_interface = self.touch_interfaces.remove(touch_interface_index);
-        if let Some(touch_event) = touch_interface.contact_tracker.reset() {
+        if let Some(touch_event) = touch_interface.touch_report_assembler.reset() {
             self.deliver_touch_event(touch_interface.touch_interface_id, touch_event);
         }
         if touch_interface.is_seized() {
+            // SAFETY: this thread scheduled the device on this run loop and mode when it seized the device.
+            unsafe {
+                touch_interface
+                    .hid_device
+                    .unschedule_from_run_loop(&self.hid_thread_run_loop, self.default_run_loop_mode);
+            }
             touch_interface.hid_device.close(kIOHIDOptionsTypeNone);
         }
-        self.removed_touch_interfaces.push(touch_interface);
         self.publish_xeneon_edge_touchscreen_status();
     }
 
@@ -452,8 +540,7 @@ impl XeneonEdgeTouchscreenHidThread {
     }
 
     /// Opens each interface that is not seized with the seize option, then publishes the status.
-    fn seize_each_unseized_touch_interface(&mut self) {
-        let hid_thread_state_pointer: *mut c_void = (self as *mut Self).cast();
+    fn seize_each_unseized_touch_interface(&mut self, hid_thread_context: *mut c_void) {
         for touch_interface in self.touch_interfaces.iter_mut().filter(|touch_interface| !touch_interface.is_seized()) {
             let seize_result = touch_interface.hid_device.open(kIOHIDOptionsTypeSeizeDevice);
             if touch_interface.last_seize_result != Some(seize_result) {
@@ -466,57 +553,99 @@ impl XeneonEdgeTouchscreenHidThread {
             if seize_result != kIOReturnSuccess {
                 continue;
             }
-            // The element list needs the open interface, so this thread reads it after the seize.
-            touch_interface.touch_elements = read_touch_elements(&touch_interface.hid_device);
-            let input_report_buffer = NonNull::from(&mut touch_interface.input_report_buffer[0]);
-            // SAFETY: the buffer lives in the interface, which this thread keeps for the life of the app.
-            // The context is the thread state, which lives for the life of the app.
+            // SAFETY: the callback matches IOHIDValueCallback. The context is the thread state, which lives for the
+            // life of the app. Scheduling on this thread's run loop makes IOKit call it on this thread.
             unsafe {
-                touch_interface.hid_device.register_input_report_callback(
-                    input_report_buffer,
-                    touch_interface.input_report_buffer.len() as CFIndex,
-                    Some(on_xeneon_edge_touch_input_report),
-                    hid_thread_state_pointer,
-                );
+                touch_interface
+                    .hid_device
+                    .register_input_value_callback(Some(on_xeneon_edge_touch_input_value), hid_thread_context);
+                touch_interface
+                    .hid_device
+                    .schedule_with_run_loop(&self.hid_thread_run_loop, self.default_run_loop_mode);
             }
         }
         self.publish_xeneon_edge_touchscreen_status();
     }
 
-    /// Reads the touch elements of the report from the interface and gives them to its tracker in report order.
-    fn handle_input_report(&mut self, hid_device_pointer: *const c_void, report_id: u32) {
+    /// Gives a touch value to the report assembler of its interface. Values of other elements are ignored.
+    fn handle_input_value(&mut self, hid_device_pointer: *const c_void, hid_value: &IOHIDValue) {
         let Some(touch_interface_index) = self.touch_interface_index(hid_device_pointer) else {
             return;
         };
-        let touch_interface = &mut self.touch_interfaces[touch_interface_index];
-        for touch_element in
-            touch_interface.touch_elements.iter().filter(|touch_element| touch_element.report_id == report_id)
-        {
-            let Some(element_value) = read_element_value(&touch_interface.hid_device, &touch_element.hid_element)
-            else {
-                continue;
-            };
-            let (logical_min, logical_max) = (touch_element.logical_min, touch_element.logical_max);
-            let touch_field = match touch_element.touch_element_kind {
-                XeneonEdgeTouchElementKind::ContactId => XeneonEdgeTouchField::ContactId(element_value),
-                XeneonEdgeTouchElementKind::X => {
-                    XeneonEdgeTouchField::X { value: element_value, logical_min, logical_max }
-                }
-                XeneonEdgeTouchElementKind::Y => {
-                    XeneonEdgeTouchField::Y { value: element_value, logical_min, logical_max }
-                }
-                XeneonEdgeTouchElementKind::TipSwitch => XeneonEdgeTouchField::TipSwitch(element_value != 0),
-            };
-            touch_interface.contact_tracker.apply(touch_field);
+        let hid_element = hid_value.element();
+        let is_input_element = matches!(
+            hid_element.r#type(),
+            IOHIDElementType::Input_Misc | IOHIDElementType::Input_Button | IOHIDElementType::Input_Axis
+        );
+        if !is_input_element {
+            return;
         }
+        let element_value = hid_value.integer_value() as i64;
+        let (logical_min, logical_max) = (hid_element.logical_min() as i64, hid_element.logical_max() as i64);
+        let touch_field = match (hid_element.usage_page(), hid_element.usage()) {
+            (HID_PAGE_GENERIC_DESKTOP, HID_USAGE_X) => {
+                XeneonEdgeTouchField::X { value: element_value, logical_min, logical_max }
+            }
+            (HID_PAGE_GENERIC_DESKTOP, HID_USAGE_Y) => {
+                XeneonEdgeTouchField::Y { value: element_value, logical_min, logical_max }
+            }
+            (HID_PAGE_DIGITIZER, HID_USAGE_TIP_SWITCH) | (HID_PAGE_BUTTON, HID_USAGE_BUTTON_1) => {
+                XeneonEdgeTouchField::TipSwitch(element_value != 0)
+            }
+            (HID_PAGE_DIGITIZER, HID_USAGE_CONTACT_IDENTIFIER) => XeneonEdgeTouchField::ContactId(element_value),
+            _ => return,
+        };
+        // The parent collection of the element is the finger collection that the value describes.
+        let finger_collection_key = hid_element
+            .parent()
+            .map_or(0, |finger_collection| CFRetained::as_ptr(&finger_collection).as_ptr() as usize);
+        let touch_interface = &mut self.touch_interfaces[touch_interface_index];
         let touch_interface_id = touch_interface.touch_interface_id;
-        if let Some(touch_event) = touch_interface.contact_tracker.apply(XeneonEdgeTouchField::ReportEnd) {
+        if let Some(touch_event) = touch_interface.touch_report_assembler.add_touch_field(
+            hid_value.time_stamp(),
+            finger_collection_key,
+            touch_field,
+        ) {
             self.deliver_touch_event(touch_interface_id, touch_event);
         }
     }
 
-    /// Sends the event to `shelf_edge` in CSS pixels, if the interface owns the touch and the Edge is attached.
+    fn end_report_of_each_touch_interface(&mut self) {
+        let touch_events: Vec<(u64, XeneonEdgeTouchEvent)> = self
+            .touch_interfaces
+            .iter_mut()
+            .filter_map(|touch_interface| {
+                let touch_event = touch_interface.touch_report_assembler.end_report()?;
+                Some((touch_interface.touch_interface_id, touch_event))
+            })
+            .collect();
+        for (touch_interface_id, touch_event) in touch_events {
+            self.deliver_touch_event(touch_interface_id, touch_event);
+        }
+    }
+
+    /// Sends the event to `shelf_edge` in CSS pixels, if the interface owns the touch.
+    /// A Down needs the Edge to be attached. An Up always follows a delivered Down, with the last known size if necessary.
     fn deliver_touch_event(&mut self, touch_interface_id: u64, touch_event: XeneonEdgeTouchEvent) {
+        let xeneon_edge_display_size = xeneon_edge_display_size_in_points(&self.app_handle);
+        if xeneon_edge_display_size.is_some() {
+            self.last_xeneon_edge_display_size = xeneon_edge_display_size;
+        }
+        let (touch_phase, x_fraction, y_fraction, xeneon_edge_display_size) = match touch_event {
+            XeneonEdgeTouchEvent::Down { x_fraction, y_fraction } => {
+                (XeneonEdgeTouchPhase::Down, x_fraction, y_fraction, xeneon_edge_display_size)
+            }
+            XeneonEdgeTouchEvent::Move { x_fraction, y_fraction } => {
+                (XeneonEdgeTouchPhase::Move, x_fraction, y_fraction, xeneon_edge_display_size)
+            }
+            XeneonEdgeTouchEvent::Up { x_fraction, y_fraction } => {
+                (XeneonEdgeTouchPhase::Up, x_fraction, y_fraction, self.last_xeneon_edge_display_size)
+            }
+        };
+        // A Down without the Edge is dropped before it takes the touch, so no Up follows it.
+        if matches!(touch_phase, XeneonEdgeTouchPhase::Down) && xeneon_edge_display_size.is_none() {
+            return;
+        }
         if !take_touch_event_from_owning_touch_interface(
             &mut self.touch_owning_interface_id,
             touch_interface_id,
@@ -524,21 +653,12 @@ impl XeneonEdgeTouchscreenHidThread {
         ) {
             return;
         }
-        let (touch_phase, x_fraction, y_fraction) = match touch_event {
-            XeneonEdgeTouchEvent::Down { x_fraction, y_fraction } => {
-                (XeneonEdgeTouchPhase::Down, x_fraction, y_fraction)
-            }
-            XeneonEdgeTouchEvent::Move { x_fraction, y_fraction } => {
-                (XeneonEdgeTouchPhase::Move, x_fraction, y_fraction)
-            }
-            XeneonEdgeTouchEvent::Up { x_fraction, y_fraction } => (XeneonEdgeTouchPhase::Up, x_fraction, y_fraction),
+        let Some(xeneon_edge_display_size) = xeneon_edge_display_size else {
+            return;
         };
         if matches!(touch_phase, XeneonEdgeTouchPhase::Down) {
             self.declare_user_activity();
         }
-        let Some(xeneon_edge_display_size) = xeneon_edge_display_size_in_points(&self.app_handle) else {
-            return;
-        };
         let xeneon_edge_touch_payload = XeneonEdgeTouchPayload {
             touch_phase,
             touch_x: x_fraction * xeneon_edge_display_size.width_in_points,
@@ -583,71 +703,6 @@ impl XeneonEdgeTouchscreenHidThread {
             "xeneon_edge_touchscreen_status",
             xeneon_edge_touchscreen_status,
         );
-    }
-}
-
-/// Returns the input elements of the interface that carry a touch field, in report order.
-/// Within each finger collection, the `ContactId` element comes first, because it selects the contact of the other fields.
-fn read_touch_elements(hid_device: &IOHIDDevice) -> Vec<XeneonEdgeTouchElement> {
-    // SAFETY: no matching dictionary. IOKit returns an array of IOHIDElement.
-    let Some(hid_elements) = (unsafe { hid_device.matching_elements(None, kIOHIDOptionsTypeNone) }) else {
-        return Vec::new();
-    };
-    // SAFETY: IOHIDDeviceCopyMatchingElements returns an array whose items are all IOHIDElement.
-    let hid_elements = unsafe { CFRetained::cast_unchecked::<CFArray<IOHIDElement>>(hid_elements) };
-    let mut touch_elements_by_collection: Vec<(*const IOHIDElement, Vec<XeneonEdgeTouchElement>)> = Vec::new();
-    for hid_element in hid_elements.iter() {
-        let is_input_element = matches!(
-            hid_element.r#type(),
-            IOHIDElementType::Input_Misc | IOHIDElementType::Input_Button | IOHIDElementType::Input_Axis
-        );
-        let touch_element_kind = match (hid_element.usage_page(), hid_element.usage()) {
-            (HID_PAGE_GENERIC_DESKTOP, HID_USAGE_X) => XeneonEdgeTouchElementKind::X,
-            (HID_PAGE_GENERIC_DESKTOP, HID_USAGE_Y) => XeneonEdgeTouchElementKind::Y,
-            (HID_PAGE_DIGITIZER, HID_USAGE_TIP_SWITCH) | (HID_PAGE_BUTTON, HID_USAGE_BUTTON_1) => {
-                XeneonEdgeTouchElementKind::TipSwitch
-            }
-            (HID_PAGE_DIGITIZER, HID_USAGE_CONTACT_IDENTIFIER) => XeneonEdgeTouchElementKind::ContactId,
-            _ => continue,
-        };
-        if !is_input_element {
-            continue;
-        }
-        let collection_pointer =
-            hid_element.parent().map_or(std::ptr::null(), |parent| CFRetained::as_ptr(&parent).as_ptr().cast_const());
-        let touch_element = XeneonEdgeTouchElement {
-            report_id: hid_element.report_id(),
-            touch_element_kind,
-            logical_min: hid_element.logical_min() as i64,
-            logical_max: hid_element.logical_max() as i64,
-            hid_element,
-        };
-        match touch_elements_by_collection.iter_mut().find(|(pointer, _)| *pointer == collection_pointer) {
-            Some((_, touch_elements)) => touch_elements.push(touch_element),
-            None => touch_elements_by_collection.push((collection_pointer, vec![touch_element])),
-        }
-    }
-    touch_elements_by_collection
-        .into_iter()
-        .flat_map(|(_, mut touch_elements)| {
-            // A stable sort keeps the report order of the other elements.
-            touch_elements
-                .sort_by_key(|touch_element| touch_element.touch_element_kind != XeneonEdgeTouchElementKind::ContactId);
-            touch_elements
-        })
-        .collect()
-}
-
-/// Reads the value of an input element from the last report of the interface.
-fn read_element_value(hid_device: &IOHIDDevice, hid_element: &IOHIDElement) -> Option<i64> {
-    let mut hid_value = NonNull::<IOHIDValue>::dangling();
-    // SAFETY: IOKit writes a valid IOHIDValue into `hid_value` when it returns kIOReturnSuccess.
-    // The device owns the value, so this function reads it at once and does not keep it.
-    unsafe {
-        if hid_device.value(hid_element, NonNull::from(&mut hid_value)) != kIOReturnSuccess {
-            return None;
-        }
-        Some(hid_value.as_ref().integer_value() as i64)
     }
 }
 
@@ -756,6 +811,101 @@ mod tests {
     fn reset_without_finger_emits_nothing() {
         let mut contact_tracker = XeneonEdgeTouchContactTracker::default();
         assert_eq!(contact_tracker.reset(), None);
+    }
+
+    const FINGER_COLLECTION_KEY: usize = 7;
+
+    /// Adds the fields of one report with one timestamp and returns every event that the additions produce.
+    fn add_report(
+        touch_report_assembler: &mut XeneonEdgeTouchReportAssembler,
+        report_timestamp: u64,
+        fields: &[XeneonEdgeTouchField],
+    ) -> Vec<XeneonEdgeTouchEvent> {
+        fields
+            .iter()
+            .filter_map(|field| touch_report_assembler.add_touch_field(report_timestamp, FINGER_COLLECTION_KEY, *field))
+            .collect()
+    }
+
+    fn tip_report(tip_down: bool, x_value: i64, y_value: i64) -> [XeneonEdgeTouchField; 3] {
+        [XeneonEdgeTouchField::TipSwitch(tip_down), x(x_value), y(y_value)]
+    }
+
+    #[test]
+    fn new_timestamp_ends_the_report_before_it() {
+        let mut touch_report_assembler = XeneonEdgeTouchReportAssembler::default();
+        assert_eq!(add_report(&mut touch_report_assembler, 1, &tip_report(true, 100, 200)), vec![]);
+        assert_eq!(
+            add_report(&mut touch_report_assembler, 2, &tip_report(true, 100, 200)),
+            vec![XeneonEdgeTouchEvent::Down { x_fraction: fraction(100), y_fraction: fraction(200) }]
+        );
+    }
+
+    #[test]
+    fn end_report_ends_the_last_report() {
+        let mut touch_report_assembler = XeneonEdgeTouchReportAssembler::default();
+        add_report(&mut touch_report_assembler, 1, &tip_report(true, 100, 200));
+        assert_eq!(
+            touch_report_assembler.end_report(),
+            Some(XeneonEdgeTouchEvent::Down { x_fraction: fraction(100), y_fraction: fraction(200) })
+        );
+        assert_eq!(touch_report_assembler.end_report(), None);
+    }
+
+    #[test]
+    fn short_tap_in_two_queued_reports_gives_down_then_up() {
+        let mut touch_report_assembler = XeneonEdgeTouchReportAssembler::default();
+        let mut touch_events = add_report(&mut touch_report_assembler, 1, &tip_report(true, 100, 200));
+        touch_events.extend(add_report(&mut touch_report_assembler, 2, &tip_report(false, 100, 200)));
+        touch_events.extend(touch_report_assembler.end_report());
+        assert_eq!(
+            touch_events,
+            vec![
+                XeneonEdgeTouchEvent::Down { x_fraction: fraction(100), y_fraction: fraction(200) },
+                XeneonEdgeTouchEvent::Up { x_fraction: fraction(100), y_fraction: fraction(200) },
+            ]
+        );
+    }
+
+    #[test]
+    fn tip_switch_before_contact_id_applies_to_that_contact() {
+        let mut touch_report_assembler = XeneonEdgeTouchReportAssembler::default();
+        let fields = [XeneonEdgeTouchField::TipSwitch(true), XeneonEdgeTouchField::ContactId(5), x(100), y(200)];
+        add_report(&mut touch_report_assembler, 1, &fields);
+        assert_eq!(
+            touch_report_assembler.end_report(),
+            Some(XeneonEdgeTouchEvent::Down { x_fraction: fraction(100), y_fraction: fraction(200) })
+        );
+    }
+
+    #[test]
+    fn each_finger_collection_keeps_its_own_fields() {
+        let mut touch_report_assembler = XeneonEdgeTouchReportAssembler::default();
+        let first_finger = [XeneonEdgeTouchField::TipSwitch(true), XeneonEdgeTouchField::ContactId(2), x(300), y(300)];
+        let second_finger = [XeneonEdgeTouchField::TipSwitch(true), XeneonEdgeTouchField::ContactId(1), x(100), y(100)];
+        for field in first_finger {
+            touch_report_assembler.add_touch_field(1, 10, field);
+        }
+        for field in second_finger {
+            touch_report_assembler.add_touch_field(1, 20, field);
+        }
+        assert_eq!(
+            touch_report_assembler.end_report(),
+            Some(XeneonEdgeTouchEvent::Down { x_fraction: fraction(100), y_fraction: fraction(100) })
+        );
+    }
+
+    #[test]
+    fn assembler_reset_drops_the_report_in_progress_and_emits_up() {
+        let mut touch_report_assembler = XeneonEdgeTouchReportAssembler::default();
+        add_report(&mut touch_report_assembler, 1, &tip_report(true, 100, 200));
+        touch_report_assembler.end_report();
+        add_report(&mut touch_report_assembler, 2, &tip_report(true, 900, 900));
+        assert_eq!(
+            touch_report_assembler.reset(),
+            Some(XeneonEdgeTouchEvent::Up { x_fraction: fraction(100), y_fraction: fraction(200) })
+        );
+        assert_eq!(touch_report_assembler.end_report(), None);
     }
 
     const ANY_TOUCH_POSITION: (f64, f64) = (0.5, 0.5);
