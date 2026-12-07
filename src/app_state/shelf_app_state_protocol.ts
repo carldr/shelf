@@ -1,0 +1,86 @@
+import type { AlbumTrack } from "../library/album_tracks";
+import type { SavedAlbum } from "../library/saved_album";
+import type { SavedAlbumSortOrder } from "../library/saved_album_sort_order";
+import type { SpotifyNowPlayingTrack } from "../spotify/spotify_now_playing_poller";
+
+/**
+ * The events between the hidden `shelf_app_state` window, which owns the app state,
+ * and the shelf windows, which show it. The owner broadcasts state changes with `emit`.
+ * A shelf window sends a request with `emitTo("shelf_app_state", ...)`. The owner answers with `emitTo(window_label, ...)`.
+ */
+
+export type ShelfWindowLabel = "shelf_popup" | "shelf_edge";
+
+export interface ShelfLibraryState {
+  sorted_saved_albums: SavedAlbum[];
+  saved_album_sort_order: SavedAlbumSortOrder;
+  demo_mode_enabled: boolean;
+  /** False when no Spotify account is connected and demo mode is off. */
+  album_view_available: boolean;
+}
+
+export interface ShelfSyncState {
+  sync_status_text: string;
+  sync_progress_text: string | null;
+}
+
+export interface ShelfNowPlayingState {
+  /** The current track, playing or paused. A view marks the album only when `is_playing` is true. */
+  now_playing_track: SpotifyNowPlayingTrack | null;
+}
+
+export interface ShelfAccountState {
+  spotify_client_id: string | null;
+  connected_spotify_display_name: string | null;
+  demo_mode_enabled: boolean;
+  start_at_login: boolean;
+  connection_status_message: string | null;
+}
+
+/** The reply value of the `get_state_snapshot` request. */
+export interface ShelfAppStateSnapshot {
+  library: ShelfLibraryState;
+  sync: ShelfSyncState;
+  now_playing: ShelfNowPlayingState;
+  account: ShelfAccountState;
+}
+
+export const SHELF_LIBRARY_CHANGED_EVENT = "shelf_library_changed";
+export const SHELF_SYNC_STATE_CHANGED_EVENT = "shelf_sync_state_changed";
+export const SHELF_NOW_PLAYING_CHANGED_EVENT = "shelf_now_playing_changed";
+export const SHELF_ACCOUNT_STATE_CHANGED_EVENT = "shelf_account_state_changed";
+
+/** Window to owner. */
+export const SHELF_APP_STATE_REQUEST_EVENT = "shelf_app_state_request";
+
+/** Owner to one window. Each request gets exactly one reply. */
+export const SHELF_APP_STATE_REPLY_EVENT = "shelf_app_state_reply";
+
+/** Owner to the window that asked, for playback errors and the demo-mode notice. Payload: `ShelfWindowMessage`. */
+export const SHELF_WINDOW_MESSAGE_EVENT = "shelf_window_message";
+
+export interface ShelfWindowMessage {
+  message_text: string;
+}
+
+/** `load_album_tracks` replies with the tracks from `start_offset` on. */
+export type ShelfAppStateRequestBody =
+  | { request_kind: "get_state_snapshot" }
+  | { request_kind: "play_album"; spotify_album_id: string }
+  | { request_kind: "play_album_track"; spotify_album_id: string; album_track: AlbumTrack }
+  | { request_kind: "load_album_tracks"; spotify_album_id: string; start_offset: number }
+  | { request_kind: "sync_library" }
+  | { request_kind: "change_sort_order"; saved_album_sort_order: SavedAlbumSortOrder }
+  | { request_kind: "connect_spotify"; spotify_client_id: string }
+  | { request_kind: "disconnect_spotify" }
+  | { request_kind: "try_demo" }
+  | { request_kind: "change_start_at_login"; start_at_login: boolean }
+  | { request_kind: "shelf_window_visibility_changed"; shelf_window_visible: boolean }
+  | { request_kind: "poll_now_playing" };
+
+export type ShelfAppStateRequest = { request_id: string; window_label: ShelfWindowLabel } & ShelfAppStateRequestBody;
+
+export type ShelfAppStateReply = { request_id: string } & (
+  | { reply_ok: true; reply_value: unknown }
+  | { reply_ok: false; reply_error_message: string }
+);
