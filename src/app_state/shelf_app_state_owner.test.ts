@@ -17,6 +17,8 @@ import {
   type ShelfAppStateRequest,
   type ShelfAppStateRequestBody,
   type ShelfAppStateSnapshot,
+  type ShelfLibraryState,
+  type ShelfSyncState,
   type ShelfWindowLabel,
 } from "./shelf_app_state_protocol";
 import {
@@ -187,6 +189,29 @@ describe("ShelfAppStateOwner", () => {
       SHELF_LIBRARY_CHANGED_EVENT,
       null,
     ]);
+  });
+
+  it("failed_sync_reports_the_failure_once_and_keeps_the_synced_date_for_the_library_view", async () => {
+    const stored_library = create_fresh_saved_albums_library([create_saved_album("album_1", "2024-01-01T00:00:00Z")]);
+    const { owner, send_request, broadcast_events } = create_owner_with_fakes({
+      load_saved_albums_library: async () => stored_library,
+      sync_saved_albums_library: async () => {
+        throw new Error("Spotify is down");
+      },
+    });
+    await owner.start();
+    broadcast_events.length = 0;
+    await send_request("shelf_popup", { request_kind: "sync_library" }).handled;
+    const last_sync_state = broadcast_events
+      .filter((broadcast_event) => broadcast_event.event_name === SHELF_SYNC_STATE_CHANGED_EVENT)
+      .at(-1)!.payload as ShelfSyncState;
+    expect(last_sync_state).toEqual({ sync_status_text: "Sync failed: Spotify is down", sync_progress_text: null });
+    const last_library_state = broadcast_events
+      .filter((broadcast_event) => broadcast_event.event_name === SHELF_LIBRARY_CHANGED_EVENT)
+      .at(-1)!.payload as ShelfLibraryState;
+    expect(last_library_state.library_status_text).toBe(
+      `Synced ${new Date(stored_library.synced_at).toLocaleString()}`,
+    );
   });
 
   it("second_sync_request_during_sync_does_nothing", async () => {

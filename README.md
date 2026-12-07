@@ -135,6 +135,7 @@ src/                                   TypeScript frontend
     shelf_app_state_owner.ts           Settings, Spotify session, library, sync, playback, now-playing poll
     shelf_app_state_protocol.ts        Events and requests between the owner and the shelf windows
     shelf_app_state_request_client.ts  Sends a shelf window's requests and matches the replies
+    shelf_window_visibility_reporter.ts  Counts a shelf window as visible while it shows its shelf view
   app_settings_store.ts                app_settings.json
   start_at_login.ts                    Registers or removes the login item
   spotify/

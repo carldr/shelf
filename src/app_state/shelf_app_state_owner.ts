@@ -87,7 +87,7 @@ interface ConnectedSpotifyAccount {
 const HOVER_NOW_PLAYING_POLL_REUSE_MS = 2_500;
 
 const DEMO_PLAYBACK_NOTICE_TEXT = "This is the demo library. Connect Spotify in Settings to play your own albums.";
-const DEMO_SYNC_STATUS_TEXT = "Demo library. Connect Spotify in Settings to see your own albums.";
+const DEMO_LIBRARY_STATUS_TEXT = "Demo library. Connect Spotify in Settings to see your own albums.";
 
 function describe_error(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
@@ -107,6 +107,7 @@ export class ShelfAppStateOwner {
   private connection_status_message: string | null = null;
   private library_sync_in_progress = false;
   private library_sync_progress_text = "";
+  /** The result of the last sync. */
   private sync_status_text = "";
   /** Tracks past those stored at sync, read from Spotify on a spin and kept until Shelf quits. */
   private readonly remaining_album_tracks_by_spotify_album_id = new Map<string, Promise<AlbumTrack[]>>();
@@ -188,7 +189,7 @@ export class ShelfAppStateOwner {
       this.connection_status_message = describe_error(start_error);
       return;
     }
-    this.load_stored_library(await this.owner_dependencies.load_saved_albums_library());
+    this.saved_albums_library = await this.owner_dependencies.load_saved_albums_library();
     if (is_saved_albums_library_stale(this.saved_albums_library, this.owner_dependencies.now_ms())) {
       // Starts before the shelf shows, so the shelf opens behind the sync spinner.
       void this.sync_library();
@@ -259,7 +260,17 @@ export class ShelfAppStateOwner {
       saved_album_sort_order: this.app_settings.saved_album_sort_order,
       demo_mode_enabled: this.app_settings.demo_mode_enabled,
       album_view_available: this.connected_spotify_account !== null || this.app_settings.demo_mode_enabled,
+      library_status_text: this.library_status_text(),
     };
+  }
+
+  private library_status_text(): string {
+    if (this.app_settings.demo_mode_enabled) {
+      return DEMO_LIBRARY_STATUS_TEXT;
+    }
+    return this.saved_albums_library
+      ? `Synced ${new Date(this.saved_albums_library.synced_at).toLocaleString()}`
+      : "";
   }
 
   private sync_state(): ShelfSyncState {
@@ -368,7 +379,7 @@ export class ShelfAppStateOwner {
       await this.owner_dependencies.save_app_settings(this.app_settings);
     }
     // The new login can be a different Spotify account, so the stored library is synced again.
-    this.load_stored_library(await this.owner_dependencies.load_saved_albums_library());
+    this.saved_albums_library = await this.owner_dependencies.load_saved_albums_library();
     void this.sync_library();
     this.update_now_playing_poll_interval();
     this.broadcast_account_state();
@@ -390,7 +401,6 @@ export class ShelfAppStateOwner {
     this.load_demo_library();
     this.connection_status_message = null;
     this.broadcast_account_state();
-    this.broadcast_sync_state();
     this.broadcast_library_state();
   }
 
@@ -400,14 +410,6 @@ export class ShelfAppStateOwner {
       synced_at: new Date(this.owner_dependencies.now_ms()).toISOString(),
       saved_albums: generate_demo_saved_albums(),
     };
-    this.sync_status_text = DEMO_SYNC_STATUS_TEXT;
-  }
-
-  private load_stored_library(saved_albums_library: SavedAlbumsLibrary | null): void {
-    this.saved_albums_library = saved_albums_library;
-    this.sync_status_text = saved_albums_library
-      ? `Synced ${new Date(saved_albums_library.synced_at).toLocaleString()}`
-      : "";
   }
 
   /** Reads the album's tracks from `start_offset` on, once per album until Shelf quits. A failed read is tried again next time. */

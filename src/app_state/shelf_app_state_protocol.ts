@@ -17,9 +17,15 @@ export interface ShelfLibraryState {
   demo_mode_enabled: boolean;
   /** False when no Spotify account is connected and demo mode is off. */
   album_view_available: boolean;
+  /**
+   * "Synced <date of the stored library>", the demo notice, or empty without a library.
+   * A shelf view shows it each time it opens while no sync runs.
+   */
+  library_status_text: string;
 }
 
 export interface ShelfSyncState {
+  /** The result of the last sync: "Synced <date>" or "Sync failed: <reason>". Empty before the first sync. */
   sync_status_text: string;
   sync_progress_text: string | null;
 }
