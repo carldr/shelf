@@ -117,6 +117,25 @@ export class ShelfAlbumSpinLayer {
     return this.settled_open_album !== null && this.spin_stage === null;
   }
 
+  /** Whether `node` is the spin button or is in it. */
+  is_in_spin_button(node: Node): boolean {
+    return this.spin_button.contains(node);
+  }
+
+  /** Whether `node` is in the turned album. A case put back on the shelf does not count. */
+  is_in_turned_album(node: Node): boolean {
+    return this.spin_stage?.contains(node) ?? false;
+  }
+
+  /** The turned album's track list, if it contains `node` and has more tracks than it shows. Else null. */
+  find_scrolling_track_list_containing(node: Node): HTMLElement | null {
+    const track_list = this.spin_stage?.querySelector<HTMLElement>(".shelf_album_back_track_list") ?? null;
+    if (!track_list || track_list.scrollHeight <= track_list.clientHeight || !track_list.contains(node)) {
+      return null;
+    }
+    return track_list;
+  }
+
   /** Turns the album from its back to its cover, then gives it back to the shelf. */
   turn_to_cover(): void {
     if (!this.spin_box || (this.album_spin_state !== "showing_back" && this.album_spin_state !== "turning_to_back")) {
@@ -230,13 +249,7 @@ export class ShelfAlbumSpinLayer {
           return;
         }
         // A scroll up turns the album to its cover, unless it is over a track list that scrolls.
-        const track_list = spin_stage.querySelector<HTMLElement>(".shelf_album_back_track_list");
-        const over_scrolling_track_list =
-          track_list !== null &&
-          track_list.scrollHeight > track_list.clientHeight &&
-          wheel_event.target instanceof Node &&
-          track_list.contains(wheel_event.target);
-        if (over_scrolling_track_list) {
+        if (wheel_event.target instanceof Node && this.find_scrolling_track_list_containing(wheel_event.target)) {
           return;
         }
         wheel_event.preventDefault();

@@ -9,6 +9,11 @@ import {
 } from "./app_state/shelf_window_app_state_connection";
 import { ShelfWindowVisibilityReporter } from "./app_state/shelf_window_visibility_reporter";
 import { EdgeShelfPlayingAlbumFollower } from "./shelf/shelf_edge_now_playing_follow";
+import {
+  ShelfEdgeTouchGestureRecogniser,
+  type ShelfEdgeTouchGestureAction,
+  type ShelfEdgeTouchPhase,
+} from "./shelf/shelf_edge_touch_gesture_recogniser";
 import type { SpotifyNowPlayingTrack } from "./spotify/spotify_now_playing_poller";
 import { create_shelf_view, type ShelfView } from "./views/shelf_view";
 
@@ -16,6 +21,13 @@ import { create_shelf_view, type ShelfView } from "./views/shelf_view";
 interface XeneonEdgeDisplayState {
   xeneon_edge_display_attached: boolean;
   xeneon_edge_display_asleep: boolean;
+}
+
+/** The payload of the `xeneon_edge_touch` event. Coordinates are CSS pixels of this page. */
+interface XeneonEdgeTouchPayload {
+  touch_phase: ShelfEdgeTouchPhase;
+  touch_x: number;
+  touch_y: number;
 }
 
 const shelf_view_root = document.getElementById("shelf_view_root")!;
@@ -58,6 +70,106 @@ for (const shelf_input_event_name of ["pointerdown", "wheel"]) {
     capture: true,
     passive: true,
   });
+}
+
+const shelf_edge_touch_gesture_recogniser = new ShelfEdgeTouchGestureRecogniser();
+/** The frame that calls `advance_momentum` next, while the shelf moves on after a flick. */
+let shelf_edge_touch_momentum_frame_id: number | null = null;
+/**
+ * The scrolling track list where the current touch started, or null for none. Undefined until the touch's
+ * first vertical action. It is found once per touch, so a swipe that turns the album does not then scroll its list.
+ */
+let touch_scrolling_track_list: HTMLElement | null | undefined;
+
+/**
+ * Turns a touch on the Edge into shelf actions. The Edge's touches move no pointer and make no DOM events,
+ * so this calls each action itself.
+ */
+function handle_xeneon_edge_touch({ touch_phase, touch_x, touch_y }: XeneonEdgeTouchPayload): void {
+  if (touch_phase === "down") {
+    last_edge_shelf_touch_ms = Date.now();
+    touch_scrolling_track_list = undefined;
+  }
+  apply_touch_gesture_actions(
+    shelf_edge_touch_gesture_recogniser.handle_touch(touch_phase, touch_x, touch_y, performance.now()),
+  );
+}
+
+/**
+ * Moves the shelf on after a flick, once per display frame. requestAnimationFrame drives it, not the renderer's
+ * ticker: the ticker stops when the shelf is still, and each `drag_shelf_by` starts it again to draw the move.
+ */
+function advance_touch_momentum_frame(): void {
+  shelf_edge_touch_momentum_frame_id = requestAnimationFrame(advance_touch_momentum_frame);
+  apply_touch_gesture_actions(shelf_edge_touch_gesture_recogniser.advance_momentum(performance.now()));
+}
+
+function apply_touch_gesture_actions(touch_gesture_actions: ShelfEdgeTouchGestureAction[]): void {
+  for (const touch_gesture_action of touch_gesture_actions) {
+    apply_touch_gesture_action(touch_gesture_action);
+  }
+}
+
+function apply_touch_gesture_action(touch_gesture_action: ShelfEdgeTouchGestureAction): void {
+  if (touch_gesture_action.action_kind === "start_momentum") {
+    if (shelf_edge_touch_momentum_frame_id === null) {
+      shelf_edge_touch_momentum_frame_id = requestAnimationFrame(advance_touch_momentum_frame);
+    }
+    return;
+  }
+  if (touch_gesture_action.action_kind === "stop_momentum") {
+    if (shelf_edge_touch_momentum_frame_id !== null) {
+      cancelAnimationFrame(shelf_edge_touch_momentum_frame_id);
+      shelf_edge_touch_momentum_frame_id = null;
+    }
+    return;
+  }
+  // The connect message has nothing to touch.
+  const shown_shelf_view = shown_shelf_edge_view === "shelf_view" ? shelf_view : null;
+  if (!shown_shelf_view) {
+    return;
+  }
+  switch (touch_gesture_action.action_kind) {
+    case "tap":
+      shown_shelf_view.tap_at(touch_gesture_action.touch_x, touch_gesture_action.touch_y);
+      break;
+    case "drag_shelf_by":
+      shown_shelf_view.drag_shelf_by(touch_gesture_action.delta_x);
+      break;
+    case "settle_shelf":
+      shown_shelf_view.settle_shelf();
+      break;
+    case "scroll_track_list_by": {
+      const scrolling_track_list = find_touch_scrolling_track_list(shown_shelf_view, touch_gesture_action);
+      if (scrolling_track_list) {
+        scrolling_track_list.scrollTop += touch_gesture_action.delta_y;
+      }
+      break;
+    }
+    case "swipe_vertical":
+      // A vertical touch that starts in a scrolling track list scrolls the list. It is no swipe.
+      if (!find_touch_scrolling_track_list(shown_shelf_view, touch_gesture_action)) {
+        shown_shelf_view.swipe_vertically_at(
+          touch_gesture_action.direction,
+          touch_gesture_action.touch_x,
+          touch_gesture_action.touch_y,
+        );
+      }
+      break;
+  }
+}
+
+function find_touch_scrolling_track_list(
+  shown_shelf_view: ShelfView,
+  touch_start_point: { touch_x: number; touch_y: number },
+): HTMLElement | null {
+  if (touch_scrolling_track_list === undefined) {
+    touch_scrolling_track_list = shown_shelf_view.find_scrolling_track_list_at(
+      touch_start_point.touch_x,
+      touch_start_point.touch_y,
+    );
+  }
+  return touch_scrolling_track_list;
 }
 
 /** Without a connected account and without demo mode, the Edge shows a line that says to connect in the menu bar. */
@@ -171,6 +283,9 @@ const shelf_window_app_state = new ShelfWindowAppState(shelf_app_state_request_c
       ),
       shelf_edge_window.listen("shelf_edge_display_awake", () =>
         apply_xeneon_edge_display_event({ xeneon_edge_display_asleep: false }),
+      ),
+      shelf_edge_window.listen<XeneonEdgeTouchPayload>("xeneon_edge_touch", (touch_event) =>
+        handle_xeneon_edge_touch(touch_event.payload),
       ),
     ];
   },

@@ -28,6 +28,9 @@ export interface ShelfViewOptions {
   load_cover_thumbnail_bitmap: (saved_album: SavedAlbum) => Promise<ImageBitmap | null>;
 }
 
+/** A scroll down or up over the shelf, as one action. */
+export type VerticalSwipeDirection = "down" | "up";
+
 /** An inline message stays on the shelf this long. */
 const SHELF_MESSAGE_DURATION_MS = 5_000;
 
@@ -48,6 +51,22 @@ export interface ShelfView {
   close_centre_album(): void;
   /** Puts a turned album back at once and closes the centre album, as the Put CD away button does. */
   put_cd_away(): void;
+  /**
+   * Clicks the element under a touch at page point (`touch_x`, `touch_y`). On the shelf canvas this runs the
+   * canvas click path, because a touch on the Edge moves no pointer and makes no DOM click.
+   */
+  tap_at(touch_x: number, touch_y: number): void;
+  /** Moves the shelf content with a finger at once. A positive `delta_x` moves the content to the right. */
+  drag_shelf_by(delta_x: number): void;
+  /** Scrolls the shelf so that the album nearest the middle is exactly in the middle. */
+  settle_shelf(): void;
+  /**
+   * Acts on one touch swipe at a page point, as one scroll down or up there does. A touch swipe is one action,
+   * so it does not go through the gate that lets a trackpad swipe's many wheel events act once.
+   */
+  swipe_vertically_at(swipe_direction: VerticalSwipeDirection, touch_x: number, touch_y: number): void;
+  /** The track list on the back of a turned album at a page point, if it has more tracks than it shows. Else null. */
+  find_scrolling_track_list_at(touch_x: number, touch_y: number): HTMLElement | null;
   /**
    * Without animation, puts the album in the middle and opens it, or closes the centre album for null
    * or an album not in the library. Draws the result at once, also while the shelf is hidden.
@@ -158,23 +177,36 @@ export async function create_shelf_view(container: HTMLElement, options: ShelfVi
   const canvas_host_element = container.querySelector<HTMLElement>(".shelf_view_canvas_host")!;
   const vertical_scroll_gesture_gate = new VerticalScrollGestureGate();
   /**
-   * A scroll down over the open cover turns it to its back, and a scroll up puts it away.
-   * A scroll down over a spine opens that album, as a click does. Each swipe acts once.
+   * A swipe down over the open cover turns it to its back, and a swipe up puts it away.
+   * A swipe down over a spine opens that album, as a click does. Returns whether the swipe acted.
    */
-  const handle_vertical_scroll_over_album = (delta_y: number, saved_album: SavedAlbum, album_is_open: boolean) => {
-    if (!vertical_scroll_gesture_gate.may_act(delta_y)) {
-      return;
-    }
-    if (album_is_open && delta_y > 0 && album_spin_layer.can_turn_to_back()) {
-      vertical_scroll_gesture_gate.mark_acted();
+  const act_on_vertical_swipe_over_album = (
+    swipe_direction: VerticalSwipeDirection,
+    saved_album: SavedAlbum,
+    album_is_open: boolean,
+  ): boolean => {
+    if (album_is_open && swipe_direction === "down" && album_spin_layer.can_turn_to_back()) {
       void album_spin_layer.turn_to_back();
-    } else if (album_is_open && delta_y < 0) {
-      vertical_scroll_gesture_gate.mark_acted();
+      return true;
+    }
+    if (album_is_open && swipe_direction === "up") {
       album_spin_layer.put_album_back_at_once();
       shelf_renderer.close_centre_album();
-    } else if (!album_is_open && delta_y > 0) {
-      vertical_scroll_gesture_gate.mark_acted();
+      return true;
+    }
+    if (!album_is_open && swipe_direction === "down") {
       shelf_renderer.open_album(saved_album.spotify_album_id);
+      return true;
+    }
+    return false;
+  };
+  /** A trackpad swipe sends many wheel events, so the gate lets each swipe act once. */
+  const handle_vertical_scroll_over_album = (delta_y: number, saved_album: SavedAlbum, album_is_open: boolean) => {
+    if (
+      vertical_scroll_gesture_gate.may_act(delta_y) &&
+      act_on_vertical_swipe_over_album(delta_y > 0 ? "down" : "up", saved_album, album_is_open)
+    ) {
+      vertical_scroll_gesture_gate.mark_acted();
     }
   };
   const album_spin_layer = new ShelfAlbumSpinLayer({
@@ -273,6 +305,43 @@ export async function create_shelf_view(container: HTMLElement, options: ShelfVi
     },
     close_centre_album: put_cd_away,
     put_cd_away,
+    tap_at(touch_x, touch_y) {
+      const tapped_element = document.elementFromPoint(touch_x, touch_y);
+      if (tapped_element === shelf_renderer.canvas) {
+        shelf_renderer.click_at_view_x(touch_x - shelf_renderer.canvas.getBoundingClientRect().left);
+      } else if (tapped_element instanceof HTMLElement) {
+        // The click bubbles, so a tap on a part of a button, such as a track row's name, reaches the button.
+        tapped_element.click();
+      }
+    },
+    drag_shelf_by: (delta_x) => shelf_renderer.drag_scroll_by(delta_x),
+    settle_shelf: () => shelf_renderer.snap_to_nearest_album(),
+    swipe_vertically_at(swipe_direction, touch_x, touch_y) {
+      const swiped_element = document.elementFromPoint(touch_x, touch_y);
+      if (!swiped_element) {
+        return;
+      }
+      if (album_spin_layer.is_in_turned_album(swiped_element)) {
+        if (swipe_direction === "up") {
+          album_spin_layer.turn_to_cover();
+        }
+        return;
+      }
+      // The spin button sits on the open cover, so a swipe over it acts as one over the cover.
+      if (swiped_element !== shelf_renderer.canvas && !album_spin_layer.is_in_spin_button(swiped_element)) {
+        return;
+      }
+      const swiped_album = shelf_renderer.find_vertical_scroll_album_at_view_x(
+        touch_x - shelf_renderer.canvas.getBoundingClientRect().left,
+      );
+      if (swiped_album) {
+        act_on_vertical_swipe_over_album(swipe_direction, swiped_album.saved_album, swiped_album.album_is_open);
+      }
+    },
+    find_scrolling_track_list_at(touch_x, touch_y) {
+      const touched_element = document.elementFromPoint(touch_x, touch_y);
+      return touched_element ? album_spin_layer.find_scrolling_track_list_containing(touched_element) : null;
+    },
     show_now_playing_album_at_once(spotify_album_id) {
       album_spin_layer.put_album_back_at_once();
       if (!spotify_album_id || !shelf_renderer.jump_to_album(spotify_album_id)) {

@@ -495,51 +495,26 @@ export class ShelfRenderer {
    */
   private listen_to_click_and_wheel(): void {
     const canvas = this.application.canvas;
-    canvas.addEventListener("click", (click_event) => {
-      if (this.shelf_input_locked) {
-        this.options.on_shelf_input_while_locked();
-        if (this.shelf_input_locked) {
-          return;
-        }
-      }
-      const clicked_album_index = find_drawn_album_index_at(
-        this.drawn_scroll_x + click_event.offsetX,
-        this.drawn_album_index_range.first_album_index,
-        this.drawn_album_index_range.last_album_index,
-        this.drawn_opening_albums,
-        this.shelf_geometry,
-      );
-      if (clicked_album_index === -1) {
-        return;
-      }
-      if (this.centre_album_open && clicked_album_index === this.focused_album_index) {
-        this.options.on_album_click(this.saved_albums[clicked_album_index]);
-        return;
-      }
-      this.open_album_at_index(clicked_album_index);
-    });
+    canvas.addEventListener("click", (click_event) => this.click_at_view_x(click_event.offsetX));
     canvas.addEventListener(
       "wheel",
       (wheel_event) => {
         // Only sideways scrolling moves the shelf. Vertical scrolling over an album goes to the view.
         if (Math.abs(wheel_event.deltaX) <= Math.abs(wheel_event.deltaY)) {
-          const scrolled_album_index = this.shelf_input_locked ? -1 : this.find_album_index_at_view_x(wheel_event.offsetX);
-          if (scrolled_album_index !== -1) {
+          const scrolled_album = this.find_vertical_scroll_album_at_view_x(wheel_event.offsetX);
+          if (scrolled_album) {
             wheel_event.preventDefault();
             this.options.on_vertical_scroll_over_album(
               wheel_event.deltaY,
-              this.saved_albums[scrolled_album_index],
-              this.centre_album_open && scrolled_album_index === this.focused_album_index,
+              scrolled_album.saved_album,
+              scrolled_album.album_is_open,
             );
           }
           return;
         }
         wheel_event.preventDefault();
-        if (this.shelf_input_locked) {
-          this.options.on_shelf_input_while_locked();
-          if (this.shelf_input_locked) {
-            return;
-          }
+        if (!this.may_shelf_input_go_ahead()) {
+          return;
         }
         const line_scale = wheel_event.deltaMode === WheelEvent.DOM_DELTA_LINE ? WHEEL_LINE_HEIGHT_PX : 1;
         this.scroll_to(this.scroll_target_x + wheel_event.deltaX * line_scale);
@@ -549,6 +524,68 @@ export class ShelfRenderer {
       },
       { passive: false },
     );
+  }
+
+  /** The shelf canvas. A touch on the Edge finds it under the finger, and then calls `click_at_view_x`. */
+  get canvas(): HTMLCanvasElement {
+    return this.application.canvas;
+  }
+
+  /** Clicks the shelf at `view_x`, in CSS pixels from the left edge of the canvas. A mouse click on the canvas comes here. */
+  click_at_view_x(view_x: number): void {
+    if (!this.may_shelf_input_go_ahead()) {
+      return;
+    }
+    const clicked_album_index = this.find_album_index_at_view_x(view_x);
+    if (clicked_album_index === -1) {
+      return;
+    }
+    if (this.centre_album_open && clicked_album_index === this.focused_album_index) {
+      this.options.on_album_click(this.saved_albums[clicked_album_index]);
+      return;
+    }
+    this.open_album_at_index(clicked_album_index);
+  }
+
+  /**
+   * Moves the shelf content by `delta_x` at once, without easing, so that it stays under a finger.
+   * A positive `delta_x` moves the content to the right.
+   */
+  drag_scroll_by(delta_x: number): void {
+    if (!this.may_shelf_input_go_ahead()) {
+      return;
+    }
+    clearTimeout(this.snap_timer);
+    this.scroll_target_x = this.scroll_x - delta_x;
+    this.clamp_scroll_target();
+    this.scroll_x = this.scroll_target_x;
+    this.request_frames();
+  }
+
+  /**
+   * The album that a vertical scroll at `view_x` acts on, and whether it is the open centre album.
+   * Null when no album is there, or while the shelf input is locked.
+   */
+  find_vertical_scroll_album_at_view_x(view_x: number): { saved_album: SavedAlbum; album_is_open: boolean } | null {
+    const scrolled_album_index = this.shelf_input_locked ? -1 : this.find_album_index_at_view_x(view_x);
+    if (scrolled_album_index === -1) {
+      return null;
+    }
+    return {
+      saved_album: this.saved_albums[scrolled_album_index],
+      album_is_open: this.centre_album_open && scrolled_album_index === this.focused_album_index,
+    };
+  }
+
+  /**
+   * While the shelf input is locked, gives a click or sideways movement to `on_shelf_input_while_locked` first.
+   * Returns whether the input may go ahead.
+   */
+  private may_shelf_input_go_ahead(): boolean {
+    if (this.shelf_input_locked) {
+      this.options.on_shelf_input_while_locked();
+    }
+    return !this.shelf_input_locked;
   }
 
   /** The album that the last frame drew at `view_x`, or -1 for none. */
@@ -563,7 +600,7 @@ export class ShelfRenderer {
   }
 
   /** Settles the scroll so that the album nearest the middle is exactly in the middle. */
-  private snap_to_nearest_album(): void {
+  snap_to_nearest_album(): void {
     if (this.saved_albums.length === 0) {
       return;
     }
