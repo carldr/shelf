@@ -32,6 +32,8 @@ export interface ShelfViewOptions {
   load_cover_bitmap: (saved_album: SavedAlbum, size_px: number) => Promise<ImageBitmap | null>;
   /** Cached Spotify cover thumbnails, or generated ones in demo mode. */
   load_cover_thumbnail_bitmap: (saved_album: SavedAlbum) => Promise<ImageBitmap | null>;
+  /** Dev builds only: receives the timing of each frame the shelf draws. The stress test replaces it. */
+  on_frame?: (shelf_frame_timing: ShelfFrameTiming) => void;
 }
 
 /** An inline message stays on the shelf this long. */
@@ -274,7 +276,9 @@ export async function create_shelf_view(container: HTMLElement, options: ShelfVi
     // A click or sideways scroll on the shelf puts a turned album back at once, and then goes ahead as usual.
     on_shelf_input_while_locked: () => album_spin_layer.put_album_back_at_once(),
     on_vertical_scroll_over_album: handle_vertical_scroll_over_album,
-    on_frame: STRESS_TEST_ALBUM_COUNT ? (shelf_frame_timing) => shelf_frame_timings.push(shelf_frame_timing) : undefined,
+    on_frame: STRESS_TEST_ALBUM_COUNT
+      ? (shelf_frame_timing) => shelf_frame_timings.push(shelf_frame_timing)
+      : options.on_frame,
     stress_test_switches: STRESS_TEST_SWITCHES,
   });
 

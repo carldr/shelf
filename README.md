@@ -83,6 +83,7 @@ Shelf appears as an icon in the menu bar, not in the Dock.
 | `pnpm typecheck` | Checks the TypeScript types. |
 | `cargo test` (in `src-tauri`) | Runs the Rust tests. |
 | `VITE_SHELF_STRESS_TEST_ALBUM_COUNT=1200 pnpm tauri dev` | Repeats the library to 1,200 albums, sweeps the shelf, and shows frame times in the toolbar. |
+| `VITE_SHELF_EDGE_TOUCH_FRAME_TIMING=1 pnpm tauri dev` | Writes the frame times of each touch gesture on the XENEON EDGE to the terminal: duration, frames per second, median and slowest frames. |
 
 ## Use
 

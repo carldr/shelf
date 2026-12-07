@@ -10,6 +10,7 @@ import {
 } from "./app_state/shelf_window_app_state_connection";
 import { ShelfWindowVisibilityReporter } from "./app_state/shelf_window_visibility_reporter";
 import { ShelfEdgeNowPlayingAlbumFollower } from "./shelf/shelf_edge_now_playing_follow";
+import { ShelfEdgeTouchGestureFrameTimingRecorder } from "./shelf/shelf_edge_touch_gesture_frame_timing_recorder";
 import {
   ShelfEdgeTouchGestureRecogniser,
   type ShelfEdgeTouchGestureAction,
@@ -83,6 +84,48 @@ for (const shelf_input_event_name of ["pointerdown", "wheel"]) {
 }
 
 const shelf_edge_touch_gesture_recogniser = new ShelfEdgeTouchGestureRecogniser();
+
+/**
+ * Dev builds only: `VITE_SHELF_EDGE_TOUCH_FRAME_TIMING=1 pnpm tauri dev` writes one line of frame times
+ * to the dev terminal for each touch gesture on the Edge, from the finger going down until the shelf is still.
+ */
+const shelf_edge_touch_gesture_frame_timing_recorder =
+  import.meta.env.DEV && import.meta.env.VITE_SHELF_EDGE_TOUCH_FRAME_TIMING === "1"
+    ? new ShelfEdgeTouchGestureFrameTimingRecorder()
+    : null;
+/** Checks for the end of the current gesture's frames, from the finger lifting until the report is written. */
+let shelf_edge_touch_frame_timing_report_timer: ReturnType<typeof setTimeout> | undefined;
+
+function log_shelf_edge_touch_frame_timing_report(touch_frame_timing_report: string | null): void {
+  if (touch_frame_timing_report !== null) {
+    console.info(`[shelf_edge_touch_frame_timing] ${touch_frame_timing_report}`);
+  }
+}
+
+function log_shelf_edge_touch_frame_timing_report_when_finished(): void {
+  const touch_frame_timing_report = shelf_edge_touch_gesture_frame_timing_recorder?.take_finished_gesture_report(
+    performance.now(),
+  );
+  if (touch_frame_timing_report === null) {
+    shelf_edge_touch_frame_timing_report_timer = setTimeout(log_shelf_edge_touch_frame_timing_report_when_finished, 100);
+  } else if (touch_frame_timing_report !== undefined) {
+    log_shelf_edge_touch_frame_timing_report(touch_frame_timing_report);
+  }
+}
+
+function record_shelf_edge_touch_frame_timing(touch_phase: ShelfEdgeTouchPhase): void {
+  if (!shelf_edge_touch_gesture_frame_timing_recorder) {
+    return;
+  }
+  if (touch_phase === "down") {
+    clearTimeout(shelf_edge_touch_frame_timing_report_timer);
+    log_shelf_edge_touch_frame_timing_report(shelf_edge_touch_gesture_frame_timing_recorder.start_gesture());
+  } else if (touch_phase === "up") {
+    shelf_edge_touch_gesture_frame_timing_recorder.end_touch(performance.now());
+    clearTimeout(shelf_edge_touch_frame_timing_report_timer);
+    log_shelf_edge_touch_frame_timing_report_when_finished();
+  }
+}
 /** The frame that calls `advance_momentum` next, while the shelf moves on after a flick. */
 let shelf_edge_touch_momentum_frame_id: number | null = null;
 /**
@@ -103,6 +146,7 @@ let touch_rightward_drag_distance_on_settings_panel = 0;
  * so this calls each action itself.
  */
 function handle_xeneon_edge_touch({ touch_phase, touch_x, touch_y }: XeneonEdgeTouchPayload): void {
+  record_shelf_edge_touch_frame_timing(touch_phase);
   if (touch_phase === "down") {
     last_shelf_edge_touch_ms = Date.now();
     touch_scrolling_track_list = undefined;
@@ -252,13 +296,20 @@ async function show_shelf_view(): Promise<void> {
 function create_shelf_edge_shelf_view(library_state: ShelfLibraryState): Promise<ShelfView> {
   return create_shelf_view(
     shelf_view_root,
-    create_shelf_window_shelf_view_options({
-      shelf_app_state_request_client,
-      shelf_view_controls: "edge_settings_panel",
-      saved_album_sort_order: library_state.saved_album_sort_order,
-      is_demo_mode_enabled: () => shelf_window_app_state.shelf_library_state?.demo_mode_enabled ?? false,
-      on_open_settings: () => void invoke("show_shelf_popup_settings_command"),
-    }),
+    {
+      ...create_shelf_window_shelf_view_options({
+        shelf_app_state_request_client,
+        shelf_view_controls: "edge_settings_panel",
+        saved_album_sort_order: library_state.saved_album_sort_order,
+        is_demo_mode_enabled: () => shelf_window_app_state.shelf_library_state?.demo_mode_enabled ?? false,
+        on_open_settings: () => void invoke("show_shelf_popup_settings_command"),
+      }),
+      // Without the dev switch, the renderer gets no frame callback and does no timing work.
+      on_frame: shelf_edge_touch_gesture_frame_timing_recorder
+        ? (shelf_frame_timing) =>
+            shelf_edge_touch_gesture_frame_timing_recorder.record_frame(shelf_frame_timing, performance.now())
+        : undefined,
+    },
   );
 }
 
