@@ -5,10 +5,15 @@ import { ShelfAlbumSpinLayer } from "../shelf/shelf_album_spin_layer";
 import { ShelfRenderer, type ShelfFrameTiming } from "../shelf/shelf_renderer";
 import type { VerticalSwipeDirection } from "../shelf/shelf_edge_touch_gesture_recogniser";
 import { VerticalScrollGestureGate } from "../shelf/vertical_scroll_gesture_gate";
+import {
+  create_shelf_edge_settings_panel,
+  type ShelfEdgeHorizontalDragTarget,
+  type ShelfEdgeSettingsPanel,
+} from "./shelf_edge_settings_panel";
 
 /**
  * The controls of a shelf view. The popup has a toolbar above the shelf.
- * The Edge shelf view has no toolbar, and its shelf takes the full height.
+ * The Edge shelf view has no toolbar, and its shelf takes the full height. A settings icon over the shelf opens its settings panel.
  */
 export type ShelfViewControls = "popup_toolbar" | "edge_settings_panel";
 
@@ -59,6 +64,13 @@ export interface ShelfView {
    * Returns false when the shelf did not move, for example at its end.
    */
   drag_shelf_by(delta_x: number): boolean;
+  /**
+   * What a horizontal touch drag from page point (`touch_x`, `touch_y`) moves. A drag that starts on the sync overlay,
+   * or on the Edge settings icon or the layer around the open Edge settings panel, moves nothing.
+   */
+  find_horizontal_drag_target_at(touch_x: number, touch_y: number): ShelfEdgeHorizontalDragTarget;
+  /** Closes the Edge settings panel. The popup has no such panel, so there it does nothing. */
+  close_edge_settings_panel(): void;
   /** Scrolls the shelf so that the album nearest the middle is exactly in the middle. */
   settle_shelf(): void;
   /**
@@ -77,7 +89,8 @@ export interface ShelfView {
   show_sync_status(sync_status_text: string): void;
   /**
    * While a sync runs, covers the shelf with a spinner and `sync_progress_text`, stops drawing,
-   * and disables the toolbar controls, because the library changes under the shelf. Null ends it.
+   * and disables the toolbar controls or the Edge settings panel's sort choices and Refresh,
+   * because the library changes under the shelf. Null ends it.
    */
   show_sync_in_progress(sync_progress_text: string | null): void;
   pause(): void;
@@ -152,7 +165,6 @@ function connect_popup_toolbar(container: HTMLElement, options: ShelfViewOptions
  * Create it once; the shelf keeps its GPU state between showings.
  */
 export async function create_shelf_view(container: HTMLElement, options: ShelfViewOptions): Promise<ShelfView> {
-  // The Edge settings panel comes in a later change. Until then, the Edge shelf view has no controls.
   container.innerHTML = `
     <section class="shelf_view">
       ${options.shelf_view_controls === "popup_toolbar" ? POPUP_TOOLBAR_HTML : ""}
@@ -176,6 +188,16 @@ export async function create_shelf_view(container: HTMLElement, options: ShelfVi
   let window_shown = true;
 
   const canvas_host_element = container.querySelector<HTMLElement>(".shelf_view_canvas_host")!;
+  const shelf_edge_settings_panel: ShelfEdgeSettingsPanel | null =
+    options.shelf_view_controls === "edge_settings_panel"
+      ? create_shelf_edge_settings_panel(canvas_host_element, {
+          saved_album_sort_order: options.saved_album_sort_order,
+          on_sort_order_change: options.on_sort_order_change,
+          on_refresh_library: options.on_refresh_library,
+          on_open_spotify_settings: options.on_open_settings,
+          on_quit: options.on_quit,
+        })
+      : null;
   const vertical_scroll_gesture_gate = new VerticalScrollGestureGate();
   /**
    * A swipe down over the open cover turns it to its back, and a swipe up puts it away.
@@ -281,6 +303,7 @@ export async function create_shelf_view(container: HTMLElement, options: ShelfVi
       if (popup_toolbar_elements) {
         popup_toolbar_elements.album_count_element.textContent = `${shown_albums.length} albums`;
       }
+      shelf_edge_settings_panel?.show_album_count(shown_albums.length);
       album_spin_layer.put_album_back_at_once();
       shelf_renderer.set_albums(shown_albums);
       if (STRESS_TEST_ALBUM_COUNT) {
@@ -315,6 +338,14 @@ export async function create_shelf_view(container: HTMLElement, options: ShelfVi
         tapped_element.click();
       }
     },
+    find_horizontal_drag_target_at(touch_x, touch_y) {
+      const touched_element = document.elementFromPoint(touch_x, touch_y);
+      if (!touched_element || sync_overlay_element.contains(touched_element)) {
+        return "nothing";
+      }
+      return shelf_edge_settings_panel?.find_horizontal_drag_target(touched_element) ?? "shelf";
+    },
+    close_edge_settings_panel: () => shelf_edge_settings_panel?.close(),
     drag_shelf_by: (delta_x) => shelf_renderer.drag_scroll_by(delta_x),
     settle_shelf: () => shelf_renderer.snap_to_nearest_album(),
     swipe_vertically_at(swipe_direction, touch_x, touch_y) {
@@ -354,6 +385,7 @@ export async function create_shelf_view(container: HTMLElement, options: ShelfVi
       if (popup_toolbar_elements && !STRESS_TEST_ALBUM_COUNT) {
         popup_toolbar_elements.sync_status_element.textContent = sync_status_text;
       }
+      shelf_edge_settings_panel?.show_sync_status(sync_status_text);
     },
     show_sync_in_progress(sync_progress_text) {
       sync_in_progress = sync_progress_text !== null;
@@ -362,6 +394,7 @@ export async function create_shelf_view(container: HTMLElement, options: ShelfVi
       for (const toolbar_control of popup_toolbar_elements?.sync_disabled_toolbar_controls ?? []) {
         toolbar_control.disabled = sync_in_progress;
       }
+      shelf_edge_settings_panel?.set_sync_in_progress(sync_in_progress);
       if (sync_in_progress) {
         shelf_renderer.pause();
       } else if (window_shown) {

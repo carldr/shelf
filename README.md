@@ -116,6 +116,15 @@ When a track of another album starts to play, the Edge shelf moves to that album
 A pause, or a pause and a resume of the same album, does not move the Edge shelf.
 Without a connected Spotify account and without demo mode, the Edge shows "Connect Spotify in Shelf's menu bar window."
 
+The settings icon at the top right of the Edge shelf opens the settings panel from the right.
+The panel holds the four sort orders, the album count and sync status, **Refresh**, **Spotify settings…** and **Quit**.
+**Spotify settings…** opens the popup on the main display on the Settings view.
+A tap outside the panel, or a swipe to the right on it, closes the panel.
+
+Shelf reads the Edge's touches only with the Input Monitoring permission.
+Without it, the touchscreen works as macOS makes it work, and the Edge shows "Touch needs Input Monitoring. Open Settings".
+A tap on that line opens System Settings › Privacy & Security › Input Monitoring. Turn on Shelf there; touch starts within a few seconds.
+
 ## How it works
 
 1. **Sign-in.** Shelf opens Spotify's consent page in your browser. A small server on `127.0.0.1:43821` receives the redirect. Shelf exchanges the code for tokens, stores the refresh token in the macOS Keychain, and keeps the access token in memory only.
@@ -175,7 +184,8 @@ src/                                   TypeScript frontend
     shelf_edge_now_playing_follow.ts   When the XENEON EDGE shelf moves to the now-playing album
     shelf_cover_thumbnail_textures.ts  Thumbnail textures for every album
   views/
-    shelf_view.ts                      Shelf, with a toolbar in the popup
+    shelf_view.ts                      Shelf, with a toolbar in the popup or a settings panel on the XENEON EDGE
+    shelf_edge_settings_panel.ts       The XENEON EDGE shelf's settings icon and panel
     spotify_connection_view.ts         First-run screen and Settings
   demo/                                Generated demo library, covers and track lists
 src-tauri/src/                         Rust

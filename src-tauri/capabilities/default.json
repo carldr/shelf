@@ -31,6 +31,17 @@
         "fs:allow-appdata-read-recursive",
         "fs:allow-appdata-meta-recursive"
       ]
+    },
+    {
+      "identifier": "shelf_edge",
+      "description": "Permissions for the shelf_edge window only: its Input Monitoring notice opens that page of System Settings",
+      "windows": ["shelf_edge"],
+      "permissions": [
+        {
+          "identifier": "opener:allow-open-url",
+          "allow": [{ "url": "x-apple.systempreferences:com.apple.preference.security?Privacy_ListenEvent" }]
+        }
+      ]
     }
   ]
 }

@@ -1,5 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
+import { openUrl } from "@tauri-apps/plugin-opener";
 import type { ShelfLibraryState } from "./app_state/shelf_app_state_protocol";
 import { ShelfWindowAppState } from "./app_state/shelf_window_app_state";
 import {
@@ -15,6 +16,10 @@ import {
   type ShelfEdgeTouchPhase,
 } from "./shelf/shelf_edge_touch_gesture_recogniser";
 import type { SpotifyNowPlayingTrack } from "./spotify/spotify_now_playing_poller";
+import {
+  SHELF_EDGE_SETTINGS_PANEL_SWIPE_TO_CLOSE_DISTANCE_PX,
+  type ShelfEdgeHorizontalDragTarget,
+} from "./views/shelf_edge_settings_panel";
 import { create_shelf_view, type ShelfView } from "./views/shelf_view";
 
 /** The reply of `get_xeneon_edge_display_state_command`. */
@@ -30,8 +35,15 @@ interface XeneonEdgeTouchPayload {
   touch_y: number;
 }
 
+/** The reply of `get_xeneon_edge_touchscreen_status` and the payload of the `xeneon_edge_touchscreen_status` event. */
+type XeneonEdgeTouchscreenStatus = "active" | "needs_input_monitoring" | "controller_missing";
+
+/** System Settings › Privacy & Security › Input Monitoring. */
+const INPUT_MONITORING_SYSTEM_SETTINGS_URL = "x-apple.systempreferences:com.apple.preference.security?Privacy_ListenEvent";
+
 const shelf_view_root = document.getElementById("shelf_view_root")!;
 const shelf_edge_connect_spotify_message = document.getElementById("shelf_edge_connect_spotify_message")!;
+const shelf_edge_input_monitoring_notice = document.getElementById("shelf_edge_input_monitoring_notice")!;
 
 const shelf_app_state_request_client = create_shelf_window_app_state_request_client("shelf_edge");
 
@@ -80,6 +92,10 @@ let shelf_edge_touch_momentum_frame_id: number | null = null;
  * first vertical action. It is found once per touch, so a swipe that turns the album does not then scroll its list.
  */
 let touch_scrolling_track_list: HTMLElement | null | undefined;
+/** What the horizontal drag of the current touch moves, found at its Down. The momentum after the touch keeps it. */
+let touch_horizontal_drag_target: ShelfEdgeHorizontalDragTarget = "shelf";
+/** How far the current touch dragged the open settings panel to the right. Past 40 px, the panel closes. */
+let touch_rightward_drag_distance_on_settings_panel = 0;
 
 /**
  * Turns a touch on the Edge into shelf actions. The Edge's touches move no pointer and make no DOM events,
@@ -89,6 +105,11 @@ function handle_xeneon_edge_touch({ touch_phase, touch_x, touch_y }: XeneonEdgeT
   if (touch_phase === "down") {
     last_edge_shelf_touch_ms = Date.now();
     touch_scrolling_track_list = undefined;
+    touch_horizontal_drag_target =
+      shown_shelf_edge_view === "shelf_view" && shelf_view
+        ? shelf_view.find_horizontal_drag_target_at(touch_x, touch_y)
+        : "nothing";
+    touch_rightward_drag_distance_on_settings_panel = 0;
   }
   apply_touch_gesture_actions(
     shelf_edge_touch_gesture_recogniser.handle_touch(touch_phase, touch_x, touch_y, performance.now()),
@@ -134,10 +155,7 @@ function apply_touch_gesture_action(touch_gesture_action: ShelfEdgeTouchGestureA
       shown_shelf_view.tap_at(touch_gesture_action.touch_x, touch_gesture_action.touch_y);
       break;
     case "drag_shelf_by":
-      // At the shelf's end, momentum stops at once instead of drawing still frames until it decays.
-      if (!shown_shelf_view.drag_shelf_by(touch_gesture_action.delta_x)) {
-        apply_touch_gesture_actions(shelf_edge_touch_gesture_recogniser.stop_momentum_at_shelf_end());
-      }
+      apply_touch_drag(shown_shelf_view, touch_gesture_action.delta_x);
       break;
     case "settle_shelf":
       shown_shelf_view.settle_shelf();
@@ -159,6 +177,24 @@ function apply_touch_gesture_action(touch_gesture_action: ShelfEdgeTouchGestureA
         );
       }
       break;
+  }
+}
+
+/**
+ * Moves the shelf with a drag that started on the shelf. A drag that started on the open settings panel
+ * closes the panel when it moves far enough to the right. A drag that started elsewhere does nothing.
+ */
+function apply_touch_drag(shown_shelf_view: ShelfView, delta_x: number): void {
+  if (touch_horizontal_drag_target === "edge_settings_panel") {
+    touch_rightward_drag_distance_on_settings_panel += delta_x;
+    if (touch_rightward_drag_distance_on_settings_panel > SHELF_EDGE_SETTINGS_PANEL_SWIPE_TO_CLOSE_DISTANCE_PX) {
+      shown_shelf_view.close_edge_settings_panel();
+    }
+  }
+  // At the shelf's end, momentum stops at once instead of drawing still frames until it decays.
+  // A drag that does not move the shelf stops its momentum in the same way.
+  if (touch_horizontal_drag_target !== "shelf" || !shown_shelf_view.drag_shelf_by(delta_x)) {
+    apply_touch_gesture_actions(shelf_edge_touch_gesture_recogniser.stop_momentum_at_shelf_end());
   }
 }
 
@@ -235,6 +271,19 @@ function create_edge_shelf_view(library_state: ShelfLibraryState): Promise<Shelf
   );
 }
 
+/** A touchscreen status event that arrives before the reply of `get_xeneon_edge_touchscreen_status` is newer than that reply. */
+let xeneon_edge_touchscreen_status_event_received = false;
+
+/**
+ * Shows the Input Monitoring notice only while Shelf needs that permission to seize the touch controller.
+ * Without the permission, the touchscreen works as a pointer, so a tap on the notice is a real click.
+ */
+function apply_xeneon_edge_touchscreen_status(xeneon_edge_touchscreen_status: XeneonEdgeTouchscreenStatus): void {
+  shelf_edge_input_monitoring_notice.hidden = xeneon_edge_touchscreen_status !== "needs_input_monitoring";
+}
+
+shelf_edge_input_monitoring_notice.addEventListener("click", () => void openUrl(INPUT_MONITORING_SYSTEM_SETTINGS_URL));
+
 function apply_xeneon_edge_display_event(display_state_change: Partial<XeneonEdgeDisplayState>): void {
   xeneon_edge_display_event_received = true;
   apply_xeneon_edge_display_state({ ...xeneon_edge_display_state, ...display_state_change });
@@ -290,12 +339,22 @@ const shelf_window_app_state = new ShelfWindowAppState(shelf_app_state_request_c
       shelf_edge_window.listen<XeneonEdgeTouchPayload>("xeneon_edge_touch", (touch_event) =>
         handle_xeneon_edge_touch(touch_event.payload),
       ),
+      shelf_edge_window.listen<XeneonEdgeTouchscreenStatus>("xeneon_edge_touchscreen_status", (status_event) => {
+        xeneon_edge_touchscreen_status_event_received = true;
+        apply_xeneon_edge_touchscreen_status(status_event.payload);
+      }),
     ];
   },
   before_state_snapshot: async () => {
-    const display_state_at_load = await invoke<XeneonEdgeDisplayState>("get_xeneon_edge_display_state_command");
+    const [display_state_at_load, touchscreen_status_at_load] = await Promise.all([
+      invoke<XeneonEdgeDisplayState>("get_xeneon_edge_display_state_command"),
+      invoke<XeneonEdgeTouchscreenStatus>("get_xeneon_edge_touchscreen_status"),
+    ]);
     if (!xeneon_edge_display_event_received) {
       apply_xeneon_edge_display_state(display_state_at_load);
+    }
+    if (!xeneon_edge_touchscreen_status_event_received) {
+      apply_xeneon_edge_touchscreen_status(touchscreen_status_at_load);
     }
   },
 });
