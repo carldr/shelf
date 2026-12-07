@@ -10,7 +10,7 @@ mod xeneon_edge_touchscreen;
 
 pub fn run() {
     let builder = tauri::Builder::default();
-    // tauri-nspanel converts the XENEON EDGE shelf window into a non-activating panel.
+    // This registers the tauri-nspanel plugin. PanelBuilder in xeneon_edge_display_and_window.rs creates the shelf_edge panel.
     #[cfg(target_os = "macos")]
     let builder = builder.plugin(tauri_nspanel::init());
     builder
