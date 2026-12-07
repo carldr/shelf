@@ -55,8 +55,6 @@ const shelf_edge_visibility_reporter = new ShelfWindowVisibilityReporter((shelf_
   }),
 );
 
-/** The album of the current track, playing or paused. A new shelf view opens it at once. */
-let now_playing_album_id: string | null = null;
 const edge_shelf_playing_album_follower = new EdgeShelfPlayingAlbumFollower();
 
 let xeneon_edge_display_state: XeneonEdgeDisplayState = {
@@ -236,7 +234,6 @@ async function show_shelf_view(): Promise<void> {
   shown_shelf_edge_view = "shelf_view";
   shelf_edge_connect_spotify_message.hidden = true;
   shelf_view_root.hidden = false;
-  const shelf_view_created_now = shelf_view === null;
   shelf_view ??= await (shelf_view_creation ??= create_edge_shelf_view(shelf_window_app_state.shelf_library_state!));
   shelf_edge_visibility_reporter.set_shelf_view_shown(shown_shelf_edge_view === "shelf_view");
   if (is_shelf_edge_visible()) {
@@ -244,18 +241,7 @@ async function show_shelf_view(): Promise<void> {
   } else {
     shelf_view.pause();
   }
-  // Read after the await, because a broadcast can change the state while the shelf view starts.
-  const shelf_library_state = shelf_window_app_state.shelf_library_state!;
-  const shelf_sync_state = shelf_window_app_state.shelf_sync_state!;
-  if (shelf_sync_state.sync_progress_text !== null) {
-    shelf_view.show_sync_in_progress(shelf_sync_state.sync_progress_text);
-    return;
-  }
-  shelf_view.show_albums(shelf_library_state.sorted_saved_albums);
-  if (shelf_view_created_now) {
-    // The Edge shelf starts with the now-playing album open in the middle.
-    shelf_view.show_now_playing_album_at_once(now_playing_album_id);
-  }
+  shelf_window_app_state.show_library_in_shelf_view(shelf_view);
 }
 
 function create_edge_shelf_view(library_state: ShelfLibraryState): Promise<ShelfView> {
@@ -303,7 +289,6 @@ function apply_xeneon_edge_display_state(display_state: XeneonEdgeDisplayState):
 
 /** When a new album starts to play, the Edge shelf scrolls to it, unless the user touched the shelf recently. */
 function apply_now_playing_track(now_playing_track: SpotifyNowPlayingTrack | null): void {
-  now_playing_album_id = now_playing_track?.spotify_album_id ?? null;
   const album_to_follow = edge_shelf_playing_album_follower.album_to_follow(
     now_playing_track,
     last_edge_shelf_touch_ms,
@@ -321,6 +306,8 @@ const shelf_window_app_state = new ShelfWindowAppState(shelf_app_state_request_c
   get_shelf_view: () => shelf_view,
   show_view_for_current_state,
   apply_now_playing_track,
+  // The Edge shelf starts with the now-playing album open in the middle, also when it starts during a sync.
+  open_now_playing_album_in_new_shelf_view: true,
   listen_to_window_events: () => {
     const shelf_edge_window = getCurrentWebviewWindow();
     return [

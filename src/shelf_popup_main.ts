@@ -30,8 +30,6 @@ const shelf_popup_visibility_reporter = new ShelfWindowVisibilityReporter((shelf
 
 /** The account state from `shelf_app_state`. Null until the snapshot or the first broadcast arrives. */
 let shelf_account_state: ShelfAccountState | null = null;
-/** The current track, playing or paused. */
-let now_playing_track: SpotifyNowPlayingTrack | null = null;
 
 let shelf_view: ShelfView | null = null;
 let shelf_view_creation: Promise<ShelfView> | null = null;
@@ -112,17 +110,7 @@ async function show_library_view(): Promise<void> {
   shelf_view ??= await (shelf_view_creation ??= create_popup_shelf_view(shelf_window_app_state.shelf_library_state!));
   shelf_popup_visibility_reporter.set_shelf_view_shown(shown_shelf_popup_view === "shelf_view");
   shelf_view.resume();
-  // Read after the await, because a broadcast can change the state while the shelf view starts.
-  const shelf_library_state = shelf_window_app_state.shelf_library_state!;
-  const shelf_sync_state = shelf_window_app_state.shelf_sync_state!;
-  if (shelf_sync_state.sync_progress_text !== null) {
-    shelf_view.show_sync_in_progress(shelf_sync_state.sync_progress_text);
-    return;
-  }
-  shelf_view.show_albums(shelf_library_state.sorted_saved_albums);
-  if (shelf_library_state.library_status_text) {
-    shelf_view.show_sync_status(shelf_library_state.library_status_text);
-  }
+  shelf_window_app_state.show_library_in_shelf_view(shelf_view);
 }
 
 function create_popup_shelf_view(library_state: ShelfLibraryState): Promise<ShelfView> {
@@ -181,8 +169,7 @@ function apply_shelf_account_state(account_state: ShelfAccountState): void {
 }
 
 /** While the popup is hidden, the shelf is set at once, so a click on the tray icon opens it ready. */
-function apply_now_playing_track(current_now_playing_track: SpotifyNowPlayingTrack | null): void {
-  now_playing_track = current_now_playing_track;
+function apply_now_playing_track(now_playing_track: SpotifyNowPlayingTrack | null): void {
   if (!shelf_popup_visible) {
     shelf_view?.show_now_playing_album_at_once(now_playing_track?.spotify_album_id ?? null);
   }
@@ -209,7 +196,7 @@ const shelf_window_app_state = new ShelfWindowAppState(shelf_app_state_request_c
     listen("shelf_popup_hidden", () => {
       shelf_popup_visible = false;
       // The shelf is set now as the next showing will set it, so it does not change in view when the window opens.
-      shelf_view?.show_now_playing_album_at_once(now_playing_track?.spotify_album_id ?? null);
+      shelf_view?.show_now_playing_album_at_once(shelf_window_app_state.now_playing_track?.spotify_album_id ?? null);
       shelf_view?.pause();
       shelf_popup_visibility_reporter.set_window_shown(false);
     }),

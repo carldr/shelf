@@ -34,6 +34,8 @@ export interface ShelfWindowViewHooks {
   listen_to_window_events(): Promise<unknown>[];
   /** Runs after every listener is ready and before the snapshot request. */
   before_state_snapshot?: () => Promise<void>;
+  /** True for a window whose new shelf view opens the now-playing album in the middle when it first shows albums. */
+  open_now_playing_album_in_new_shelf_view?: boolean;
 }
 
 /**
@@ -44,6 +46,12 @@ export class ShelfWindowAppState {
   /** Null until the snapshot or the first broadcast arrives. */
   shelf_library_state: ShelfLibraryState | null = null;
   shelf_sync_state: ShelfSyncState | null = null;
+  /** The current track, playing or paused. A new shelf view gets its green bars from it. */
+  now_playing_track: SpotifyNowPlayingTrack | null = null;
+  /** The last shelf view that `show_library_in_shelf_view` got. A different one is new. */
+  private known_shelf_view: ShelfView | null = null;
+  /** The new shelf view has not yet shown albums, so it has not yet opened the now-playing album. */
+  private new_shelf_view_awaits_first_albums = false;
 
   constructor(
     private readonly shelf_app_state_request_client: ShelfAppStateRequestClient,
@@ -61,7 +69,44 @@ export class ShelfWindowAppState {
     ) {
       void this.view_hooks.show_view_for_current_state();
     } else if (this.view_hooks.is_shelf_view_shown()) {
-      this.view_hooks.get_shelf_view()?.show_albums(library_state.sorted_saved_albums);
+      const shelf_view = this.view_hooks.get_shelf_view();
+      if (shelf_view) {
+        this.show_albums_in_shelf_view(shelf_view, library_state);
+      }
+    }
+  }
+
+  /**
+   * Shows the library in the window's shelf view: the sync progress while a sync runs, else the albums and the
+   * library status. A new shelf view first gets the green bars of the current track.
+   * Call it each time the window shows its shelf view, after the view exists.
+   */
+  show_library_in_shelf_view(shelf_view: ShelfView): void {
+    if (shelf_view !== this.known_shelf_view) {
+      this.known_shelf_view = shelf_view;
+      this.new_shelf_view_awaits_first_albums = true;
+      this.set_green_bars(shelf_view);
+    }
+    const shelf_sync_state = this.shelf_sync_state!;
+    if (shelf_sync_state.sync_progress_text !== null) {
+      shelf_view.show_sync_in_progress(shelf_sync_state.sync_progress_text);
+      return;
+    }
+    const shelf_library_state = this.shelf_library_state!;
+    this.show_albums_in_shelf_view(shelf_view, shelf_library_state);
+    if (shelf_library_state.library_status_text) {
+      shelf_view.show_sync_status(shelf_library_state.library_status_text);
+    }
+  }
+
+  /** The first albums in a new shelf view open the now-playing album, if the window asks for it. */
+  private show_albums_in_shelf_view(shelf_view: ShelfView, library_state: ShelfLibraryState): void {
+    shelf_view.show_albums(library_state.sorted_saved_albums);
+    if (shelf_view === this.known_shelf_view && this.new_shelf_view_awaits_first_albums) {
+      this.new_shelf_view_awaits_first_albums = false;
+      if (this.view_hooks.open_now_playing_album_in_new_shelf_view) {
+        shelf_view.show_now_playing_album_at_once(this.now_playing_track?.spotify_album_id ?? null);
+      }
     }
   }
 
@@ -82,12 +127,18 @@ export class ShelfWindowAppState {
 
   /** The green bars mark only an album and a track that play, not paused ones. */
   apply_shelf_now_playing_state(now_playing_state: ShelfNowPlayingState): void {
-    const now_playing_track = now_playing_state.now_playing_track;
-    const playing_track = now_playing_track?.is_playing ? now_playing_track : null;
+    this.now_playing_track = now_playing_state.now_playing_track;
     const shelf_view = this.view_hooks.get_shelf_view();
-    shelf_view?.set_now_playing_album(playing_track?.spotify_album_id ?? null);
-    shelf_view?.set_now_playing_track(playing_track?.spotify_track_id ?? null);
-    this.view_hooks.apply_now_playing_track(now_playing_track);
+    if (shelf_view) {
+      this.set_green_bars(shelf_view);
+    }
+    this.view_hooks.apply_now_playing_track(this.now_playing_track);
+  }
+
+  private set_green_bars(shelf_view: ShelfView): void {
+    const playing_track = this.now_playing_track?.is_playing ? this.now_playing_track : null;
+    shelf_view.set_now_playing_album(playing_track?.spotify_album_id ?? null);
+    shelf_view.set_now_playing_track(playing_track?.spotify_track_id ?? null);
   }
 
   /**
