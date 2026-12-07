@@ -249,6 +249,37 @@ code {
   pointer-events: none;
 }
 
+/*
+ * The Edge shelf fills the XENEON EDGE. Its panel has no vibrancy effect, so the page gives its own dark background,
+ * close to the popup's HUD material.
+ */
+html.shelf_edge_page {
+  background: #1e1e20;
+}
+
+#shelf_edge_root {
+  position: relative;
+  height: 100%;
+}
+
+/* Without a connected account and without demo mode: one line in the middle, in the style of the inline message. */
+.shelf_edge_connect_spotify_message {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  margin: 0;
+  padding: 8px 14px;
+  border-radius: 8px;
+  background: rgba(20, 20, 22, 0.88);
+  border: 1px solid var(--shelf_control_border);
+  font-size: 13px;
+}
+
+.shelf_edge_connect_spotify_message[hidden] {
+  display: none;
+}
+
 .spotify_connection_view_start_at_login {
   display: flex;
   align-items: center;

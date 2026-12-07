@@ -105,6 +105,14 @@ When the shelf opens, the album of Spotify's current track is open in the middle
 A green bar on the ledge marks it while it plays. On the back of the album, a green bar marks the playing track.
 If that album is not on the shelf, or nothing plays, the shelf stays where you left it with no album open.
 
+### On a XENEON EDGE
+
+While a Corsair XENEON EDGE is attached, Shelf also shows a second shelf on it, full screen and above its menu bar.
+The Edge shelf keeps its own position. It has no toolbar, so the CDs use the full height of the screen.
+A mouse click on the Edge shelf works as on the popup, and the app you type in keeps the keyboard.
+When a new album starts to play, the Edge shelf moves to it, unless you clicked or scrolled the Edge shelf in the last 30 seconds.
+Without a connected Spotify account and without demo mode, the Edge shows "Connect Spotify in Shelf's menu bar window."
+
 ## How it works
 
 1. **Sign-in.** Shelf opens Spotify's consent page in your browser. A small server on `127.0.0.1:43821` receives the redirect. Shelf exchanges the code for tokens, stores the refresh token in the macOS Keychain, and keeps the access token in memory only.
@@ -131,11 +139,13 @@ To sign out, click **Disconnect** in Settings; Shelf then deletes the Keychain i
 src/                                   TypeScript frontend
   shelf_app_state_main.ts              Starts the app state owner in the hidden shelf_app_state window
   shelf_popup_main.ts                  The shelf_popup window: view switching, fed by the app state owner
+  shelf_edge_main.ts                   The shelf_edge window on the XENEON EDGE: the shelf, fed by the app state owner
   app_state/
     shelf_app_state_owner.ts           Settings, Spotify session, library, sync, playback, now-playing poll
     shelf_app_state_protocol.ts        Events and requests between the owner and the shelf windows
     shelf_app_state_request_client.ts  Sends a shelf window's requests and matches the replies
     shelf_window_visibility_reporter.ts  Counts a shelf window as visible while it shows its shelf view
+    shelf_window_app_state_connection.ts  The request client and shelf view options that both shelf windows use
   app_settings_store.ts                app_settings.json
   start_at_login.ts                    Registers or removes the login item
   spotify/
@@ -158,9 +168,10 @@ src/                                   TypeScript frontend
     album_back_track_list_layout.ts    Track row height for 15, 18 and more tracks
     shelf_spine_label.ts               Spine label fitting and contrast
     shelf_cover_texture_cache.ts       Full cover textures, most recent first
+    shelf_edge_now_playing_follow.ts   When the XENEON EDGE shelf moves to the now-playing album
     shelf_cover_thumbnail_textures.ts  Thumbnail textures for every album
   views/
-    shelf_view.ts                      Toolbar and shelf
+    shelf_view.ts                      Shelf, with a toolbar in the popup
     spotify_connection_view.ts         First-run screen and Settings
   demo/                                Generated demo library, covers and track lists
 src-tauri/src/                         Rust

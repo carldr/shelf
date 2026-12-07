@@ -1,0 +1,112 @@
+import { invoke } from "@tauri-apps/api/core";
+import { emitTo } from "@tauri-apps/api/event";
+import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
+import { draw_demo_album_cover_bitmap } from "../demo/demo_album_cover";
+import { generate_demo_album_tracks } from "../demo/demo_album_tracks";
+import {
+  ALBUM_COVER_THUMBNAIL_SIZE_PX,
+  load_cached_album_cover_bitmap,
+  load_cached_album_cover_thumbnail_bitmap,
+} from "../library/album_cover_cache";
+import type { AlbumTracksLoad } from "../library/album_tracks";
+import type { SavedAlbum } from "../library/saved_album";
+import type { SavedAlbumSortOrder } from "../library/saved_album_sort_order";
+import type { ShelfViewControls, ShelfViewOptions } from "../views/shelf_view";
+import {
+  SHELF_APP_STATE_REPLY_EVENT,
+  SHELF_APP_STATE_REQUEST_EVENT,
+  type ShelfAppStateReply,
+  type ShelfAppStateRequestBody,
+  type ShelfWindowLabel,
+} from "./shelf_app_state_protocol";
+import { ShelfAppStateRequestClient } from "./shelf_app_state_request_client";
+
+/**
+ * The parts that `shelf_popup_main.ts` and `shelf_edge_main.ts` share:
+ * the request client of a shelf window, and the shelf view options that send requests to `shelf_app_state`.
+ */
+
+const SHELF_APP_STATE_WINDOW_LABEL = "shelf_app_state";
+
+/** Sends the requests of the shelf window to `shelf_app_state`, and receives the replies in that window only. */
+export function create_shelf_window_app_state_request_client(window_label: ShelfWindowLabel): ShelfAppStateRequestClient {
+  return new ShelfAppStateRequestClient(
+    window_label,
+    (request) => emitTo(SHELF_APP_STATE_WINDOW_LABEL, SHELF_APP_STATE_REQUEST_EVENT, request),
+    (on_reply) =>
+      getCurrentWebviewWindow().listen<ShelfAppStateReply>(SHELF_APP_STATE_REPLY_EVENT, (reply_event) =>
+        on_reply(reply_event.payload),
+      ),
+    () => crypto.randomUUID(),
+  );
+}
+
+/** Sends a request whose reply the shelf window does not use. A failure goes to the console as a warning. */
+export function send_shelf_app_state_request_without_reply(
+  shelf_app_state_request_client: ShelfAppStateRequestClient,
+  request_body: ShelfAppStateRequestBody,
+): void {
+  shelf_app_state_request_client
+    .request(request_body)
+    .catch((request_error) => console.warn(`Shelf could not ${request_body.request_kind}`, request_error));
+}
+
+export function quit_shelf(): void {
+  void invoke("quit_shelf_command");
+}
+
+export interface ShelfWindowShelfViewOptionsParameters {
+  shelf_app_state_request_client: ShelfAppStateRequestClient;
+  shelf_view_controls: ShelfViewControls;
+  saved_album_sort_order: SavedAlbumSortOrder;
+  /** Read at each cover and track load, because demo mode can change after the shelf view starts. */
+  is_demo_mode_enabled: () => boolean;
+  on_open_settings: () => void;
+}
+
+/** Shelf view options that send each action to `shelf_app_state`, and load covers and tracks for the current mode. */
+export function create_shelf_window_shelf_view_options(parameters: ShelfWindowShelfViewOptionsParameters): ShelfViewOptions {
+  const { shelf_app_state_request_client, is_demo_mode_enabled } = parameters;
+  const send_request = (request_body: ShelfAppStateRequestBody) =>
+    send_shelf_app_state_request_without_reply(shelf_app_state_request_client, request_body);
+  return {
+    shelf_view_controls: parameters.shelf_view_controls,
+    saved_album_sort_order: parameters.saved_album_sort_order,
+    on_sort_order_change: (saved_album_sort_order) =>
+      send_request({ request_kind: "change_sort_order", saved_album_sort_order }),
+    on_refresh_library: () => send_request({ request_kind: "sync_library" }),
+    on_open_settings: parameters.on_open_settings,
+    on_quit: quit_shelf,
+    on_album_click: (saved_album) =>
+      send_request({ request_kind: "play_album", spotify_album_id: saved_album.spotify_album_id }),
+    load_album_tracks: (saved_album) =>
+      load_album_tracks(saved_album, is_demo_mode_enabled(), shelf_app_state_request_client),
+    on_track_click: (saved_album, album_track) =>
+      send_request({ request_kind: "play_album_track", spotify_album_id: saved_album.spotify_album_id, album_track }),
+    load_cover_bitmap: (saved_album, size_px) =>
+      is_demo_mode_enabled()
+        ? draw_demo_album_cover_bitmap(saved_album, size_px)
+        : load_cached_album_cover_bitmap(saved_album, size_px),
+    load_cover_thumbnail_bitmap: (saved_album) =>
+      is_demo_mode_enabled()
+        ? draw_demo_album_cover_bitmap(saved_album, ALBUM_COVER_THUMBNAIL_SIZE_PX)
+        : load_cached_album_cover_thumbnail_bitmap(saved_album),
+  };
+}
+
+/** Generated tracks in demo mode. Otherwise the stored tracks at once, and a request for the rest to `shelf_app_state`. */
+function load_album_tracks(
+  saved_album: SavedAlbum,
+  demo_mode_enabled: boolean,
+  shelf_app_state_request_client: ShelfAppStateRequestClient,
+): AlbumTracksLoad {
+  if (demo_mode_enabled) {
+    const demo_album_tracks = generate_demo_album_tracks(saved_album);
+    return {
+      stored_album_tracks: demo_album_tracks,
+      remaining_album_tracks: null,
+      album_track_count: demo_album_tracks.length,
+    };
+  }
+  return shelf_app_state_request_client.request_album_tracks(saved_album);
+}

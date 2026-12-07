@@ -343,12 +343,14 @@ export class ShelfRenderer {
     return true;
   }
 
-  /** Brings the album to the middle and opens it, as a click on its spine does. */
-  open_album(spotify_album_id: string): void {
+  /** Brings the album to the middle and opens it, as a click on its spine does. Returns false if it is not in the library. */
+  open_album(spotify_album_id: string): boolean {
     const album_index = this.album_indexes_by_spotify_album_id.get(spotify_album_id);
-    if (album_index !== undefined) {
-      this.open_album_at_index(album_index);
+    if (album_index === undefined) {
+      return false;
     }
+    this.open_album_at_index(album_index);
+    return true;
   }
 
   private open_album_at_index(album_index: number): void {

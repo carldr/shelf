@@ -5,7 +5,14 @@ import { ShelfAlbumSpinLayer } from "../shelf/shelf_album_spin_layer";
 import { ShelfRenderer, type ShelfFrameTiming } from "../shelf/shelf_renderer";
 import { VerticalScrollGestureGate } from "../shelf/vertical_scroll_gesture_gate";
 
+/**
+ * The controls of a shelf view. The popup has a toolbar above the shelf.
+ * The Edge shelf has no toolbar, and its shelf takes the full height.
+ */
+export type ShelfViewControls = "popup_toolbar" | "edge_settings_panel";
+
 export interface ShelfViewOptions {
+  shelf_view_controls: ShelfViewControls;
   saved_album_sort_order: SavedAlbumSortOrder;
   on_sort_order_change: (saved_album_sort_order: SavedAlbumSortOrder) => void;
   on_refresh_library: () => void;
@@ -32,8 +39,15 @@ export interface ShelfView {
   set_now_playing_track(spotify_track_id: string | null): void;
   /** Puts the album in the middle, open. Returns false if it is not in the library. */
   jump_to_album(spotify_album_id: string): boolean;
+  /**
+   * Scrolls the album to the middle and opens it, as a click on its spine does.
+   * A turned album goes back at once first. Returns false if the album is not in the library.
+   */
+  bring_album_to_middle_and_open(spotify_album_id: string): boolean;
   /** Closes the centre album, so the shelf shows only spines. */
   close_centre_album(): void;
+  /** Puts a turned album back at once and closes the centre album, as the Put CD away button does. */
+  put_cd_away(): void;
   /**
    * Without animation, puts the album in the middle and opens it, or closes the centre album for null
    * or an album not in the library. Draws the result at once, also while the shelf is hidden.
@@ -65,23 +79,63 @@ const STRESS_TEST_SWITCHES = {
   without_jewel_case: import.meta.env.DEV && import.meta.env.VITE_SHELF_STRESS_TEST_WITHOUT_JEWEL_CASE === "1",
 };
 
-/** The library screen: a toolbar above the shelf. Create it once; the shelf keeps its GPU state between showings. */
+const POPUP_TOOLBAR_HTML = `
+  <header class="shelf_view_toolbar">
+    <div class="shelf_view_toolbar_left_group">
+      <span class="shelf_view_album_count"></span>
+      <span class="shelf_view_sync_status" role="status"></span>
+    </div>
+    <button type="button" class="shelf_view_put_cd_away_button" title="Close the open CD" disabled>Put CD away</button>
+    <div class="shelf_view_toolbar_right_group">
+      <select class="shelf_view_sort_order" aria-label="Sort order"></select>
+      <button type="button" class="shelf_view_refresh_button" title="Refresh library">Refresh</button>
+      <button type="button" class="shelf_view_settings_button" title="Settings">Settings</button>
+      <button type="button" class="shelf_view_quit_button" title="Quit Shelf">Quit</button>
+    </div>
+  </header>`;
+
+/** The popup toolbar's elements that change after the shelf view starts. */
+interface PopupToolbarElements {
+  album_count_element: HTMLElement;
+  sync_status_element: HTMLElement;
+  put_cd_away_button: HTMLButtonElement;
+  /** The controls that a sync disables. */
+  sync_disabled_toolbar_controls: NodeListOf<HTMLButtonElement | HTMLSelectElement>;
+}
+
+/** Fills the sort order menu and connects the toolbar controls, except Put CD away, to the options. */
+function connect_popup_toolbar(container: HTMLElement, options: ShelfViewOptions): PopupToolbarElements {
+  const sort_order_select = container.querySelector<HTMLSelectElement>(".shelf_view_sort_order")!;
+  for (const [saved_album_sort_order, sort_order_label] of Object.entries(SAVED_ALBUM_SORT_ORDER_LABELS)) {
+    sort_order_select.add(new Option(sort_order_label, saved_album_sort_order));
+  }
+  sort_order_select.value = options.saved_album_sort_order;
+  sort_order_select.addEventListener("change", () =>
+    options.on_sort_order_change(sort_order_select.value as SavedAlbumSortOrder),
+  );
+  container.querySelector(".shelf_view_refresh_button")!.addEventListener("click", options.on_refresh_library);
+  container.querySelector(".shelf_view_settings_button")!.addEventListener("click", options.on_open_settings);
+  container.querySelector(".shelf_view_quit_button")!.addEventListener("click", options.on_quit);
+  return {
+    album_count_element: container.querySelector<HTMLElement>(".shelf_view_album_count")!,
+    sync_status_element: container.querySelector<HTMLElement>(".shelf_view_sync_status")!,
+    put_cd_away_button: container.querySelector<HTMLButtonElement>(".shelf_view_put_cd_away_button")!,
+    sync_disabled_toolbar_controls: container.querySelectorAll<HTMLButtonElement | HTMLSelectElement>(
+      // Quit stays enabled during a sync. Put CD away follows the centre album instead.
+      ".shelf_view_toolbar button:not(.shelf_view_quit_button):not(.shelf_view_put_cd_away_button), .shelf_view_toolbar select",
+    ),
+  };
+}
+
+/**
+ * The library screen: the shelf, with a toolbar above it in the popup.
+ * Create it once; the shelf keeps its GPU state between showings.
+ */
 export async function create_shelf_view(container: HTMLElement, options: ShelfViewOptions): Promise<ShelfView> {
+  // The Edge settings panel comes in a later change. Until then, the Edge shelf view has no controls.
   container.innerHTML = `
     <section class="shelf_view">
-      <header class="shelf_view_toolbar">
-        <div class="shelf_view_toolbar_left_group">
-          <span class="shelf_view_album_count"></span>
-          <span class="shelf_view_sync_status" role="status"></span>
-        </div>
-        <button type="button" class="shelf_view_put_cd_away_button" title="Close the open CD" disabled>Put CD away</button>
-        <div class="shelf_view_toolbar_right_group">
-          <select class="shelf_view_sort_order" aria-label="Sort order"></select>
-          <button type="button" class="shelf_view_refresh_button" title="Refresh library">Refresh</button>
-          <button type="button" class="shelf_view_settings_button" title="Settings">Settings</button>
-          <button type="button" class="shelf_view_quit_button" title="Quit Shelf">Quit</button>
-        </div>
-      </header>
+      ${options.shelf_view_controls === "popup_toolbar" ? POPUP_TOOLBAR_HTML : ""}
       <div class="shelf_view_canvas_host">
         <p class="shelf_view_message" role="alert" hidden></p>
         <div class="shelf_view_sync_overlay" hidden>
@@ -91,29 +145,13 @@ export async function create_shelf_view(container: HTMLElement, options: ShelfVi
       </div>
     </section>`;
 
-  const album_count_element = container.querySelector(".shelf_view_album_count")!;
-  const sync_status_element = container.querySelector(".shelf_view_sync_status")!;
-  const sort_order_select = container.querySelector<HTMLSelectElement>(".shelf_view_sort_order")!;
-  for (const [saved_album_sort_order, sort_order_label] of Object.entries(SAVED_ALBUM_SORT_ORDER_LABELS)) {
-    sort_order_select.add(new Option(sort_order_label, saved_album_sort_order));
-  }
-  sort_order_select.value = options.saved_album_sort_order;
-  sort_order_select.addEventListener("change", () =>
-    options.on_sort_order_change(sort_order_select.value as SavedAlbumSortOrder),
-  );
-  const put_cd_away_button = container.querySelector<HTMLButtonElement>(".shelf_view_put_cd_away_button")!;
-  container.querySelector(".shelf_view_refresh_button")!.addEventListener("click", options.on_refresh_library);
-  container.querySelector(".shelf_view_settings_button")!.addEventListener("click", options.on_open_settings);
-  container.querySelector(".shelf_view_quit_button")!.addEventListener("click", options.on_quit);
+  const popup_toolbar_elements =
+    options.shelf_view_controls === "popup_toolbar" ? connect_popup_toolbar(container, options) : null;
 
   const message_element = container.querySelector<HTMLElement>(".shelf_view_message")!;
   let message_timer: ReturnType<typeof setTimeout> | undefined;
   const sync_overlay_element = container.querySelector<HTMLElement>(".shelf_view_sync_overlay")!;
   const sync_progress_element = container.querySelector<HTMLElement>(".shelf_view_sync_progress")!;
-  const toolbar_controls = container.querySelectorAll<HTMLButtonElement | HTMLSelectElement>(
-    // Quit stays enabled during a sync. Put CD away follows the centre album instead.
-    ".shelf_view_toolbar button:not(.shelf_view_quit_button):not(.shelf_view_put_cd_away_button), .shelf_view_toolbar select",
-  );
   let sync_in_progress = false;
   let window_shown = true;
 
@@ -166,7 +204,11 @@ export async function create_shelf_view(container: HTMLElement, options: ShelfVi
       : options.load_cover_bitmap,
     load_cover_thumbnail_bitmap: options.load_cover_thumbnail_bitmap,
     on_album_click: options.on_album_click,
-    on_centre_album_open_change: (centre_album_open) => (put_cd_away_button.disabled = !centre_album_open),
+    on_centre_album_open_change: (centre_album_open) => {
+      if (popup_toolbar_elements) {
+        popup_toolbar_elements.put_cd_away_button.disabled = !centre_album_open;
+      }
+    },
     on_settled_open_album_change: (settled_open_album) => album_spin_layer.set_settled_open_album(settled_open_album),
     // A click or sideways scroll on the shelf puts a turned album back at once, and then goes ahead as usual.
     on_shelf_input_while_locked: () => album_spin_layer.put_album_back_at_once(),
@@ -175,10 +217,11 @@ export async function create_shelf_view(container: HTMLElement, options: ShelfVi
     stress_test_switches: STRESS_TEST_SWITCHES,
   });
 
-  put_cd_away_button.addEventListener("click", () => {
+  const put_cd_away = () => {
     album_spin_layer.put_album_back_at_once();
     shelf_renderer.close_centre_album();
-  });
+  };
+  popup_toolbar_elements?.put_cd_away_button.addEventListener("click", put_cd_away);
 
   if (STRESS_TEST_ALBUM_COUNT) {
     run_stress_test_sweep(
@@ -190,7 +233,9 @@ export async function create_shelf_view(container: HTMLElement, options: ShelfVi
         return counted_cover_loads;
       },
       (stress_test_report) => {
-        sync_status_element.textContent = stress_test_report;
+        if (popup_toolbar_elements) {
+          popup_toolbar_elements.sync_status_element.textContent = stress_test_report;
+        }
       },
     );
   }
@@ -200,7 +245,9 @@ export async function create_shelf_view(container: HTMLElement, options: ShelfVi
       const shown_albums = STRESS_TEST_ALBUM_COUNT
         ? repeat_albums_to_count(sorted_saved_albums, STRESS_TEST_ALBUM_COUNT)
         : sorted_saved_albums;
-      album_count_element.textContent = `${shown_albums.length} albums`;
+      if (popup_toolbar_elements) {
+        popup_toolbar_elements.album_count_element.textContent = `${shown_albums.length} albums`;
+      }
       album_spin_layer.put_album_back_at_once();
       shelf_renderer.set_albums(shown_albums);
       if (STRESS_TEST_ALBUM_COUNT) {
@@ -220,10 +267,12 @@ export async function create_shelf_view(container: HTMLElement, options: ShelfVi
       album_spin_layer.put_album_back_at_once();
       return shelf_renderer.jump_to_album(spotify_album_id);
     },
-    close_centre_album() {
+    bring_album_to_middle_and_open(spotify_album_id) {
       album_spin_layer.put_album_back_at_once();
-      shelf_renderer.close_centre_album();
+      return shelf_renderer.open_album(spotify_album_id);
     },
+    close_centre_album: put_cd_away,
+    put_cd_away,
     show_now_playing_album_at_once(spotify_album_id) {
       album_spin_layer.put_album_back_at_once();
       if (!spotify_album_id || !shelf_renderer.jump_to_album(spotify_album_id)) {
@@ -232,15 +281,15 @@ export async function create_shelf_view(container: HTMLElement, options: ShelfVi
       shelf_renderer.draw_frame_now();
     },
     show_sync_status(sync_status_text) {
-      if (!STRESS_TEST_ALBUM_COUNT) {
-        sync_status_element.textContent = sync_status_text;
+      if (popup_toolbar_elements && !STRESS_TEST_ALBUM_COUNT) {
+        popup_toolbar_elements.sync_status_element.textContent = sync_status_text;
       }
     },
     show_sync_in_progress(sync_progress_text) {
       sync_in_progress = sync_progress_text !== null;
       sync_overlay_element.hidden = !sync_in_progress;
       sync_progress_element.textContent = sync_progress_text ?? "";
-      for (const toolbar_control of toolbar_controls) {
+      for (const toolbar_control of popup_toolbar_elements?.sync_disabled_toolbar_controls ?? []) {
         toolbar_control.disabled = sync_in_progress;
       }
       if (sync_in_progress) {

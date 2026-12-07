@@ -1,16 +1,13 @@
 import { invoke } from "@tauri-apps/api/core";
-import { emitTo, listen } from "@tauri-apps/api/event";
+import { listen } from "@tauri-apps/api/event";
 import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 import {
   SHELF_ACCOUNT_STATE_CHANGED_EVENT,
-  SHELF_APP_STATE_REPLY_EVENT,
-  SHELF_APP_STATE_REQUEST_EVENT,
   SHELF_LIBRARY_CHANGED_EVENT,
   SHELF_NOW_PLAYING_CHANGED_EVENT,
   SHELF_SYNC_STATE_CHANGED_EVENT,
   SHELF_WINDOW_MESSAGE_EVENT,
   type ShelfAccountState,
-  type ShelfAppStateReply,
   type ShelfAppStateRequestBody,
   type ShelfAppStateSnapshot,
   type ShelfLibraryState,
@@ -18,36 +15,22 @@ import {
   type ShelfSyncState,
   type ShelfWindowMessage,
 } from "./app_state/shelf_app_state_protocol";
-import { ShelfAppStateRequestClient } from "./app_state/shelf_app_state_request_client";
-import { ShelfWindowVisibilityReporter } from "./app_state/shelf_window_visibility_reporter";
-import { draw_demo_album_cover_bitmap } from "./demo/demo_album_cover";
-import { generate_demo_album_tracks } from "./demo/demo_album_tracks";
 import {
-  ALBUM_COVER_THUMBNAIL_SIZE_PX,
-  load_cached_album_cover_bitmap,
-  load_cached_album_cover_thumbnail_bitmap,
-  resolve_album_covers_directory_path,
-} from "./library/album_cover_cache";
-import type { AlbumTracksLoad } from "./library/album_tracks";
-import type { SavedAlbum } from "./library/saved_album";
+  create_shelf_window_app_state_request_client,
+  create_shelf_window_shelf_view_options,
+  quit_shelf,
+  send_shelf_app_state_request_without_reply,
+} from "./app_state/shelf_window_app_state_connection";
+import { ShelfWindowVisibilityReporter } from "./app_state/shelf_window_visibility_reporter";
+import { resolve_album_covers_directory_path } from "./library/album_cover_cache";
 import type { SpotifyNowPlayingTrack } from "./spotify/spotify_now_playing_poller";
 import { create_shelf_view, type ShelfView } from "./views/shelf_view";
 import { render_spotify_connection_view } from "./views/spotify_connection_view";
 
-const SHELF_APP_STATE_WINDOW_LABEL = "shelf_app_state";
-
 const shelf_view_root = document.getElementById("shelf_view_root")!;
 const spotify_connection_view_root = document.getElementById("spotify_connection_view_root")!;
 
-const shelf_app_state_request_client = new ShelfAppStateRequestClient(
-  "shelf_popup",
-  (request) => emitTo(SHELF_APP_STATE_WINDOW_LABEL, SHELF_APP_STATE_REQUEST_EVENT, request),
-  (on_reply) =>
-    getCurrentWebviewWindow().listen<ShelfAppStateReply>(SHELF_APP_STATE_REPLY_EVENT, (reply_event) =>
-      on_reply(reply_event.payload),
-    ),
-  () => crypto.randomUUID(),
-);
+const shelf_app_state_request_client = create_shelf_window_app_state_request_client("shelf_popup");
 
 /** The now-playing poller runs only while the popup is shown on its shelf view, not on Settings. */
 const shelf_popup_visibility_reporter = new ShelfWindowVisibilityReporter((shelf_window_visible) =>
@@ -76,13 +59,7 @@ document.addEventListener("keydown", (keyboard_event) => {
 
 /** Sends a request whose reply the popup does not use. */
 function send_shelf_app_state_request(request_body: ShelfAppStateRequestBody): void {
-  shelf_app_state_request_client
-    .request(request_body)
-    .catch((request_error) => console.warn(`Shelf could not ${request_body.request_kind}`, request_error));
-}
-
-function quit_shelf(): void {
-  void invoke("quit_shelf_command");
+  send_shelf_app_state_request_without_reply(shelf_app_state_request_client, request_body);
 }
 
 /** The Spotify connection view shows without a connected account and without demo mode, or when the user opens Settings. */
@@ -156,47 +133,19 @@ async function show_library_view(): Promise<void> {
 }
 
 function create_popup_shelf_view(library_state: ShelfLibraryState): Promise<ShelfView> {
-  return create_shelf_view(shelf_view_root, {
-    saved_album_sort_order: library_state.saved_album_sort_order,
-    on_sort_order_change: (saved_album_sort_order) =>
-      send_shelf_app_state_request({ request_kind: "change_sort_order", saved_album_sort_order }),
-    on_refresh_library: () => send_shelf_app_state_request({ request_kind: "sync_library" }),
-    on_open_settings: () => {
-      spotify_settings_requested = true;
-      show_spotify_connection_view();
-    },
-    on_quit: quit_shelf,
-    on_album_click: (saved_album) =>
-      send_shelf_app_state_request({ request_kind: "play_album", spotify_album_id: saved_album.spotify_album_id }),
-    load_album_tracks,
-    on_track_click: (saved_album, album_track) =>
-      send_shelf_app_state_request({
-        request_kind: "play_album_track",
-        spotify_album_id: saved_album.spotify_album_id,
-        album_track,
-      }),
-    load_cover_bitmap: (saved_album, size_px) =>
-      shelf_library_state?.demo_mode_enabled
-        ? draw_demo_album_cover_bitmap(saved_album, size_px)
-        : load_cached_album_cover_bitmap(saved_album, size_px),
-    load_cover_thumbnail_bitmap: (saved_album) =>
-      shelf_library_state?.demo_mode_enabled
-        ? draw_demo_album_cover_bitmap(saved_album, ALBUM_COVER_THUMBNAIL_SIZE_PX)
-        : load_cached_album_cover_thumbnail_bitmap(saved_album),
-  });
-}
-
-/** Generated tracks in demo mode. Otherwise the stored tracks at once, and a request for the rest to `shelf_app_state`. */
-function load_album_tracks(saved_album: SavedAlbum): AlbumTracksLoad {
-  if (shelf_library_state?.demo_mode_enabled) {
-    const demo_album_tracks = generate_demo_album_tracks(saved_album);
-    return {
-      stored_album_tracks: demo_album_tracks,
-      remaining_album_tracks: null,
-      album_track_count: demo_album_tracks.length,
-    };
-  }
-  return shelf_app_state_request_client.request_album_tracks(saved_album);
+  return create_shelf_view(
+    shelf_view_root,
+    create_shelf_window_shelf_view_options({
+      shelf_app_state_request_client,
+      shelf_view_controls: "popup_toolbar",
+      saved_album_sort_order: library_state.saved_album_sort_order,
+      is_demo_mode_enabled: () => shelf_library_state?.demo_mode_enabled ?? false,
+      on_open_settings: () => {
+        spotify_settings_requested = true;
+        show_spotify_connection_view();
+      },
+    }),
+  );
 }
 
 /**

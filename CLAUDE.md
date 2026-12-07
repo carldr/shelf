@@ -33,13 +33,14 @@ The frontend calls Rust through `invoke`. `src-tauri/src/lib.rs` registers every
 
 | Rust command | TypeScript caller |
 |---|---|
-| `hide_shelf_window_command`, `quit_shelf_command` | `src/shelf_popup_main.ts` |
-| `show_shelf_popup_settings_command` | `src/shelf_edge_main.ts` (added in a later task) |
+| `hide_shelf_window_command` | `src/shelf_popup_main.ts` |
+| `quit_shelf_command` | `src/app_state/shelf_window_app_state_connection.ts` |
+| `show_shelf_popup_settings_command` | `src/shelf_edge_main.ts` |
 | `save_/load_/delete_spotify_refresh_token` | `src/spotify/spotify_access_token_session.ts`, `src/shelf_app_state_main.ts` |
 | `run_spotify_oauth_loopback_authorization` | `src/spotify/spotify_pkce_auth.ts` |
 | `write_album_cover_thumbnail_and_sample_colour` | `src/library/album_cover_cache.ts` |
 | `launch_spotify_app_in_background` | `src/shelf_app_state_main.ts` |
-| `get_xeneon_edge_display_state_command` | `src/shelf_edge_main.ts` (added in a later task) |
+| `get_xeneon_edge_display_state_command` | `src/shelf_edge_main.ts` |
 
 Rust sends three events to the frontend from `tray_icon_and_window.rs`: `shelf_popup_shown`, `shelf_popup_hidden` and `shelf_tray_icon_hovered`.
 `src/shelf_popup_main.ts` listens for the first two. It resumes or pauses the renderer and sends its visibility to `shelf_app_state`.
@@ -49,6 +50,7 @@ Rust sends three events to the frontend from `tray_icon_and_window.rs`: `shelf_p
 `shelf_edge_display_attached` and `shelf_edge_display_detached` when the Edge is connected or disconnected,
 and `shelf_edge_display_asleep` and `shelf_edge_display_awake` when the Mac's displays sleep or wake.
 `get_xeneon_edge_display_state_command` returns the same state, so the `shelf_edge` page knows it at load.
+`src/shelf_edge_main.ts` listens for the four events. It pauses the renderer while the Edge is detached or asleep, and sends its visibility to `shelf_app_state`.
 
 `invoke` arguments are camelCase in TypeScript and snake_case in Rust, for example `spotifyRefreshToken`.
 
@@ -78,6 +80,15 @@ It broadcasts each state change and answers the requests of the shelf windows. `
 
 `src/shelf_popup_main.ts` asks for the state at start, then follows the broadcasts.
 It switches between two views: `views/spotify_connection_view.ts` and `views/shelf_view.ts`. Its buttons send requests to `shelf_app_state`.
+
+`src/shelf_edge_main.ts` does the same for `shelf_edge`, with one view: the shelf view without a toolbar, at the full height of the Edge.
+Without a connected account and without demo mode, it shows a line that says to connect Spotify in the menu bar window.
+When a new album starts to play, the Edge shelf scrolls to it, unless the user clicked or scrolled the Edge shelf in the last 30 seconds.
+The Edge page has no keyboard input and no Esc handler.
+
+`app_state/shelf_window_app_state_connection.ts` holds what both shelf windows use:
+the request client, and the shelf view options that send each action to `shelf_app_state`.
+`create_shelf_view` takes `shelf_view_controls`: `"popup_toolbar"` for the popup, `"edge_settings_panel"` for the Edge.
 
 - `spotify/`: PKCE sign-in, token session, Web API client with 401 refresh and 429/5xx retry, playback, now-playing poll.
 - `library/`: the `SavedAlbum` record, sync, `albums.json` storage, cover download and cache, sort orders.

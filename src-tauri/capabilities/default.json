@@ -24,7 +24,7 @@
     {
       "identifier": "shelf_windows",
       "description": "Permissions for the shelf windows, which show the state and read the cached covers",
-      "windows": ["shelf_popup"],
+      "windows": ["shelf_popup", "shelf_edge"],
       "permissions": [
         "core:default",
         "opener:default",
