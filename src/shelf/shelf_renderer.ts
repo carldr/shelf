@@ -203,6 +203,9 @@ export class ShelfRenderer {
   private readonly shelf_ledge = new Graphics();
   /** A green bar on the ledge under the album Spotify is playing. */
   private readonly now_playing_marker = new Sprite(Texture.WHITE);
+  /** The album Spotify plays. It is kept as an id, so a later `set_albums` finds its index in the new library. */
+  private now_playing_spotify_album_id: string | null = null;
+  /** The index of `now_playing_spotify_album_id` in `saved_albums`, or -1 when that album is not there. */
   private now_playing_album_index = -1;
   private album_indexes_by_spotify_album_id = new Map<string, number>();
   private readonly cover_texture_cache = new ShelfCoverTextureCache(() => this.request_frames());
@@ -298,7 +301,6 @@ export class ShelfRenderer {
   }
 
   set_albums(saved_albums: readonly SavedAlbum[]): void {
-    const now_playing_spotify_album_id = this.saved_albums[this.now_playing_album_index]?.spotify_album_id ?? null;
     this.saved_albums = saved_albums;
     this.album_indexes_by_spotify_album_id = new Map(
       saved_albums.map((saved_album, album_index) => [saved_album.spotify_album_id, album_index]),
@@ -307,7 +309,7 @@ export class ShelfRenderer {
       saved_albums.map((saved_album) => [saved_album.spotify_album_id, saved_album]),
     );
     this.cover_thumbnail_textures.load_thumbnails(saved_albums.map((saved_album) => saved_album.spotify_album_id));
-    this.set_now_playing_album(now_playing_spotify_album_id);
+    this.find_now_playing_album_index();
     this.spine_label_texts_by_album_index = [];
     this.open_amounts_by_album_index.clear();
     for (const [album_index, display] of this.displays_by_album_index) {
@@ -321,10 +323,15 @@ export class ShelfRenderer {
 
   /** Marks the album Spotify is playing, or clears the mark for null or an album not in the library. */
   set_now_playing_album(spotify_album_id: string | null): void {
-    this.now_playing_album_index = spotify_album_id
-      ? (this.album_indexes_by_spotify_album_id.get(spotify_album_id) ?? -1)
-      : -1;
+    this.now_playing_spotify_album_id = spotify_album_id;
+    this.find_now_playing_album_index();
     this.request_frames();
+  }
+
+  private find_now_playing_album_index(): void {
+    this.now_playing_album_index = this.now_playing_spotify_album_id
+      ? (this.album_indexes_by_spotify_album_id.get(this.now_playing_spotify_album_id) ?? -1)
+      : -1;
   }
 
   /** Puts the album in the middle without scrolling to it. Returns false if it is not in the library. */
