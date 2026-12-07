@@ -3,6 +3,7 @@ import type { SavedAlbum } from "../library/saved_album";
 import { SAVED_ALBUM_SORT_ORDER_LABELS, type SavedAlbumSortOrder } from "../library/saved_album_sort_order";
 import { ShelfAlbumSpinLayer } from "../shelf/shelf_album_spin_layer";
 import { ShelfRenderer, type ShelfFrameTiming } from "../shelf/shelf_renderer";
+import type { VerticalSwipeDirection } from "../shelf/shelf_edge_touch_gesture_recogniser";
 import { VerticalScrollGestureGate } from "../shelf/vertical_scroll_gesture_gate";
 
 /**
@@ -27,9 +28,6 @@ export interface ShelfViewOptions {
   /** Cached Spotify cover thumbnails, or generated ones in demo mode. */
   load_cover_thumbnail_bitmap: (saved_album: SavedAlbum) => Promise<ImageBitmap | null>;
 }
-
-/** A scroll down or up over the shelf, as one action. */
-export type VerticalSwipeDirection = "down" | "up";
 
 /** An inline message stays on the shelf this long. */
 const SHELF_MESSAGE_DURATION_MS = 5_000;
@@ -56,8 +54,11 @@ export interface ShelfView {
    * canvas click path, because a touch on the Edge moves no pointer and makes no DOM click.
    */
   tap_at(touch_x: number, touch_y: number): void;
-  /** Moves the shelf content with a finger at once. A positive `delta_x` moves the content to the right. */
-  drag_shelf_by(delta_x: number): void;
+  /**
+   * Moves the shelf content with a finger at once. A positive `delta_x` moves the content to the right.
+   * Returns false when the shelf did not move, for example at its end.
+   */
+  drag_shelf_by(delta_x: number): boolean;
   /** Scrolls the shelf so that the album nearest the middle is exactly in the middle. */
   settle_shelf(): void;
   /**

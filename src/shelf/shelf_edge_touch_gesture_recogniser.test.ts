@@ -122,6 +122,41 @@ describe("ShelfEdgeTouchGestureRecogniser", () => {
     expect(recogniser.handle_touch("up", 500, 300, 200)).toEqual([{ action_kind: "settle_shelf" }]);
   });
 
+  it("vertical_touch_that_stops_momentum_settles_the_shelf", () => {
+    const recogniser = new ShelfEdgeTouchGestureRecogniser();
+    flick_right(recogniser);
+    recogniser.handle_touch("down", 500, 300, 130);
+    move_in_steps(recogniser, { touch_x: 500, touch_y: 300, now_ms: 130 }, { touch_x: 500, touch_y: 320 }, 2);
+    expect(recogniser.handle_touch("up", 500, 320, 200)).toEqual([{ action_kind: "settle_shelf" }]);
+  });
+
+  it("vertical_swipe_that_stops_momentum_settles_the_shelf_and_swipes", () => {
+    const recogniser = new ShelfEdgeTouchGestureRecogniser();
+    flick_right(recogniser);
+    recogniser.handle_touch("down", 500, 300, 130);
+    move_in_steps(recogniser, { touch_x: 500, touch_y: 300, now_ms: 130 }, { touch_x: 500, touch_y: 400 }, 10);
+    expect(recogniser.handle_touch("up", 500, 400, 240)).toEqual([
+      { action_kind: "settle_shelf" },
+      { action_kind: "swipe_vertical", direction: "down", touch_x: 500, touch_y: 300 },
+    ]);
+  });
+
+  it("momentum_stops_at_shelf_end", () => {
+    const recogniser = new ShelfEdgeTouchGestureRecogniser();
+    flick_right(recogniser);
+    recogniser.advance_momentum(116);
+    expect(recogniser.stop_momentum_at_shelf_end()).toEqual([
+      { action_kind: "stop_momentum" },
+      { action_kind: "settle_shelf" },
+    ]);
+    expect(recogniser.advance_momentum(132)).toEqual([]);
+  });
+
+  it("stop_momentum_at_shelf_end_without_momentum_emits_nothing", () => {
+    const recogniser = new ShelfEdgeTouchGestureRecogniser();
+    expect(recogniser.stop_momentum_at_shelf_end()).toEqual([]);
+  });
+
   it("vertical_swipe_down_emits_swipe_vertical_down", () => {
     const recogniser = new ShelfEdgeTouchGestureRecogniser();
     recogniser.handle_touch("down", 400, 100, 0);
@@ -152,7 +187,7 @@ describe("ShelfEdgeTouchGestureRecogniser", () => {
     ]);
   });
 
-  it("short_vertical_movement_below_swipe_distance_emits_nothing", () => {
+  it("short_vertical_movement_below_swipe_distance_is_no_swipe", () => {
     const recogniser = new ShelfEdgeTouchGestureRecogniser();
     recogniser.handle_touch("down", 400, 100, 0);
     const move_actions = move_in_steps(recogniser, { touch_x: 400, touch_y: 100, now_ms: 0 }, { touch_x: 400, touch_y: 130 }, 3);

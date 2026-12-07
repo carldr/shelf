@@ -134,7 +134,10 @@ function apply_touch_gesture_action(touch_gesture_action: ShelfEdgeTouchGestureA
       shown_shelf_view.tap_at(touch_gesture_action.touch_x, touch_gesture_action.touch_y);
       break;
     case "drag_shelf_by":
-      shown_shelf_view.drag_shelf_by(touch_gesture_action.delta_x);
+      // At the shelf's end, momentum stops at once instead of drawing still frames until it decays.
+      if (!shown_shelf_view.drag_shelf_by(touch_gesture_action.delta_x)) {
+        apply_touch_gesture_actions(shelf_edge_touch_gesture_recogniser.stop_momentum_at_shelf_end());
+      }
       break;
     case "settle_shelf":
       shown_shelf_view.settle_shelf();

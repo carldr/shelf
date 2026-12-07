@@ -549,17 +549,19 @@ export class ShelfRenderer {
 
   /**
    * Moves the shelf content by `delta_x` at once, without easing, so that it stays under a finger.
-   * A positive `delta_x` moves the content to the right.
+   * A positive `delta_x` moves the content to the right. Returns false when the shelf did not move, for example at its end.
    */
-  drag_scroll_by(delta_x: number): void {
+  drag_scroll_by(delta_x: number): boolean {
     if (!this.may_shelf_input_go_ahead()) {
-      return;
+      return false;
     }
     clearTimeout(this.snap_timer);
+    const previous_scroll_x = this.scroll_x;
     this.scroll_target_x = this.scroll_x - delta_x;
     this.clamp_scroll_target();
     this.scroll_x = this.scroll_target_x;
     this.request_frames();
+    return this.scroll_x !== previous_scroll_x;
   }
 
   /**

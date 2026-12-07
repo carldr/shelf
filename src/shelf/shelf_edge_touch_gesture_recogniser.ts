@@ -14,7 +14,8 @@ export const MOMENTUM_STOP_VELOCITY_PX_PER_MS = 0.02;
 export const RELEASE_VELOCITY_SAMPLE_WINDOW_MS = 100;
 
 export type ShelfEdgeTouchPhase = "down" | "move" | "up";
-export type ShelfEdgeTouchSwipeDirection = "down" | "up";
+/** A scroll down or up over the shelf, as one action. Touch swipes and wheel scrolls both use it. */
+export type VerticalSwipeDirection = "down" | "up";
 
 /**
  * What a touch on the Edge shelf does. Coordinates are CSS pixels of the `shelf_edge` page.
@@ -32,7 +33,7 @@ export type ShelfEdgeTouchGestureAction =
   /** The shelf is free of the finger and of momentum, so it settles with the nearest album in the middle. */
   | { action_kind: "settle_shelf" }
   /** A vertical swipe, as one scroll down or up over the element where the touch started. */
-  | { action_kind: "swipe_vertical"; direction: ShelfEdgeTouchSwipeDirection; touch_x: number; touch_y: number }
+  | { action_kind: "swipe_vertical"; direction: VerticalSwipeDirection; touch_x: number; touch_y: number }
   /** Scrolls a track list where the touch started. A positive `delta_y` scrolls the list down: the finger moved up. */
   | { action_kind: "scroll_track_list_by"; delta_y: number; touch_x: number; touch_y: number };
 
@@ -107,6 +108,18 @@ export class ShelfEdgeTouchGestureRecogniser {
     return momentum_actions;
   }
 
+  /**
+   * Stops the momentum when the shelf has reached its end and a momentum step did not move it.
+   * Returns the stop and settle actions, or nothing when no momentum runs.
+   */
+  stop_momentum_at_shelf_end(): ShelfEdgeTouchGestureAction[] {
+    if (!this.shelf_momentum) {
+      return [];
+    }
+    this.shelf_momentum = null;
+    return [{ action_kind: "stop_momentum" }, { action_kind: "settle_shelf" }];
+  }
+
   /** A Down during momentum stops the shelf under the finger. A Down without an Up before it starts a new touch. */
   private handle_touch_down(touch_x: number, touch_y: number, now_ms: number): ShelfEdgeTouchGestureAction[] {
     const stopped_momentum = this.shelf_momentum !== null;
@@ -176,11 +189,16 @@ export class ShelfEdgeTouchGestureRecogniser {
       return [{ action_kind: "start_momentum", velocity_x_px_per_ms }];
     }
     if (active_touch.axis === "vertical") {
+      // A touch that stopped momentum left the shelf between albums, so the shelf settles also after a vertical touch.
+      const settle_actions: ShelfEdgeTouchGestureAction[] = active_touch.stopped_momentum
+        ? [{ action_kind: "settle_shelf" }]
+        : [];
       const distance_y = touch_y - active_touch.down_y;
       if (Math.abs(distance_y) < SWIPE_MINIMUM_DISTANCE_PX) {
-        return [];
+        return settle_actions;
       }
       return [
+        ...settle_actions,
         {
           action_kind: "swipe_vertical",
           direction: distance_y > 0 ? "down" : "up",
