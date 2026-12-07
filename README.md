@@ -62,6 +62,8 @@ Set your own bundle identifier. The repository uses `com.example.shelf`; your co
 `pnpm tauri dev` and `pnpm tauri build` merge that file over `src-tauri/tauri.conf.json`.
 `pnpm tauri dev` also signs each dev build with `signingIdentity`, so that the Keychain remembers "Always Allow" across rebuilds.
 Without it, the Keychain asks for the refresh token again after each Rust rebuild.
+`pnpm tauri dev` also starts Shelf through a small launcher, so that macOS asks for Input Monitoring for the Shelf dev binary, not for your terminal app.
+The script compiles the launcher with `clang` on first use. If `clang` fails, the script starts Shelf directly.
 
 Then install the project's packages and start Shelf:
 
@@ -188,6 +190,7 @@ src-tauri/tauri.local.conf.example.json  Template for your own bundle identifier
 src-tauri/.cargo/config.toml           Starts dev and test binaries through the signing script
 scripts/run_tauri_with_local_config.mjs  Adds your local config to pnpm tauri dev and build
 scripts/sign_and_run_shelf_dev_binary.sh  Signs each dev build with your identity, then starts it
+scripts/shelf_dev_binary_responsibility_disclaiming_launcher.c  Makes the dev binary its own responsible process for macOS permissions
 ```
 
 ## Licence
