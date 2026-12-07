@@ -2,6 +2,7 @@ import type { AlbumTrack, AlbumTracksLoad } from "../library/album_tracks";
 import type { SavedAlbum } from "../library/saved_album";
 import { SAVED_ALBUM_SORT_ORDER_LABELS, type SavedAlbumSortOrder } from "../library/saved_album_sort_order";
 import { ShelfAlbumSpinLayer } from "../shelf/shelf_album_spin_layer";
+import { format_shelf_frame_timing_summary, summarise_shelf_frame_timings } from "../shelf/shelf_frame_timing_summary";
 import { ShelfRenderer, type ShelfFrameTiming } from "../shelf/shelf_renderer";
 import { VerticalScrollGestureGate, type VerticalSwipeDirection } from "../shelf/vertical_scroll_gesture_gate";
 import {
@@ -429,11 +430,6 @@ function repeat_albums_to_count(saved_albums: readonly SavedAlbum[], album_count
   return Array.from({ length: album_count }, (_, album_index) => saved_albums[album_index % saved_albums.length]);
 }
 
-function median(values: number[]): number {
-  const sorted_values = [...values].sort((first, second) => first - second);
-  return sorted_values[Math.floor(sorted_values.length / 2)];
-}
-
 /** Sweeps from one end of the shelf to the other every 8 seconds and reports frame timings each second. */
 function run_stress_test_sweep(
   shelf_renderer: ShelfRenderer,
@@ -457,24 +453,15 @@ function run_stress_test_sweep(
 
   setInterval(() => {
     const cover_loads = take_cover_load_count();
-    if (shelf_frame_timings.length === 0) {
+    const shelf_frame_timing_summary = summarise_shelf_frame_timings(shelf_frame_timings);
+    if (!shelf_frame_timing_summary) {
       return;
     }
-    const frame_durations_ms = shelf_frame_timings.map((shelf_frame_timing) => shelf_frame_timing.frame_duration_ms);
-    const sorted_durations = [...frame_durations_ms].sort((first, second) => first - second);
-    const stress_test_measurements = {
-      frames: shelf_frame_timings.length,
-      median_frame_ms: median(frame_durations_ms).toFixed(1),
-      p99_frame_ms: sorted_durations[Math.floor(sorted_durations.length * 0.99)].toFixed(1),
-      frames_over_20_ms: frame_durations_ms.filter((frame_duration_ms) => frame_duration_ms > 20).length,
-      median_layout_ms: median(shelf_frame_timings.map((shelf_frame_timing) => shelf_frame_timing.layout_ms)).toFixed(2),
-      median_render_ms: median(shelf_frame_timings.map((shelf_frame_timing) => shelf_frame_timing.render_ms)).toFixed(2),
-      cover_loads,
-      switches: switch_names.join(",") || "none",
-    };
-    const stress_test_report = Object.entries(stress_test_measurements)
-      .map(([measurement_name, measurement_value]) => `${measurement_name}=${measurement_value}`)
-      .join(" ");
+    const stress_test_report = [
+      format_shelf_frame_timing_summary(shelf_frame_timing_summary),
+      `cover_loads=${cover_loads}`,
+      `switches=${switch_names.join(",") || "none"}`,
+    ].join(" ");
     show_report(stress_test_report);
     console.info(`[shelf_stress_test] ${stress_test_report}`);
     shelf_frame_timings.length = 0;
