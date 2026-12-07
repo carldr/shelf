@@ -14,19 +14,19 @@ const WINDOW_GAP_BELOW_TRAY_ICON: f64 = 6.0;
 const BLUR_HIDE_DEBOUNCE: Duration = Duration::from_millis(300);
 
 #[derive(Default)]
-struct ShelfWindowBlurHideTime(Mutex<Option<Instant>>);
+struct ShelfPopupBlurHideTime(Mutex<Option<Instant>>);
 
 pub fn install_tray_icon_and_window_behaviour(app: &mut App) -> tauri::Result<()> {
-    app.manage(ShelfWindowBlurHideTime::default());
+    app.manage(ShelfPopupBlurHideTime::default());
 
-    let shelf_window = shelf_window(app.handle());
+    let shelf_popup_window = shelf_popup_window(app.handle());
     let app_handle = app.handle().clone();
-    shelf_window.on_window_event(move |window_event| match window_event {
-        WindowEvent::Focused(false) => hide_shelf_window(&app_handle),
+    shelf_popup_window.on_window_event(move |window_event| match window_event {
+        WindowEvent::Focused(false) => hide_shelf_popup_window(&app_handle),
         WindowEvent::CloseRequested { api, .. } => {
             // Keep the window alive so that reopening is instant.
             api.prevent_close();
-            hide_shelf_window(&app_handle);
+            hide_shelf_popup_window(&app_handle);
         }
         _ => {}
     });
@@ -43,9 +43,9 @@ pub fn install_tray_icon_and_window_behaviour(app: &mut App) -> tauri::Result<()
                 button_state: MouseButtonState::Up,
                 rect,
                 ..
-            } => toggle_shelf_window(tray_icon.app_handle(), rect),
+            } => toggle_shelf_popup_window(tray_icon.app_handle(), rect),
             // The pointer on the icon often comes before a click, so the frontend can read Spotify's state early.
-            TrayIconEvent::Enter { .. } if !self::shelf_window(tray_icon.app_handle()).is_visible().unwrap_or(false) => {
+            TrayIconEvent::Enter { .. } if !self::shelf_popup_window(tray_icon.app_handle()).is_visible().unwrap_or(false) => {
                 let _ = tray_icon.app_handle().emit("shelf_tray_icon_hovered", ());
             }
             _ => {}
@@ -56,27 +56,27 @@ pub fn install_tray_icon_and_window_behaviour(app: &mut App) -> tauri::Result<()
     // without taking focus, so that performance runs need no mouse input.
     if cfg!(debug_assertions) && std::env::var("SHELF_SHOW_WINDOW_ON_LAUNCH").as_deref() == Ok("1") {
         if let Ok(Some(tray_icon_rect)) = shelf_tray_icon.rect() {
-            anchor_shelf_window_under_tray_icon(&shelf_window, tray_icon_rect);
+            anchor_shelf_window_under_tray_icon(&shelf_popup_window, tray_icon_rect);
         }
-        let _ = shelf_window.show();
+        let _ = shelf_popup_window.show();
     }
 
     Ok(())
 }
 
-fn shelf_window(app_handle: &AppHandle) -> WebviewWindow {
+fn shelf_popup_window(app_handle: &AppHandle) -> WebviewWindow {
     app_handle
         .get_webview_window(SHELF_POPUP_WINDOW_LABEL)
         .expect("tauri.conf.json defines the shelf_popup window")
 }
 
-fn toggle_shelf_window(app_handle: &AppHandle, tray_icon_rect: Rect) {
-    let window = shelf_window(app_handle);
+fn toggle_shelf_popup_window(app_handle: &AppHandle, tray_icon_rect: Rect) {
+    let window = shelf_popup_window(app_handle);
     if window.is_visible().unwrap_or(false) {
-        hide_shelf_window(app_handle);
+        hide_shelf_popup_window(app_handle);
         return;
     }
-    let blur_hide_time = app_handle.state::<ShelfWindowBlurHideTime>();
+    let blur_hide_time = app_handle.state::<ShelfPopupBlurHideTime>();
     let hidden_by_this_click = blur_hide_time
         .0
         .lock()
@@ -86,11 +86,11 @@ fn toggle_shelf_window(app_handle: &AppHandle, tray_icon_rect: Rect) {
         return;
     }
     anchor_shelf_window_under_tray_icon(&window, tray_icon_rect);
-    show_shelf_window(app_handle);
+    show_shelf_popup_window(app_handle);
 }
 
-fn show_shelf_window(app_handle: &AppHandle) {
-    let window = shelf_window(app_handle);
+fn show_shelf_popup_window(app_handle: &AppHandle) {
+    let window = shelf_popup_window(app_handle);
     let _ = window.show();
     let _ = window.set_focus();
     let _ = app_handle.emit("shelf_popup_shown", ());
@@ -111,20 +111,20 @@ pub fn show_shelf_popup_settings_command(app_handle: AppHandle) {
         .tray_by_id("shelf_tray_icon")
         .and_then(|shelf_tray_icon| shelf_tray_icon.rect().ok().flatten())
     {
-        anchor_shelf_window_under_tray_icon(&shelf_window(&app_handle), tray_icon_rect);
+        anchor_shelf_window_under_tray_icon(&shelf_popup_window(&app_handle), tray_icon_rect);
     }
-    show_shelf_window(&app_handle);
+    show_shelf_popup_window(&app_handle);
     let _ = app_handle.emit_to(SHELF_POPUP_WINDOW_LABEL, "shelf_popup_settings_requested", ());
 }
 
 /// Lets the frontend hide the window (Esc) through the same path as blur and the tray icon.
 #[tauri::command]
-pub fn hide_shelf_window_command(app_handle: AppHandle) {
-    hide_shelf_window(&app_handle);
+pub fn hide_shelf_popup_command(app_handle: AppHandle) {
+    hide_shelf_popup_window(&app_handle);
 }
 
-fn hide_shelf_window(app_handle: &AppHandle) {
-    let window = shelf_window(app_handle);
+fn hide_shelf_popup_window(app_handle: &AppHandle) {
+    let window = shelf_popup_window(app_handle);
     if !window.is_visible().unwrap_or(false) {
         return;
     }
@@ -132,7 +132,7 @@ fn hide_shelf_window(app_handle: &AppHandle) {
     // Deactivating the app gives focus back to the app that had it before the window opened.
     #[cfg(target_os = "macos")]
     let _ = app_handle.hide();
-    *app_handle.state::<ShelfWindowBlurHideTime>().0.lock().unwrap() = Some(Instant::now());
+    *app_handle.state::<ShelfPopupBlurHideTime>().0.lock().unwrap() = Some(Instant::now());
     let _ = app_handle.emit("shelf_popup_hidden", ());
 }
 

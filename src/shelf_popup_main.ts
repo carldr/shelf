@@ -40,7 +40,7 @@ let shelf_popup_visible = false;
 
 document.addEventListener("keydown", (keyboard_event) => {
   if (keyboard_event.key === "Escape") {
-    void invoke("hide_shelf_window_command");
+    void invoke("hide_shelf_popup_command");
   }
 });
 
