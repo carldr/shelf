@@ -33,31 +33,40 @@ The frontend calls Rust through `invoke`. `src-tauri/src/lib.rs` registers every
 
 | Rust command | TypeScript caller |
 |---|---|
-| `hide_shelf_window_command`, `quit_shelf_command` | `src/main.ts` |
-| `save_/load_/delete_spotify_refresh_token` | `src/spotify/spotify_access_token_session.ts`, `src/main.ts` |
+| `hide_shelf_window_command`, `quit_shelf_command` | `src/shelf_popup_main.ts` |
+| `save_/load_/delete_spotify_refresh_token` | `src/spotify/spotify_access_token_session.ts`, `src/shelf_app_state_main.ts` |
 | `run_spotify_oauth_loopback_authorization` | `src/spotify/spotify_pkce_auth.ts` |
 | `write_album_cover_thumbnail_and_sample_colour` | `src/library/album_cover_cache.ts` |
-| `launch_spotify_app_in_background` | `src/main.ts` |
+| `launch_spotify_app_in_background` | `src/shelf_app_state_main.ts` |
 
-Rust sends two events to the frontend: `shelf_window_shown` and `shelf_window_hidden`, from `tray_icon_and_window.rs`.
-`src/main.ts` listens for them. It resumes or pauses the renderer and starts or stops the now-playing poller.
+Rust sends three events to the frontend from `tray_icon_and_window.rs`: `shelf_popup_shown`, `shelf_popup_hidden` and `shelf_tray_icon_hovered`.
+`src/shelf_popup_main.ts` listens for the first two. It resumes or pauses the renderer and sends its visibility to `shelf_app_state`.
+`src/shelf_app_state_main.ts` listens for `shelf_tray_icon_hovered` and reads Spotify's state before a click.
 
 `invoke` arguments are camelCase in TypeScript and snake_case in Rust, for example `spotifyRefreshToken`.
 
 To add a command, change three places: the `#[tauri::command]` function, the `generate_handler!` list in `lib.rs`, and the `invoke` call.
-To give the frontend a new plugin permission, add it to `src-tauri/capabilities/default.json`.
+To give the frontend a new plugin permission, add it to the window's capability in `src-tauri/capabilities/default.json`.
+The `shelf_app_state` capability has every permission. The `shelf_windows` capability has only those that a view needs.
 
 ### Window and process
 
 The app uses `ActivationPolicy::Accessory`, so it has no Dock icon and no app menu. The tray icon is the only entry point.
-One window exists, labelled `shelf`. It is hidden, borderless, transparent and always on top until the tray icon shows it.
-`tray_icon_and_window.rs` places, shows and hides the `shelf` window.
+Two windows exist, both defined in `tauri.conf.json`:
+
+- `shelf_app_state` loads `shelf_app_state.html`. It never shows. It has background throttling off, so its timers run while it is hidden.
+- `shelf_popup` loads `shelf_popup.html`. It is hidden, borderless, transparent and always on top until the tray icon shows it.
+  `tray_icon_and_window.rs` places, shows and hides it.
 
 ### Frontend flow
 
-`src/main.ts` holds the app state and switches between two views: `views/spotify_connection_view.ts` and `views/shelf_view.ts`.
-At start it loads `app_settings.json`, then shows the demo library, the connection view, or the stored library.
-`src/main.ts` syncs the library when the stored copy is older than 6 hours.
+`src/app_state/shelf_app_state_owner.ts` holds the app state in the `shelf_app_state` window. It is the only code that creates a `SpotifyAccessTokenSession`.
+At start it loads `app_settings.json`, then the token session and the stored library, or the demo library.
+It syncs the library when the stored copy is older than 6 hours.
+It broadcasts each state change and answers the requests of the shelf windows. `app_state/shelf_app_state_protocol.ts` defines the events.
+
+`src/shelf_popup_main.ts` asks for the state at start, then follows the broadcasts.
+It switches between two views: `views/spotify_connection_view.ts` and `views/shelf_view.ts`. Its buttons send requests to `shelf_app_state`.
 
 - `spotify/`: PKCE sign-in, token session, Web API client with 401 refresh and 429/5xx retry, playback, now-playing poll.
 - `library/`: the `SavedAlbum` record, sync, `albums.json` storage, cover download and cache, sort orders.

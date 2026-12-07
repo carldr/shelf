@@ -1,0 +1,298 @@
+import { describe, expect, it } from "vitest";
+import type { AppSettings } from "../app_settings_store";
+import type { SavedAlbum } from "../library/saved_album";
+import {
+  SAVED_ALBUMS_LIBRARY_FORMAT_VERSION,
+  type SavedAlbumsLibrary,
+} from "../library/saved_albums_library_store";
+import type { SavedAlbumsSyncProgress } from "../library/saved_albums_sync";
+import { describe_spotify_playback_error } from "../spotify/spotify_album_playback";
+import { SpotifyWebApiError } from "../spotify/spotify_web_api_client";
+import {
+  SHELF_APP_STATE_REPLY_EVENT,
+  SHELF_LIBRARY_CHANGED_EVENT,
+  SHELF_SYNC_STATE_CHANGED_EVENT,
+  SHELF_WINDOW_MESSAGE_EVENT,
+  type ShelfAppStateReply,
+  type ShelfAppStateRequest,
+  type ShelfAppStateRequestBody,
+  type ShelfAppStateSnapshot,
+  type ShelfWindowLabel,
+} from "./shelf_app_state_protocol";
+import {
+  ShelfAppStateOwner,
+  type ShelfAppStateOwnerDependencies,
+  type ShelfSpotifyAccessTokenSession,
+  type ShelfSpotifyWebApiClient,
+} from "./shelf_app_state_owner";
+
+const NOW_MS = Date.parse("2026-12-07T12:00:00Z");
+
+function create_saved_album(spotify_album_id: string, added_at: string): SavedAlbum {
+  return {
+    spotify_album_id,
+    spotify_album_uri: `spotify:album:${spotify_album_id}`,
+    album_name: `Album ${spotify_album_id}`,
+    artist_names: "Artist",
+    release_year: 2000,
+    added_at,
+    cover_image_url: null,
+    cover_dominant_colour: null,
+    album_tracks: [],
+    album_track_count: 0,
+  };
+}
+
+/** A library synced one minute ago, so `start()` does not sync it again. */
+function create_fresh_saved_albums_library(saved_albums: SavedAlbum[]): SavedAlbumsLibrary {
+  return {
+    library_format_version: SAVED_ALBUMS_LIBRARY_FORMAT_VERSION,
+    synced_at: new Date(NOW_MS - 60_000).toISOString(),
+    saved_albums,
+  };
+}
+
+interface RecordedEvent {
+  window_label: ShelfWindowLabel | null;
+  event_name: string;
+  payload: unknown;
+}
+
+function create_owner_with_fakes(fake_overrides: Partial<ShelfAppStateOwnerDependencies> = {}, app_settings_overrides: Partial<AppSettings> = {}) {
+  const broadcast_events: RecordedEvent[] = [];
+  const window_events: RecordedEvent[] = [];
+  const active_interval_handles = new Set<number>();
+  let next_interval_handle = 1;
+  const call_counts = { start_access_token_session_from_keychain: 0, create_spotify_web_api_client: 0 };
+  const fake_access_token_session: ShelfSpotifyAccessTokenSession = {
+    get_access_token: async () => "access_token",
+    refresh_access_token: async () => "access_token",
+    disconnect: async () => {},
+  };
+  const fake_spotify_web_api_client: ShelfSpotifyWebApiClient = {
+    get_json: async <ResponseBody>() => ({ id: "user_1", display_name: "User One" }) as ResponseBody,
+    get_json_or_null: async () => null,
+    send_request: async () => new Response(null, { status: 204 }),
+  };
+  const owner_dependencies: ShelfAppStateOwnerDependencies = {
+    load_app_settings: async () => ({
+      spotify_client_id: "client_id_1",
+      saved_album_sort_order: "recently_added",
+      demo_mode_enabled: false,
+      start_at_login: true,
+      ...app_settings_overrides,
+    }),
+    save_app_settings: async () => {},
+    start_access_token_session_from_keychain: async () => {
+      call_counts.start_access_token_session_from_keychain += 1;
+      return fake_access_token_session;
+    },
+    authorize_spotify_with_pkce: async () => {
+      throw new Error("The test did not expect an authorization.");
+    },
+    start_access_token_session_from_authorization: async () => fake_access_token_session,
+    create_spotify_web_api_client: () => {
+      call_counts.create_spotify_web_api_client += 1;
+      return fake_spotify_web_api_client;
+    },
+    load_saved_albums_library: async () => create_fresh_saved_albums_library([]),
+    sync_saved_albums_library: async () => create_fresh_saved_albums_library([]),
+    play_spotify_album: async () => {},
+    apply_start_at_login_setting: async () => {},
+    delete_spotify_refresh_token: async () => {},
+    broadcast: async (event_name, payload) => {
+      broadcast_events.push({ window_label: null, event_name, payload });
+    },
+    emit_to_window: async (window_label, event_name, payload) => {
+      window_events.push({ window_label, event_name, payload });
+    },
+    now_ms: () => NOW_MS,
+    set_interval: () => {
+      const interval_handle = next_interval_handle++;
+      active_interval_handles.add(interval_handle);
+      return interval_handle;
+    },
+    clear_interval: (interval_handle) => {
+      active_interval_handles.delete(interval_handle as number);
+    },
+    set_timeout: () => {},
+    ...fake_overrides,
+  };
+  const owner = new ShelfAppStateOwner(owner_dependencies);
+  let next_request_number = 1;
+  const send_request = (window_label: ShelfWindowLabel, request_body: ShelfAppStateRequestBody) => {
+    const request = { request_id: `request_${next_request_number++}`, window_label, ...request_body } as ShelfAppStateRequest;
+    return { request_id: request.request_id, handled: owner.handle_request(request) };
+  };
+  return {
+    owner,
+    send_request,
+    broadcast_events,
+    window_events,
+    active_interval_handles,
+    call_counts,
+    fake_spotify_web_api_client,
+  };
+}
+
+describe("ShelfAppStateOwner", () => {
+  it("answers_state_snapshot_request_with_current_state", async () => {
+    const older_album = create_saved_album("older_album", "2024-01-01T00:00:00Z");
+    const newer_album = create_saved_album("newer_album", "2025-01-01T00:00:00Z");
+    const { owner, send_request, window_events } = create_owner_with_fakes({
+      load_saved_albums_library: async () => create_fresh_saved_albums_library([older_album, newer_album]),
+    });
+    await owner.start();
+    const { request_id, handled } = send_request("shelf_edge", { request_kind: "get_state_snapshot" });
+    await handled;
+    const replies = window_events.filter((window_event) => window_event.event_name === SHELF_APP_STATE_REPLY_EVENT);
+    expect(replies).toHaveLength(1);
+    expect(replies[0].window_label).toBe("shelf_edge");
+    const reply = replies[0].payload as ShelfAppStateReply;
+    expect(reply.request_id).toBe(request_id);
+    if (!reply.reply_ok) {
+      throw new Error(reply.reply_error_message);
+    }
+    const snapshot = reply.reply_value as ShelfAppStateSnapshot;
+    expect(snapshot.library.sorted_saved_albums.map((saved_album) => saved_album.spotify_album_id)).toEqual([
+      "newer_album",
+      "older_album",
+    ]);
+  });
+
+  it("sync_broadcasts_progress_then_library_then_end", async () => {
+    const { owner, send_request, broadcast_events } = create_owner_with_fakes({
+      sync_saved_albums_library: async (_spotify_web_api_client, _previous_library, on_progress) => {
+        on_progress({ sync_stage: "fetching_albums", completed_count: 10, total_count: 20 } satisfies SavedAlbumsSyncProgress);
+        return create_fresh_saved_albums_library([]);
+      },
+    });
+    await owner.start();
+    broadcast_events.length = 0;
+    await send_request("shelf_popup", { request_kind: "sync_library" }).handled;
+    const sync_and_library_events = broadcast_events
+      .filter(
+        (broadcast_event) =>
+          broadcast_event.event_name === SHELF_SYNC_STATE_CHANGED_EVENT ||
+          broadcast_event.event_name === SHELF_LIBRARY_CHANGED_EVENT,
+      )
+      .map((broadcast_event) =>
+        broadcast_event.event_name === SHELF_SYNC_STATE_CHANGED_EVENT
+          ? (broadcast_event.payload as { sync_progress_text: string | null }).sync_progress_text
+          : SHELF_LIBRARY_CHANGED_EVENT,
+      );
+    expect(sync_and_library_events).toEqual([
+      "Syncing…",
+      "Fetching albums 10 of 20",
+      SHELF_LIBRARY_CHANGED_EVENT,
+      null,
+    ]);
+  });
+
+  it("second_sync_request_during_sync_does_nothing", async () => {
+    let finish_sync: () => void = () => {};
+    let sync_call_count = 0;
+    const { owner, send_request } = create_owner_with_fakes({
+      sync_saved_albums_library: async () => {
+        sync_call_count += 1;
+        await new Promise<void>((resolve) => (finish_sync = resolve));
+        return create_fresh_saved_albums_library([]);
+      },
+    });
+    await owner.start();
+    const first_sync = send_request("shelf_popup", { request_kind: "sync_library" }).handled;
+    const second_sync = send_request("shelf_edge", { request_kind: "sync_library" }).handled;
+    await second_sync;
+    finish_sync();
+    await first_sync;
+    expect(sync_call_count).toBe(1);
+  });
+
+  it("poller_runs_while_any_shelf_window_is_visible", async () => {
+    const { owner, send_request, active_interval_handles } = create_owner_with_fakes();
+    await owner.start();
+    expect(active_interval_handles.size).toBe(0);
+    await send_request("shelf_popup", { request_kind: "shelf_window_visibility_changed", shelf_window_visible: true }).handled;
+    await send_request("shelf_edge", { request_kind: "shelf_window_visibility_changed", shelf_window_visible: true }).handled;
+    expect(active_interval_handles.size).toBe(1);
+    await send_request("shelf_popup", { request_kind: "shelf_window_visibility_changed", shelf_window_visible: false }).handled;
+    expect(active_interval_handles.size).toBe(1);
+    await send_request("shelf_edge", { request_kind: "shelf_window_visibility_changed", shelf_window_visible: false }).handled;
+    expect(active_interval_handles.size).toBe(0);
+  });
+
+  it("play_album_error_goes_to_the_requesting_window_only", async () => {
+    const playback_error = new SpotifyWebApiError(404, "NO_ACTIVE_DEVICE", "No device");
+    const { owner, send_request, broadcast_events, window_events } = create_owner_with_fakes({
+      load_saved_albums_library: async () =>
+        create_fresh_saved_albums_library([create_saved_album("album_1", "2024-01-01T00:00:00Z")]),
+      play_spotify_album: async () => {
+        throw playback_error;
+      },
+    });
+    await owner.start();
+    await send_request("shelf_edge", { request_kind: "play_album", spotify_album_id: "album_1" }).handled;
+    const window_messages = window_events.filter(
+      (window_event) => window_event.event_name === SHELF_WINDOW_MESSAGE_EVENT,
+    );
+    expect(window_messages).toEqual([
+      {
+        window_label: "shelf_edge",
+        event_name: SHELF_WINDOW_MESSAGE_EVENT,
+        payload: { message_text: describe_spotify_playback_error(playback_error) },
+      },
+    ]);
+    expect(broadcast_events.some((broadcast_event) => broadcast_event.event_name === SHELF_WINDOW_MESSAGE_EVENT)).toBe(
+      false,
+    );
+  });
+
+  it("play_album_in_demo_mode_sends_the_demo_notice", async () => {
+    let play_call_count = 0;
+    const { owner, send_request, window_events } = create_owner_with_fakes(
+      {
+        play_spotify_album: async () => {
+          play_call_count += 1;
+        },
+      },
+      { demo_mode_enabled: true },
+    );
+    await owner.start();
+    const snapshot_request = send_request("shelf_popup", { request_kind: "get_state_snapshot" });
+    await snapshot_request.handled;
+    const snapshot_reply = window_events.find(
+      (window_event) => (window_event.payload as ShelfAppStateReply).request_id === snapshot_request.request_id,
+    )!.payload as ShelfAppStateReply & { reply_ok: true };
+    const demo_album = (snapshot_reply.reply_value as ShelfAppStateSnapshot).library.sorted_saved_albums[0];
+    await send_request("shelf_popup", { request_kind: "play_album", spotify_album_id: demo_album.spotify_album_id })
+      .handled;
+    const window_messages = window_events.filter(
+      (window_event) => window_event.event_name === SHELF_WINDOW_MESSAGE_EVENT,
+    );
+    expect(window_messages).toEqual([
+      {
+        window_label: "shelf_popup",
+        event_name: SHELF_WINDOW_MESSAGE_EVENT,
+        payload: { message_text: "This is the demo library. Connect Spotify in Settings to play your own albums." },
+      },
+    ]);
+    expect(play_call_count).toBe(0);
+  });
+
+  it("only_one_access_token_session_starts", async () => {
+    const spotify_web_api_clients_used: ShelfSpotifyWebApiClient[] = [];
+    const { owner, send_request, call_counts, fake_spotify_web_api_client } = create_owner_with_fakes({
+      load_saved_albums_library: async () =>
+        create_fresh_saved_albums_library([create_saved_album("album_1", "2024-01-01T00:00:00Z")]),
+      play_spotify_album: async (_spotify_album_uri, spotify_web_api_client) => {
+        spotify_web_api_clients_used.push(spotify_web_api_client);
+      },
+    });
+    await owner.start();
+    await send_request("shelf_popup", { request_kind: "play_album", spotify_album_id: "album_1" }).handled;
+    await send_request("shelf_edge", { request_kind: "play_album", spotify_album_id: "album_1" }).handled;
+    expect(call_counts.start_access_token_session_from_keychain).toBe(1);
+    expect(call_counts.create_spotify_web_api_client).toBe(1);
+    expect(spotify_web_api_clients_used).toEqual([fake_spotify_web_api_client, fake_spotify_web_api_client]);
+  });
+});

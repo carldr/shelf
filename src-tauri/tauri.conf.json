@@ -13,8 +13,20 @@
     "macOSPrivateApi": true,
     "windows": [
       {
-        "label": "shelf",
+        "label": "shelf_app_state",
+        "title": "Shelf app state",
+        "url": "shelf_app_state.html",
+        "width": 1,
+        "height": 1,
+        "visible": false,
+        "decorations": false,
+        "skipTaskbar": true,
+        "backgroundThrottling": "disabled"
+      },
+      {
+        "label": "shelf_popup",
         "title": "Shelf",
+        "url": "shelf_popup.html",
         "width": 900,
         "height": 640,
         "visible": false,

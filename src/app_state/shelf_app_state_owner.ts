@@ -1,0 +1,527 @@
+import type { AppSettings } from "../app_settings_store";
+import { generate_demo_saved_albums } from "../demo/demo_saved_albums";
+import { fetch_spotify_album_tracks, type AlbumTrack } from "../library/album_tracks";
+import type { SavedAlbum } from "../library/saved_album";
+import { sort_saved_albums } from "../library/saved_album_sort_order";
+import { is_saved_albums_library_stale, type SavedAlbumsLibrary } from "../library/saved_albums_library_store";
+import type { SavedAlbumsSyncProgress } from "../library/saved_albums_sync";
+import type { SpotifyAccessTokenSession } from "../spotify/spotify_access_token_session";
+import { describe_spotify_playback_error } from "../spotify/spotify_album_playback";
+import {
+  NOW_PLAYING_POLL_INTERVAL_MS,
+  SpotifyNowPlayingPoller,
+  type SpotifyNowPlayingTrack,
+} from "../spotify/spotify_now_playing_poller";
+import { SpotifyRefreshTokenRejectedError, type SpotifyTokenResponse } from "../spotify/spotify_pkce_auth";
+import type { SpotifyAccessTokenProvider, SpotifyWebApiClient } from "../spotify/spotify_web_api_client";
+import {
+  SHELF_ACCOUNT_STATE_CHANGED_EVENT,
+  SHELF_APP_STATE_REPLY_EVENT,
+  SHELF_LIBRARY_CHANGED_EVENT,
+  SHELF_NOW_PLAYING_CHANGED_EVENT,
+  SHELF_SYNC_STATE_CHANGED_EVENT,
+  SHELF_WINDOW_MESSAGE_EVENT,
+  type ShelfAccountState,
+  type ShelfAppStateReply,
+  type ShelfAppStateRequest,
+  type ShelfAppStateSnapshot,
+  type ShelfLibraryState,
+  type ShelfNowPlayingState,
+  type ShelfSyncState,
+  type ShelfWindowLabel,
+  type ShelfWindowMessage,
+} from "./shelf_app_state_protocol";
+
+/** The parts of `SpotifyAccessTokenSession` that the owner uses. */
+export type ShelfSpotifyAccessTokenSession = SpotifyAccessTokenProvider & Pick<SpotifyAccessTokenSession, "disconnect">;
+
+/** The parts of `SpotifyWebApiClient` that the owner and the functions it calls use. */
+export type ShelfSpotifyWebApiClient = Pick<SpotifyWebApiClient, "get_json" | "get_json_or_null" | "send_request">;
+
+/** The side effects of the owner. `shelf_app_state_main.ts` gives the real ones, and tests give fakes. */
+export interface ShelfAppStateOwnerDependencies {
+  load_app_settings: () => Promise<AppSettings>;
+  save_app_settings: (app_settings: AppSettings) => Promise<void>;
+  /** Returns null when the Keychain holds no refresh token. */
+  start_access_token_session_from_keychain: (spotify_client_id: string) => Promise<ShelfSpotifyAccessTokenSession | null>;
+  /** Opens Spotify's consent page in the browser and returns tokens once the user approves. */
+  authorize_spotify_with_pkce: (spotify_client_id: string) => Promise<SpotifyTokenResponse>;
+  /** Saves the new refresh token in the Keychain. */
+  start_access_token_session_from_authorization: (
+    spotify_client_id: string,
+    token_response: SpotifyTokenResponse,
+  ) => Promise<ShelfSpotifyAccessTokenSession>;
+  create_spotify_web_api_client: (access_token_session: ShelfSpotifyAccessTokenSession) => ShelfSpotifyWebApiClient;
+  load_saved_albums_library: () => Promise<SavedAlbumsLibrary | null>;
+  sync_saved_albums_library: (
+    spotify_web_api_client: ShelfSpotifyWebApiClient,
+    previous_saved_albums_library: SavedAlbumsLibrary | null,
+    on_progress: (sync_progress: SavedAlbumsSyncProgress) => void,
+  ) => Promise<SavedAlbumsLibrary>;
+  /** Plays the album from `start_spotify_track_uri`, or from its first track when that is null. */
+  play_spotify_album: (
+    spotify_album_uri: string,
+    spotify_web_api_client: ShelfSpotifyWebApiClient,
+    start_spotify_track_uri: string | null,
+  ) => Promise<void>;
+  apply_start_at_login_setting: (start_at_login: boolean) => Promise<void>;
+  delete_spotify_refresh_token: () => Promise<void>;
+  /** Sends the event to every window. */
+  broadcast: (event_name: string, payload: unknown) => Promise<void>;
+  /** Sends the event to one window only. */
+  emit_to_window: (window_label: ShelfWindowLabel, event_name: string, payload: unknown) => Promise<void>;
+  now_ms: () => number;
+  set_interval: (callback: () => void, interval_ms: number) => ReturnType<typeof setInterval>;
+  clear_interval: (interval_handle: ReturnType<typeof setInterval>) => void;
+  set_timeout: (callback: () => void, delay_ms: number) => void;
+}
+
+interface ConnectedSpotifyAccount {
+  access_token_session: ShelfSpotifyAccessTokenSession;
+  spotify_web_api_client: ShelfSpotifyWebApiClient;
+  spotify_display_name: string;
+  now_playing_poller: SpotifyNowPlayingPoller;
+}
+
+/** A poll that the pointer on the tray icon starts serves a showing within this time, and blocks another such poll. */
+const HOVER_NOW_PLAYING_POLL_REUSE_MS = 2_500;
+
+const DEMO_PLAYBACK_NOTICE_TEXT = "This is the demo library. Connect Spotify in Settings to play your own albums.";
+const DEMO_SYNC_STATUS_TEXT = "Demo library. Connect Spotify in Settings to see your own albums.";
+
+function describe_error(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
+
+/**
+ * Owns the app state in the hidden `shelf_app_state` window: settings, the one Spotify token session,
+ * the library, sync, track reads, playback and the now-playing poller.
+ * It broadcasts each state change to the shelf windows and answers their requests.
+ */
+export class ShelfAppStateOwner {
+  /** `start()` sets it. Requests wait for `start()`, so they always see it set. */
+  private app_settings!: AppSettings;
+  private connected_spotify_account: ConnectedSpotifyAccount | null = null;
+  private saved_albums_library: SavedAlbumsLibrary | null = null;
+  /** The error from the start of the token session, shown on the Spotify connection view. */
+  private connection_status_message: string | null = null;
+  private library_sync_in_progress = false;
+  private library_sync_progress_text = "";
+  private sync_status_text = "";
+  /** Tracks past those stored at sync, read from Spotify on a spin and kept until Shelf quits. */
+  private readonly remaining_album_tracks_by_spotify_album_id = new Map<string, Promise<AlbumTrack[]>>();
+  private readonly visible_shelf_windows = new Set<ShelfWindowLabel>();
+  private now_playing_poll_interval_handle: ReturnType<typeof setInterval> | null = null;
+  /** The last poll that the pointer on the tray icon started, and when. */
+  private hover_now_playing_poll: {
+    started_at_ms: number;
+    now_playing_track: Promise<SpotifyNowPlayingTrack | null>;
+  } | null = null;
+  private mark_start_completed: () => void = () => {};
+  private readonly start_completed = new Promise<void>((resolve) => (this.mark_start_completed = resolve));
+
+  constructor(private readonly owner_dependencies: ShelfAppStateOwnerDependencies) {}
+
+  /**
+   * Loads the settings, the token session and the library. Requests wait until it completes.
+   * It then broadcasts every state once, so that a shelf window whose first request was lost still gets the state.
+   */
+  async start(): Promise<void> {
+    try {
+      await this.load_state_at_start();
+    } finally {
+      this.mark_start_completed();
+      this.broadcast_every_state();
+    }
+  }
+
+  /** Answers the request with exactly one reply to the window that sent it. */
+  async handle_request(request: ShelfAppStateRequest): Promise<void> {
+    await this.start_completed;
+    let reply: ShelfAppStateReply;
+    try {
+      const reply_value = await this.answer_request(request);
+      reply = { request_id: request.request_id, reply_ok: true, reply_value: reply_value ?? null };
+    } catch (request_error) {
+      reply = { request_id: request.request_id, reply_ok: false, reply_error_message: describe_error(request_error) };
+    }
+    await this.owner_dependencies.emit_to_window(request.window_label, SHELF_APP_STATE_REPLY_EVENT, reply);
+  }
+
+  /**
+   * The pointer on the tray icon reads Spotify's state, so that the hidden popup can set its shelf
+   * and a click opens it ready.
+   */
+  async handle_tray_icon_hovered(): Promise<void> {
+    const now_playing_poller = this.connected_spotify_account?.now_playing_poller;
+    if (!now_playing_poller || this.visible_shelf_windows.has("shelf_popup") || this.recent_hover_now_playing_poll()) {
+      return;
+    }
+    const now_playing_track = now_playing_poller.poll_now();
+    this.hover_now_playing_poll = { started_at_ms: this.owner_dependencies.now_ms(), now_playing_track };
+    this.broadcast_now_playing_state({ now_playing_track: await now_playing_track });
+  }
+
+  private async load_state_at_start(): Promise<void> {
+    this.app_settings = await this.owner_dependencies.load_app_settings();
+    // Applied at every start, so a new install registers the login item without a visit to Settings.
+    void this.owner_dependencies.apply_start_at_login_setting(this.app_settings.start_at_login);
+    if (this.app_settings.demo_mode_enabled) {
+      this.load_demo_library();
+      return;
+    }
+    if (!this.app_settings.spotify_client_id) {
+      return;
+    }
+    try {
+      const access_token_session = await this.owner_dependencies.start_access_token_session_from_keychain(
+        this.app_settings.spotify_client_id,
+      );
+      if (!access_token_session) {
+        return;
+      }
+      this.connected_spotify_account = await this.connect_spotify_account(access_token_session);
+    } catch (start_error) {
+      if (start_error instanceof SpotifyRefreshTokenRejectedError) {
+        await this.owner_dependencies.delete_spotify_refresh_token();
+      }
+      this.connection_status_message = describe_error(start_error);
+      return;
+    }
+    this.load_stored_library(await this.owner_dependencies.load_saved_albums_library());
+    if (is_saved_albums_library_stale(this.saved_albums_library, this.owner_dependencies.now_ms())) {
+      // Starts before the shelf shows, so the shelf opens behind the sync spinner.
+      void this.sync_library();
+    }
+  }
+
+  private async answer_request(request: ShelfAppStateRequest): Promise<unknown> {
+    switch (request.request_kind) {
+      case "get_state_snapshot":
+        return this.state_snapshot();
+      case "play_album":
+        return this.play_album_on_spotify(request.window_label, this.find_saved_album(request.spotify_album_id), null);
+      case "play_album_track":
+        return this.play_album_on_spotify(
+          request.window_label,
+          this.find_saved_album(request.spotify_album_id),
+          request.album_track,
+        );
+      case "load_album_tracks":
+        return this.read_remaining_album_tracks(request.spotify_album_id, request.start_offset);
+      case "sync_library":
+        return this.sync_library();
+      case "change_sort_order":
+        this.app_settings = { ...this.app_settings, saved_album_sort_order: request.saved_album_sort_order };
+        void this.owner_dependencies.save_app_settings(this.app_settings);
+        this.broadcast_library_state();
+        return null;
+      case "connect_spotify":
+        return this.connect_spotify(request.spotify_client_id);
+      case "disconnect_spotify":
+        return this.disconnect_spotify();
+      case "try_demo":
+        return this.try_demo();
+      case "change_start_at_login":
+        this.app_settings = { ...this.app_settings, start_at_login: request.start_at_login };
+        void this.owner_dependencies.save_app_settings(this.app_settings);
+        void this.owner_dependencies.apply_start_at_login_setting(request.start_at_login);
+        this.broadcast_account_state();
+        return null;
+      case "shelf_window_visibility_changed":
+        if (request.shelf_window_visible) {
+          this.visible_shelf_windows.add(request.window_label);
+        } else {
+          this.visible_shelf_windows.delete(request.window_label);
+        }
+        this.update_now_playing_poll_interval();
+        return null;
+      case "poll_now_playing":
+        return this.poll_now_playing();
+    }
+  }
+
+  private state_snapshot(): ShelfAppStateSnapshot {
+    return {
+      library: this.library_state(),
+      sync: this.sync_state(),
+      now_playing: this.now_playing_state(),
+      account: this.account_state(),
+    };
+  }
+
+  private library_state(): ShelfLibraryState {
+    return {
+      sorted_saved_albums: sort_saved_albums(
+        this.saved_albums_library?.saved_albums ?? [],
+        this.app_settings.saved_album_sort_order,
+      ),
+      saved_album_sort_order: this.app_settings.saved_album_sort_order,
+      demo_mode_enabled: this.app_settings.demo_mode_enabled,
+      album_view_available: this.connected_spotify_account !== null || this.app_settings.demo_mode_enabled,
+    };
+  }
+
+  private sync_state(): ShelfSyncState {
+    return {
+      sync_status_text: this.sync_status_text,
+      sync_progress_text: this.library_sync_in_progress ? this.library_sync_progress_text : null,
+    };
+  }
+
+  private now_playing_state(): ShelfNowPlayingState {
+    return { now_playing_track: this.connected_spotify_account?.now_playing_poller.last_now_playing_track ?? null };
+  }
+
+  private account_state(): ShelfAccountState {
+    return {
+      spotify_client_id: this.app_settings.spotify_client_id,
+      connected_spotify_display_name: this.connected_spotify_account?.spotify_display_name ?? null,
+      demo_mode_enabled: this.app_settings.demo_mode_enabled,
+      start_at_login: this.app_settings.start_at_login,
+      connection_status_message: this.connection_status_message,
+    };
+  }
+
+  private broadcast_every_state(): void {
+    // `app_settings` is unset only when loading the settings failed; then there is no state to send.
+    if (!this.app_settings) {
+      return;
+    }
+    this.broadcast_sync_state();
+    this.broadcast_now_playing_state(this.now_playing_state());
+    this.broadcast_account_state();
+    this.broadcast_library_state();
+  }
+
+  private broadcast_library_state(): void {
+    this.broadcast_state_event(SHELF_LIBRARY_CHANGED_EVENT, this.library_state());
+  }
+
+  private broadcast_sync_state(): void {
+    this.broadcast_state_event(SHELF_SYNC_STATE_CHANGED_EVENT, this.sync_state());
+  }
+
+  private broadcast_now_playing_state(now_playing_state: ShelfNowPlayingState): void {
+    this.broadcast_state_event(SHELF_NOW_PLAYING_CHANGED_EVENT, now_playing_state);
+  }
+
+  private broadcast_account_state(): void {
+    this.broadcast_state_event(SHELF_ACCOUNT_STATE_CHANGED_EVENT, this.account_state());
+  }
+
+  private broadcast_state_event(event_name: string, payload: unknown): void {
+    this.owner_dependencies
+      .broadcast(event_name, payload)
+      .catch((broadcast_error) => console.warn(`Shelf could not broadcast ${event_name}`, broadcast_error));
+  }
+
+  private send_window_message(window_label: ShelfWindowLabel, message_text: string): void {
+    const window_message: ShelfWindowMessage = { message_text };
+    this.owner_dependencies
+      .emit_to_window(window_label, SHELF_WINDOW_MESSAGE_EVENT, window_message)
+      .catch((emit_error) => console.warn(`Shelf could not send a message to ${window_label}`, emit_error));
+  }
+
+  private find_saved_album(spotify_album_id: string): SavedAlbum {
+    const saved_album = this.saved_albums_library?.saved_albums.find(
+      (library_album) => library_album.spotify_album_id === spotify_album_id,
+    );
+    if (!saved_album) {
+      throw new Error(`The album ${spotify_album_id} is not in the library.`);
+    }
+    return saved_album;
+  }
+
+  private async connect_spotify_account(
+    access_token_session: ShelfSpotifyAccessTokenSession,
+  ): Promise<ConnectedSpotifyAccount> {
+    const spotify_web_api_client = this.owner_dependencies.create_spotify_web_api_client(access_token_session);
+    const spotify_current_user = await spotify_web_api_client.get_json<{ id: string; display_name: string | null }>(
+      "/me",
+    );
+    return {
+      access_token_session,
+      spotify_web_api_client,
+      spotify_display_name: spotify_current_user.display_name ?? spotify_current_user.id,
+      now_playing_poller: new SpotifyNowPlayingPoller(spotify_web_api_client, (now_playing_track) =>
+        this.broadcast_now_playing_state({ now_playing_track }),
+      ),
+    };
+  }
+
+  /** The PKCE authorization runs here, so the one token session stays in this window. */
+  private async connect_spotify(spotify_client_id: string): Promise<void> {
+    const token_response = await this.owner_dependencies.authorize_spotify_with_pkce(spotify_client_id);
+    this.app_settings = { ...this.app_settings, spotify_client_id };
+    await this.owner_dependencies.save_app_settings(this.app_settings);
+    // The old session deletes the Keychain item, so it disconnects before the new session saves its refresh token.
+    await this.connected_spotify_account?.access_token_session.disconnect();
+    const access_token_session = await this.owner_dependencies.start_access_token_session_from_authorization(
+      spotify_client_id,
+      token_response,
+    );
+    this.connected_spotify_account = await this.connect_spotify_account(access_token_session);
+    this.connection_status_message = null;
+    if (this.app_settings.demo_mode_enabled) {
+      this.app_settings = { ...this.app_settings, demo_mode_enabled: false };
+      await this.owner_dependencies.save_app_settings(this.app_settings);
+    }
+    // The new login can be a different Spotify account, so the stored library is synced again.
+    this.load_stored_library(await this.owner_dependencies.load_saved_albums_library());
+    void this.sync_library();
+    this.update_now_playing_poll_interval();
+    this.broadcast_account_state();
+    this.broadcast_library_state();
+  }
+
+  private async disconnect_spotify(): Promise<void> {
+    await this.connected_spotify_account?.access_token_session.disconnect();
+    this.connected_spotify_account = null;
+    this.connection_status_message = null;
+    this.update_now_playing_poll_interval();
+    this.broadcast_account_state();
+    this.broadcast_library_state();
+  }
+
+  private async try_demo(): Promise<void> {
+    this.app_settings = { ...this.app_settings, demo_mode_enabled: true };
+    await this.owner_dependencies.save_app_settings(this.app_settings);
+    this.load_demo_library();
+    this.connection_status_message = null;
+    this.broadcast_account_state();
+    this.broadcast_sync_state();
+    this.broadcast_library_state();
+  }
+
+  /** Loads the generated library. It lives in memory only; nothing is written to albums.json. */
+  private load_demo_library(): void {
+    this.saved_albums_library = {
+      synced_at: new Date(this.owner_dependencies.now_ms()).toISOString(),
+      saved_albums: generate_demo_saved_albums(),
+    };
+    this.sync_status_text = DEMO_SYNC_STATUS_TEXT;
+  }
+
+  private load_stored_library(saved_albums_library: SavedAlbumsLibrary | null): void {
+    this.saved_albums_library = saved_albums_library;
+    this.sync_status_text = saved_albums_library
+      ? `Synced ${new Date(saved_albums_library.synced_at).toLocaleString()}`
+      : "";
+  }
+
+  /** Reads the album's tracks from `start_offset` on, once per album until Shelf quits. A failed read is tried again next time. */
+  private read_remaining_album_tracks(spotify_album_id: string, start_offset: number): Promise<AlbumTrack[]> {
+    if (!this.connected_spotify_account) {
+      return Promise.reject(new Error("No Spotify account is connected."));
+    }
+    const cached_remaining_album_tracks = this.remaining_album_tracks_by_spotify_album_id.get(spotify_album_id);
+    if (cached_remaining_album_tracks) {
+      return cached_remaining_album_tracks;
+    }
+    const remaining_album_tracks = fetch_spotify_album_tracks(
+      this.connected_spotify_account.spotify_web_api_client,
+      spotify_album_id,
+      start_offset,
+    );
+    this.remaining_album_tracks_by_spotify_album_id.set(spotify_album_id, remaining_album_tracks);
+    remaining_album_tracks.catch(() => this.remaining_album_tracks_by_spotify_album_id.delete(spotify_album_id));
+    return remaining_album_tracks;
+  }
+
+  /**
+   * Plays the album from `start_album_track`, or from its first track when that is null.
+   * A playback error and the demo notice go to the window that asked.
+   */
+  private async play_album_on_spotify(
+    window_label: ShelfWindowLabel,
+    saved_album: SavedAlbum,
+    start_album_track: AlbumTrack | null,
+  ): Promise<void> {
+    if (this.app_settings.demo_mode_enabled) {
+      this.send_window_message(window_label, DEMO_PLAYBACK_NOTICE_TEXT);
+      return;
+    }
+    if (!this.connected_spotify_account) {
+      return;
+    }
+    const { spotify_web_api_client, now_playing_poller } = this.connected_spotify_account;
+    try {
+      await this.owner_dependencies.play_spotify_album(
+        saved_album.spotify_album_uri,
+        spotify_web_api_client,
+        start_album_track?.spotify_track_uri ?? null,
+      );
+      // Spotify takes a moment to report the new album.
+      this.owner_dependencies.set_timeout(() => void now_playing_poller.poll_now(), 1_000);
+    } catch (playback_error) {
+      this.send_window_message(window_label, describe_spotify_playback_error(playback_error));
+    }
+  }
+
+  private async sync_library(): Promise<void> {
+    if (!this.connected_spotify_account || this.library_sync_in_progress) {
+      return;
+    }
+    this.library_sync_in_progress = true;
+    this.show_library_sync_progress("Syncing…");
+    let sync_status_text: string;
+    try {
+      this.saved_albums_library = await this.owner_dependencies.sync_saved_albums_library(
+        this.connected_spotify_account.spotify_web_api_client,
+        this.saved_albums_library,
+        (sync_progress) =>
+          this.show_library_sync_progress(
+            sync_progress.sync_stage === "fetching_albums"
+              ? `Fetching albums ${sync_progress.completed_count} of ${sync_progress.total_count}`
+              : `Caching covers ${sync_progress.completed_count} of ${sync_progress.total_count}`,
+          ),
+      );
+      sync_status_text = `Synced ${new Date(this.saved_albums_library.synced_at).toLocaleString()}`;
+    } catch (sync_error) {
+      sync_status_text = `Sync failed: ${describe_error(sync_error)}`;
+    }
+    this.library_sync_in_progress = false;
+    this.sync_status_text = sync_status_text;
+    // After a failed sync the shelves show the library from before it.
+    this.broadcast_library_state();
+    this.broadcast_sync_state();
+  }
+
+  /** Keeps the text for a shelf window that asks for the state during the sync, and broadcasts it. */
+  private show_library_sync_progress(sync_progress_text: string): void {
+    this.library_sync_progress_text = sync_progress_text;
+    this.broadcast_sync_state();
+  }
+
+  /** The poller runs while a Spotify account is connected and one or more shelf windows is visible. */
+  private update_now_playing_poll_interval(): void {
+    const now_playing_poll_should_run = this.visible_shelf_windows.size > 0 && this.connected_spotify_account !== null;
+    if (now_playing_poll_should_run && this.now_playing_poll_interval_handle === null) {
+      this.now_playing_poll_interval_handle = this.owner_dependencies.set_interval(
+        () => void this.connected_spotify_account?.now_playing_poller.poll_now(),
+        NOW_PLAYING_POLL_INTERVAL_MS,
+      );
+    } else if (!now_playing_poll_should_run && this.now_playing_poll_interval_handle !== null) {
+      this.owner_dependencies.clear_interval(this.now_playing_poll_interval_handle);
+      this.now_playing_poll_interval_handle = null;
+    }
+  }
+
+  /** A poll that the pointer on the tray icon started just before is used, not repeated. */
+  private poll_now_playing(): Promise<SpotifyNowPlayingTrack | null> {
+    const now_playing_poller = this.connected_spotify_account?.now_playing_poller;
+    if (!now_playing_poller) {
+      return Promise.resolve(null);
+    }
+    return this.recent_hover_now_playing_poll() ?? now_playing_poller.poll_now();
+  }
+
+  /** The hover poll, if it started recently enough to serve now, or null. */
+  private recent_hover_now_playing_poll(): Promise<SpotifyNowPlayingTrack | null> | null {
+    return this.hover_now_playing_poll &&
+      this.owner_dependencies.now_ms() - this.hover_now_playing_poll.started_at_ms < HOVER_NOW_PLAYING_POLL_REUSE_MS
+      ? this.hover_now_playing_poll.now_playing_track
+      : null;
+  }
+}

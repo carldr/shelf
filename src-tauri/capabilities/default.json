@@ -1,21 +1,36 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
-  "identifier": "default",
-  "description": "Permissions for the shelf window",
-  "windows": ["shelf"],
-  "permissions": [
-    "core:default",
-    "opener:default",
+  "capabilities": [
     {
-      "identifier": "opener:allow-open-url",
-      "allow": [{ "url": "spotify:*" }]
+      "identifier": "shelf_app_state",
+      "description": "Permissions for the hidden shelf_app_state window, which owns the settings, the Spotify session, the library and playback",
+      "windows": ["shelf_app_state"],
+      "permissions": [
+        "core:default",
+        "opener:default",
+        {
+          "identifier": "opener:allow-open-url",
+          "allow": [{ "url": "spotify:*" }]
+        },
+        "os:allow-hostname",
+        "autostart:allow-enable",
+        "autostart:allow-disable",
+        "autostart:allow-is-enabled",
+        "fs:allow-appdata-read-recursive",
+        "fs:allow-appdata-write-recursive",
+        "fs:allow-appdata-meta-recursive"
+      ]
     },
-    "os:allow-hostname",
-    "autostart:allow-enable",
-    "autostart:allow-disable",
-    "autostart:allow-is-enabled",
-    "fs:allow-appdata-read-recursive",
-    "fs:allow-appdata-write-recursive",
-    "fs:allow-appdata-meta-recursive"
+    {
+      "identifier": "shelf_windows",
+      "description": "Permissions for the shelf windows, which show the state and read the cached covers",
+      "windows": ["shelf_popup"],
+      "permissions": [
+        "core:default",
+        "opener:default",
+        "fs:allow-appdata-read-recursive",
+        "fs:allow-appdata-meta-recursive"
+      ]
+    }
   ]
 }

@@ -1,0 +1,63 @@
+import { invoke } from "@tauri-apps/api/core";
+import { emit, emitTo, listen } from "@tauri-apps/api/event";
+import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
+import { openUrl } from "@tauri-apps/plugin-opener";
+import { hostname } from "@tauri-apps/plugin-os";
+import { load_app_settings, save_app_settings } from "./app_settings_store";
+import { SHELF_APP_STATE_REQUEST_EVENT, type ShelfAppStateRequest } from "./app_state/shelf_app_state_protocol";
+import { ShelfAppStateOwner } from "./app_state/shelf_app_state_owner";
+import { load_saved_albums_library } from "./library/saved_albums_library_store";
+import { sync_saved_albums_library } from "./library/saved_albums_sync";
+import { SpotifyAccessTokenSession } from "./spotify/spotify_access_token_session";
+import { play_spotify_album } from "./spotify/spotify_album_playback";
+import { authorize_spotify_with_pkce } from "./spotify/spotify_pkce_auth";
+import { SpotifyWebApiClient } from "./spotify/spotify_web_api_client";
+import { apply_start_at_login_setting } from "./start_at_login";
+
+const shelf_app_state_owner = new ShelfAppStateOwner({
+  load_app_settings,
+  save_app_settings,
+  start_access_token_session_from_keychain: (spotify_client_id) =>
+    SpotifyAccessTokenSession.start_from_keychain(spotify_client_id),
+  authorize_spotify_with_pkce,
+  start_access_token_session_from_authorization: (spotify_client_id, token_response) =>
+    SpotifyAccessTokenSession.start_from_authorization(spotify_client_id, token_response),
+  create_spotify_web_api_client: (access_token_session) => new SpotifyWebApiClient(access_token_session),
+  load_saved_albums_library,
+  sync_saved_albums_library,
+  play_spotify_album: async (spotify_album_uri, spotify_web_api_client, start_spotify_track_uri) =>
+    play_spotify_album(
+      spotify_album_uri,
+      {
+        spotify_web_api_client,
+        hostname: (await hostname()) ?? "",
+        // Hidden and in the background on macOS; elsewhere, or if that fails, through the spotify: URI.
+        launch_spotify_app: (spotify_album_uri) =>
+          invoke<void>("launch_spotify_app_in_background").catch(() => openUrl(spotify_album_uri)),
+        wait_milliseconds: (milliseconds) => new Promise((resolve) => setTimeout(resolve, milliseconds)),
+      },
+      start_spotify_track_uri,
+    ),
+  apply_start_at_login_setting,
+  delete_spotify_refresh_token: () => invoke("delete_spotify_refresh_token"),
+  broadcast: (event_name, payload) => emit(event_name, payload),
+  emit_to_window: (window_label, event_name, payload) => emitTo(window_label, event_name, payload),
+  now_ms: () => Date.now(),
+  set_interval: (callback, interval_ms) => setInterval(callback, interval_ms),
+  clear_interval: (interval_handle) => clearInterval(interval_handle),
+  set_timeout: (callback, delay_ms) => void setTimeout(callback, delay_ms),
+});
+
+/**
+ * Listens before `start()`, so that a request sent during the start waits for it and is not lost.
+ * Requests come with `emitTo("shelf_app_state", ...)`, so this window listens on its own webview.
+ */
+async function start_shelf_app_state(): Promise<void> {
+  await getCurrentWebviewWindow().listen<ShelfAppStateRequest>(SHELF_APP_STATE_REQUEST_EVENT, (request_event) => {
+    void shelf_app_state_owner.handle_request(request_event.payload);
+  });
+  await listen("shelf_tray_icon_hovered", () => void shelf_app_state_owner.handle_tray_icon_hovered());
+  await shelf_app_state_owner.start();
+}
+
+void start_shelf_app_state();

@@ -14,7 +14,7 @@ const SAVED_ALBUMS_LIBRARY_MAXIMUM_AGE_MS = 6 * 60 * 60 * 1000;
  * 5: each album holds its track list.
  * 6: each album holds up to its first 50 tracks, and its full track count.
  */
-const SAVED_ALBUMS_LIBRARY_FORMAT_VERSION = 6;
+export const SAVED_ALBUMS_LIBRARY_FORMAT_VERSION = 6;
 
 /** The contents of albums.json in the app data directory. */
 export interface SavedAlbumsLibrary {

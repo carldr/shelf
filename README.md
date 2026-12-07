@@ -129,7 +129,12 @@ To sign out, click **Disconnect** in Settings; Shelf then deletes the Keychain i
 
 ```
 src/                                   TypeScript frontend
-  main.ts                              Start-up, view switching, sync and playback
+  shelf_app_state_main.ts              Starts the app state owner in the hidden shelf_app_state window
+  shelf_popup_main.ts                  The shelf_popup window: view switching, fed by the app state owner
+  app_state/
+    shelf_app_state_owner.ts           Settings, Spotify session, library, sync, playback, now-playing poll
+    shelf_app_state_protocol.ts        Events and requests between the owner and the shelf windows
+    shelf_app_state_request_client.ts  Sends a shelf window's requests and matches the replies
   app_settings_store.ts                app_settings.json
   start_at_login.ts                    Registers or removes the login item
   spotify/

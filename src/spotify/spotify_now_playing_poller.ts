@@ -1,7 +1,7 @@
 import type { SpotifyWebApiClient } from "./spotify_web_api_client";
 
-/** Spotify has no push channel for player state, so Shelf asks this often while the window is open. */
-const NOW_PLAYING_POLL_INTERVAL_MS = 5_000;
+/** Spotify has no push channel for player state, so Shelf asks this often while a shelf window is visible. */
+export const NOW_PLAYING_POLL_INTERVAL_MS = 5_000;
 
 /** GET /me/player, reduced to the fields Shelf reads. */
 export interface SpotifyPlayerState {
@@ -31,9 +31,8 @@ export function read_now_playing_spotify_track(
   };
 }
 
-/** Polls GET /me/player while started, and reports when the track, its album or the play state changes. */
+/** Polls GET /me/player on each `poll_now`, and reports when the track, its album or the play state changes. */
 export class SpotifyNowPlayingPoller {
-  private poll_timer: ReturnType<typeof setInterval> | undefined;
   private now_playing_track: SpotifyNowPlayingTrack | null | undefined;
 
   constructor(
@@ -41,21 +40,9 @@ export class SpotifyNowPlayingPoller {
     private readonly on_now_playing_track_change: (now_playing_track: SpotifyNowPlayingTrack | null) => void,
   ) {}
 
-  /** Polls every few seconds. Call when the window is shown, together with poll_now for the first result. */
-  start(): void {
-    this.stop();
-    this.poll_timer = setInterval(() => void this.poll_now(), NOW_PLAYING_POLL_INTERVAL_MS);
-  }
-
   /** The result of the last successful poll, or null before the first one. */
   get last_now_playing_track(): SpotifyNowPlayingTrack | null {
     return this.now_playing_track ?? null;
-  }
-
-  /** Stops polling. Call when the window is hidden. */
-  stop(): void {
-    clearInterval(this.poll_timer);
-    this.poll_timer = undefined;
   }
 
   /** Returns the album of the current track, or null; reports it if it changed since the last poll. */

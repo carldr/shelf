@@ -4,7 +4,7 @@ use std::time::{Duration, Instant};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::{App, AppHandle, Emitter, Manager, PhysicalPosition, Rect, WebviewWindow, WindowEvent};
 
-pub const SHELF_WINDOW_LABEL: &str = "shelf";
+pub const SHELF_POPUP_WINDOW_LABEL: &str = "shelf_popup";
 
 /// Gap in physical pixels between the bottom of the menu bar and the top of the window.
 const WINDOW_GAP_BELOW_TRAY_ICON: f64 = 6.0;
@@ -66,8 +66,8 @@ pub fn install_tray_icon_and_window_behaviour(app: &mut App) -> tauri::Result<()
 
 fn shelf_window(app_handle: &AppHandle) -> WebviewWindow {
     app_handle
-        .get_webview_window(SHELF_WINDOW_LABEL)
-        .expect("tauri.conf.json defines the shelf window")
+        .get_webview_window(SHELF_POPUP_WINDOW_LABEL)
+        .expect("tauri.conf.json defines the shelf_popup window")
 }
 
 fn toggle_shelf_window(app_handle: &AppHandle, tray_icon_rect: Rect) {
@@ -93,7 +93,7 @@ fn show_shelf_window(app_handle: &AppHandle) {
     let window = shelf_window(app_handle);
     let _ = window.show();
     let _ = window.set_focus();
-    let _ = app_handle.emit("shelf_window_shown", ());
+    let _ = app_handle.emit("shelf_popup_shown", ());
 }
 
 /// Quits Shelf from the Quit button in the window.
@@ -118,7 +118,7 @@ fn hide_shelf_window(app_handle: &AppHandle) {
     #[cfg(target_os = "macos")]
     let _ = app_handle.hide();
     *app_handle.state::<ShelfWindowBlurHideTime>().0.lock().unwrap() = Some(Instant::now());
-    let _ = app_handle.emit("shelf_window_hidden", ());
+    let _ = app_handle.emit("shelf_popup_hidden", ());
 }
 
 /// Places the window just below the menu bar, spanning the width of the monitor that holds the tray icon.
