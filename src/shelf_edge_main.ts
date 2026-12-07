@@ -9,7 +9,7 @@ import {
   send_shelf_app_state_request_without_reply,
 } from "./app_state/shelf_window_app_state_connection";
 import { ShelfWindowVisibilityReporter } from "./app_state/shelf_window_visibility_reporter";
-import { EdgeShelfPlayingAlbumFollower } from "./shelf/shelf_edge_now_playing_follow";
+import { ShelfEdgeNowPlayingAlbumFollower } from "./shelf/shelf_edge_now_playing_follow";
 import {
   ShelfEdgeTouchGestureRecogniser,
   type ShelfEdgeTouchGestureAction,
@@ -55,7 +55,7 @@ const shelf_edge_visibility_reporter = new ShelfWindowVisibilityReporter((shelf_
   }),
 );
 
-const edge_shelf_playing_album_follower = new EdgeShelfPlayingAlbumFollower();
+const shelf_edge_now_playing_album_follower = new ShelfEdgeNowPlayingAlbumFollower();
 
 let xeneon_edge_display_state: XeneonEdgeDisplayState = {
   xeneon_edge_display_attached: false,
@@ -69,14 +69,14 @@ let shelf_view: ShelfView | null = null;
 let shelf_view_creation: Promise<ShelfView> | null = null;
 let shown_shelf_edge_view: "shelf_view" | "connect_spotify_message" | null = null;
 /** The time of the last mouse click or scroll on the Edge shelf. A touch on the Edge counts the same. */
-let last_edge_shelf_touch_ms: number | null = null;
+let last_shelf_edge_touch_ms: number | null = null;
 
 function is_shelf_edge_visible(): boolean {
   return xeneon_edge_display_state.xeneon_edge_display_attached && !xeneon_edge_display_state.xeneon_edge_display_asleep;
 }
 
 for (const shelf_input_event_name of ["pointerdown", "wheel"]) {
-  shelf_view_root.addEventListener(shelf_input_event_name, () => (last_edge_shelf_touch_ms = Date.now()), {
+  shelf_view_root.addEventListener(shelf_input_event_name, () => (last_shelf_edge_touch_ms = Date.now()), {
     capture: true,
     passive: true,
   });
@@ -101,7 +101,7 @@ let touch_rightward_drag_distance_on_settings_panel = 0;
  */
 function handle_xeneon_edge_touch({ touch_phase, touch_x, touch_y }: XeneonEdgeTouchPayload): void {
   if (touch_phase === "down") {
-    last_edge_shelf_touch_ms = Date.now();
+    last_shelf_edge_touch_ms = Date.now();
     touch_scrolling_track_list = undefined;
     touch_horizontal_drag_target =
       shown_shelf_edge_view === "shelf_view" && shelf_view
@@ -234,7 +234,9 @@ async function show_shelf_view(): Promise<void> {
   shown_shelf_edge_view = "shelf_view";
   shelf_edge_connect_spotify_message.hidden = true;
   shelf_view_root.hidden = false;
-  shelf_view ??= await (shelf_view_creation ??= create_edge_shelf_view(shelf_window_app_state.shelf_library_state!));
+  shelf_view ??= await (shelf_view_creation ??= create_shelf_edge_shelf_view(
+    shelf_window_app_state.shelf_library_state!,
+  ));
   shelf_edge_visibility_reporter.set_shelf_view_shown(shown_shelf_edge_view === "shelf_view");
   if (is_shelf_edge_visible()) {
     shelf_view.resume();
@@ -244,7 +246,7 @@ async function show_shelf_view(): Promise<void> {
   shelf_window_app_state.show_library_in_shelf_view(shelf_view);
 }
 
-function create_edge_shelf_view(library_state: ShelfLibraryState): Promise<ShelfView> {
+function create_shelf_edge_shelf_view(library_state: ShelfLibraryState): Promise<ShelfView> {
   return create_shelf_view(
     shelf_view_root,
     create_shelf_window_shelf_view_options({
@@ -289,9 +291,9 @@ function apply_xeneon_edge_display_state(display_state: XeneonEdgeDisplayState):
 
 /** When a new album starts to play, the Edge shelf scrolls to it, unless the user touched the shelf recently. */
 function apply_now_playing_track(now_playing_track: SpotifyNowPlayingTrack | null): void {
-  const album_to_follow = edge_shelf_playing_album_follower.album_to_follow(
+  const album_to_follow = shelf_edge_now_playing_album_follower.album_to_follow(
     now_playing_track,
-    last_edge_shelf_touch_ms,
+    last_shelf_edge_touch_ms,
     Date.now(),
   );
   if (album_to_follow !== null) {
