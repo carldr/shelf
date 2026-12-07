@@ -3,6 +3,8 @@ mod oauth_loopback_callback_server;
 mod spotify_app_launcher;
 mod spotify_refresh_token_keychain;
 mod tray_icon_and_window;
+#[cfg(target_os = "macos")]
+mod xeneon_edge_display_and_window;
 
 pub fn run() {
     let builder = tauri::Builder::default();
@@ -21,6 +23,8 @@ pub fn run() {
             app.set_activation_policy(tauri::ActivationPolicy::Accessory);
 
             tray_icon_and_window::install_tray_icon_and_window_behaviour(app)?;
+            #[cfg(target_os = "macos")]
+            xeneon_edge_display_and_window::install_xeneon_edge_shelf_window(app)?;
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![

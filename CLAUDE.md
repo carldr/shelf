@@ -44,6 +44,10 @@ Rust sends three events to the frontend from `tray_icon_and_window.rs`: `shelf_p
 `src/shelf_popup_main.ts` listens for the first two. It resumes or pauses the renderer and sends its visibility to `shelf_app_state`.
 `src/shelf_app_state_main.ts` listens for `shelf_tray_icon_hovered` and reads Spotify's state before a click.
 
+`xeneon_edge_display_and_window.rs` sends four events to `shelf_edge` only:
+`shelf_edge_display_attached` and `shelf_edge_display_detached` when the Edge is connected or disconnected,
+and `shelf_edge_display_asleep` and `shelf_edge_display_awake` when the Mac's displays sleep or wake.
+
 `invoke` arguments are camelCase in TypeScript and snake_case in Rust, for example `spotifyRefreshToken`.
 
 To add a command, change three places: the `#[tauri::command]` function, the `generate_handler!` list in `lib.rs`, and the `invoke` call.
@@ -53,11 +57,15 @@ The `shelf_app_state` capability has every permission. The `shelf_windows` capab
 ### Window and process
 
 The app uses `ActivationPolicy::Accessory`, so it has no Dock icon and no app menu. The tray icon is the only entry point.
-Two windows exist, both defined in `tauri.conf.json`:
+Three windows exist. `tauri.conf.json` defines the first two:
 
 - `shelf_app_state` loads `shelf_app_state.html`. It never shows. It has background throttling off, so its timers run while it is hidden.
 - `shelf_popup` loads `shelf_popup.html`. It is hidden, borderless, transparent and always on top until the tray icon shows it.
   `tray_icon_and_window.rs` places, shows and hides it.
+- `shelf_edge` loads `shelf_edge.html`. `xeneon_edge_display_and_window.rs` creates it at start as a `tauri-nspanel` panel.
+  The panel does not activate Shelf and cannot take keyboard focus. It has window level 25, above the menu bar, and shows on every Space.
+  It covers the full frame of the monitor that macOS names `XENEON EDGE`, and it is hidden while that monitor is not attached.
+  Tauri names each macOS monitor `Monitor #<model number>`, so the file reads the name from `NSScreen.localizedName`.
 
 ### Frontend flow
 
@@ -82,7 +90,7 @@ The Keychain holds the refresh token. The access token stays in memory only.
 
 Tests sit next to their source as `*.test.ts`. They do not use `vi.mock`.
 Functions that touch timers, the network or Tauri take those as parameters, for example `wait_milliseconds` and `launch_spotify_app` in `play_spotify_album`. Tests pass fakes.
-Rust tests are `#[cfg(test)]` modules in `oauth_loopback_callback_server.rs` and `album_cover_thumbnail_and_colour.rs`.
+Rust tests are `#[cfg(test)]` modules in `oauth_loopback_callback_server.rs`, `album_cover_thumbnail_and_colour.rs` and `xeneon_edge_display_and_window.rs`.
 
 ## Conventions
 

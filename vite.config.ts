@@ -12,11 +12,12 @@ export default defineConfig({
   },
   build: {
     target: "safari16",
-    // Each window loads its own page: the hidden `shelf_app_state` owner and the `shelf_popup` view.
+    // Each window loads its own page: the hidden `shelf_app_state` owner, the `shelf_popup` view and the `shelf_edge` view.
     rolldownOptions: {
       input: {
         shelf_app_state: fileURLToPath(new URL("shelf_app_state.html", import.meta.url)),
         shelf_popup: fileURLToPath(new URL("shelf_popup.html", import.meta.url)),
+        shelf_edge: fileURLToPath(new URL("shelf_edge.html", import.meta.url)),
       },
     },
   },
