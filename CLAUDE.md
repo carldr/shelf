@@ -41,6 +41,7 @@ The frontend calls Rust through `invoke`. `src-tauri/src/lib.rs` registers every
 | `write_album_cover_thumbnail_and_sample_colour` | `src/library/album_cover_cache.ts` |
 | `launch_spotify_app_in_background` | `src/shelf_app_state_main.ts` |
 | `get_xeneon_edge_display_state_command` | `src/shelf_edge_main.ts` |
+| `get_xeneon_edge_touchscreen_status` | `src/shelf_edge_main.ts` |
 
 Rust sends three events to the frontend from `tray_icon_and_window.rs`: `shelf_popup_shown`, `shelf_popup_hidden` and `shelf_tray_icon_hovered`.
 `src/shelf_popup_main.ts` listens for the first two. It resumes or pauses the renderer and sends its visibility to `shelf_app_state`.
@@ -51,6 +52,11 @@ Rust sends three events to the frontend from `tray_icon_and_window.rs`: `shelf_p
 and `shelf_edge_display_asleep` and `shelf_edge_display_awake` when the Mac's displays sleep or wake.
 `get_xeneon_edge_display_state_command` returns the same state, so the `shelf_edge` page knows it at load.
 `src/shelf_edge_main.ts` listens for the four events. It pauses the renderer while the Edge is detached or asleep, and sends its visibility to `shelf_app_state`.
+
+`xeneon_edge_touchscreen.rs` seizes the Edge's touch controller and sends two events to `shelf_edge` only:
+`xeneon_edge_touch` with `{ touch_phase: "down" | "move" | "up", touch_x, touch_y }` in CSS pixels of `shelf_edge`,
+and `xeneon_edge_touchscreen_status` with `"active"`, `"needs_input_monitoring"` or `"controller_missing"` when the status changes.
+`get_xeneon_edge_touchscreen_status` returns the current status, so the `shelf_edge` page knows it at load.
 
 `invoke` arguments are camelCase in TypeScript and snake_case in Rust, for example `spotifyRefreshToken`.
 
@@ -108,7 +114,7 @@ The Keychain holds the refresh token. The access token stays in memory only.
 
 Tests sit next to their source as `*.test.ts`. They do not use `vi.mock`.
 Functions that touch timers, the network or Tauri take those as parameters, for example `wait_milliseconds` and `launch_spotify_app` in `play_spotify_album`. Tests pass fakes.
-Rust tests are `#[cfg(test)]` modules in `oauth_loopback_callback_server.rs`, `album_cover_thumbnail_and_colour.rs` and `xeneon_edge_display_and_window.rs`.
+Rust tests are `#[cfg(test)]` modules in `oauth_loopback_callback_server.rs`, `album_cover_thumbnail_and_colour.rs`, `xeneon_edge_display_and_window.rs` and `xeneon_edge_touchscreen.rs`.
 
 ## Conventions
 

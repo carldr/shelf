@@ -3,6 +3,7 @@
 
 use std::ptr::NonNull;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Mutex;
 
 use block2::RcBlock;
 use serde::Serialize;
@@ -43,12 +44,29 @@ mod shelf_edge_panel_class {
 }
 use shelf_edge_panel_class::ShelfEdgePanel;
 
-/// Whether the Edge is attached and whether the Mac's displays sleep.
+/// Whether the Edge is attached, whether the Mac's displays sleep, and the size of the Edge.
 /// The AppKit observers write it on the main thread. `get_xeneon_edge_display_state_command` reads it on any thread.
 #[derive(Default)]
 struct XeneonEdgeDisplayStateStore {
     xeneon_edge_display_attached: AtomicBool,
     xeneon_edge_display_asleep: AtomicBool,
+    xeneon_edge_display_size_in_points: Mutex<Option<XeneonEdgeDisplaySizeInPoints>>,
+}
+
+/// The size of the Edge screen frame in AppKit points. The CSS pixels of the `shelf_edge` page equal these points.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct XeneonEdgeDisplaySizeInPoints {
+    pub width_in_points: f64,
+    pub height_in_points: f64,
+}
+
+/// Returns the size of the Edge in points, or `None` when the Edge is not attached. Call it on any thread.
+/// `xeneon_edge_touchscreen.rs` uses it to convert touch fractions into CSS pixels of `shelf_edge`.
+pub fn xeneon_edge_display_size_in_points(app_handle: &AppHandle) -> Option<XeneonEdgeDisplaySizeInPoints> {
+    let xeneon_edge_display_state_store = app_handle.try_state::<XeneonEdgeDisplayStateStore>()?;
+    let xeneon_edge_display_size_in_points =
+        xeneon_edge_display_state_store.xeneon_edge_display_size_in_points.lock().ok()?;
+    *xeneon_edge_display_size_in_points
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize)]
@@ -162,6 +180,7 @@ fn observe_notification(
 }
 
 /// Places `shelf_edge` over the full frame of the Edge and shows it, or hides it when the Edge is not attached.
+/// Records the size of the Edge for `xeneon_edge_display_size_in_points`.
 /// Returns whether the Edge is attached. Call this function on the main thread only.
 fn show_and_place_or_hide_shelf_edge_window(app_handle: &AppHandle) -> bool {
     let Ok(shelf_edge_panel) = app_handle.get_webview_panel(SHELF_EDGE_WINDOW_LABEL) else {
@@ -173,13 +192,33 @@ fn show_and_place_or_hide_shelf_edge_window(app_handle: &AppHandle) -> bool {
     let screens = NSScreen::screens(main_thread_marker);
     let screen_names: Vec<String> = screens.iter().map(|screen| screen.localizedName().to_string()).collect();
     let Some(xeneon_edge_screen_index) = find_xeneon_edge_screen_index(&screen_names) else {
+        record_xeneon_edge_display_size_in_points(app_handle, None);
         shelf_edge_panel.hide();
         return false;
     };
+    let xeneon_edge_screen_frame = screens.objectAtIndex(xeneon_edge_screen_index).frame();
+    record_xeneon_edge_display_size_in_points(
+        app_handle,
+        Some(XeneonEdgeDisplaySizeInPoints {
+            width_in_points: xeneon_edge_screen_frame.size.width,
+            height_in_points: xeneon_edge_screen_frame.size.height,
+        }),
+    );
     // setFrame:display: moves the panel before show brings it to the front.
-    shelf_edge_panel.as_panel().setFrame_display(screens.objectAtIndex(xeneon_edge_screen_index).frame(), true);
+    shelf_edge_panel.as_panel().setFrame_display(xeneon_edge_screen_frame, true);
     shelf_edge_panel.show();
     true
+}
+
+fn record_xeneon_edge_display_size_in_points(
+    app_handle: &AppHandle,
+    xeneon_edge_display_size_in_points: Option<XeneonEdgeDisplaySizeInPoints>,
+) {
+    if let Some(xeneon_edge_display_state_store) = app_handle.try_state::<XeneonEdgeDisplayStateStore>() {
+        if let Ok(mut recorded_size_in_points) = xeneon_edge_display_state_store.xeneon_edge_display_size_in_points.lock() {
+            *recorded_size_in_points = xeneon_edge_display_size_in_points;
+        }
+    }
 }
 
 #[cfg(test)]

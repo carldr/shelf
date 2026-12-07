@@ -26,6 +26,8 @@ tauri-plugin-autostart = "2"
 [target.'cfg(target_os = "macos")'.dependencies]
 tauri-nspanel = "2.1"
 objc2-io-kit = { version = "0.3.2", default-features = false, features = ["std", "objc2", "hid", "hidsystem", "pwr_mgt"] }
+# xeneon_edge_touchscreen.rs builds the HID matching dictionary and runs the HID thread's run loop with these types.
+objc2-core-foundation = { version = "0.3.2", default-features = false, features = ["std", "CFArray", "CFDate", "CFDictionary", "CFNumber", "CFRunLoop", "CFString"] }
 # xeneon_edge_display_and_window.rs passes blocks to NSNotificationCenter. tauri-nspanel re-exports objc2-app-kit and objc2-foundation.
 block2 = "0.6"
 

@@ -5,6 +5,8 @@ mod spotify_refresh_token_keychain;
 mod tray_icon_and_window;
 #[cfg(target_os = "macos")]
 mod xeneon_edge_display_and_window;
+#[cfg(target_os = "macos")]
+mod xeneon_edge_touchscreen;
 
 pub fn run() {
     let builder = tauri::Builder::default();
@@ -25,6 +27,8 @@ pub fn run() {
             tray_icon_and_window::install_tray_icon_and_window_behaviour(app)?;
             #[cfg(target_os = "macos")]
             xeneon_edge_display_and_window::install_xeneon_edge_shelf_window(app)?;
+            #[cfg(target_os = "macos")]
+            xeneon_edge_touchscreen::start_xeneon_edge_touchscreen(app.handle().clone());
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -39,6 +43,8 @@ pub fn run() {
             spotify_app_launcher::launch_spotify_app_in_background,
             #[cfg(target_os = "macos")]
             xeneon_edge_display_and_window::get_xeneon_edge_display_state_command,
+            #[cfg(target_os = "macos")]
+            xeneon_edge_touchscreen::get_xeneon_edge_touchscreen_status,
         ])
         .run(tauri::generate_context!())
         .expect("error while running Shelf");
