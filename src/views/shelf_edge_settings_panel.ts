@@ -100,7 +100,8 @@ export function create_shelf_edge_settings_panel(
     sort_choice_button.innerHTML = `<span class="shelf_edge_settings_panel_sort_choice_mark" aria-hidden="true"></span>`;
     sort_choice_button.append(sort_order_label);
     sort_choice_button.addEventListener("click", () => {
-      if (saved_album_sort_order === marked_sort_order) {
+      // A tap calls click() on the element under the finger, which can be the mark inside a disabled choice.
+      if (sort_choice_button.disabled || saved_album_sort_order === marked_sort_order) {
         return;
       }
       mark_sort_order(saved_album_sort_order);
