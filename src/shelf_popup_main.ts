@@ -302,6 +302,11 @@ async function start_shelf_popup(): Promise<void> {
       shelf_popup_visibility_reporter.set_window_shown(true);
       void show_shelf_popup_contents();
     }),
+    // Rust emits this after `shelf_popup_shown`, so Settings stays in view.
+    getCurrentWebviewWindow().listen("shelf_popup_settings_requested", () => {
+      spotify_settings_requested = true;
+      void show_view_for_current_state();
+    }),
     listen("shelf_popup_hidden", () => {
       shelf_popup_visible = false;
       // The shelf is set now as the next showing will set it, so it does not change in view when the window opens.

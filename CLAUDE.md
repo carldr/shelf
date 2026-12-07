@@ -34,6 +34,7 @@ The frontend calls Rust through `invoke`. `src-tauri/src/lib.rs` registers every
 | Rust command | TypeScript caller |
 |---|---|
 | `hide_shelf_window_command`, `quit_shelf_command` | `src/shelf_popup_main.ts` |
+| `show_shelf_popup_settings_command` | `src/shelf_edge_main.ts` (added in a later task) |
 | `save_/load_/delete_spotify_refresh_token` | `src/spotify/spotify_access_token_session.ts`, `src/shelf_app_state_main.ts` |
 | `run_spotify_oauth_loopback_authorization` | `src/spotify/spotify_pkce_auth.ts` |
 | `write_album_cover_thumbnail_and_sample_colour` | `src/library/album_cover_cache.ts` |

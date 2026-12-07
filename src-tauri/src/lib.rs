@@ -26,6 +26,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             tray_icon_and_window::hide_shelf_window_command,
             tray_icon_and_window::quit_shelf_command,
+            tray_icon_and_window::show_shelf_popup_settings_command,
             spotify_refresh_token_keychain::save_spotify_refresh_token,
             spotify_refresh_token_keychain::load_spotify_refresh_token,
             spotify_refresh_token_keychain::delete_spotify_refresh_token,

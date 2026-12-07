@@ -102,6 +102,21 @@ pub fn quit_shelf_command(app_handle: AppHandle) {
     app_handle.exit(0);
 }
 
+/// Opens the popup on its Settings view, for a window that cannot take keyboard focus.
+/// The command places the popup under the tray icon and shows it, then asks it for Settings.
+/// The event comes after `shelf_popup_shown`, so the popup does not switch back to the shelf view.
+#[tauri::command]
+pub fn show_shelf_popup_settings_command(app_handle: AppHandle) {
+    if let Some(tray_icon_rect) = app_handle
+        .tray_by_id("shelf_tray_icon")
+        .and_then(|shelf_tray_icon| shelf_tray_icon.rect().ok().flatten())
+    {
+        anchor_shelf_window_under_tray_icon(&shelf_window(&app_handle), tray_icon_rect);
+    }
+    show_shelf_window(&app_handle);
+    let _ = app_handle.emit_to(SHELF_POPUP_WINDOW_LABEL, "shelf_popup_settings_requested", ());
+}
+
 /// Lets the frontend hide the window (Esc) through the same path as blur and the tray icon.
 #[tauri::command]
 pub fn hide_shelf_window_command(app_handle: AppHandle) {
