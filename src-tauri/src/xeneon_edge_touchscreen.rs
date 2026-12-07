@@ -44,11 +44,22 @@ const HID_USAGE_TIP_SWITCH: u32 = 0x42;
 const HID_USAGE_CONTACT_IDENTIFIER: u32 = 0x51;
 
 /// One value that the touch controller reports, in the order of the report.
+/// IOKit sends the value of an element only when it changes, so a report can carry any subset of these fields.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum XeneonEdgeTouchField {
+    /// Selects the finger collection that the next fields describe. Before the first one, fields describe collection 0.
+    FingerCollection(usize),
     ContactId(i64),
-    X { value: i64, logical_min: i64, logical_max: i64 },
-    Y { value: i64, logical_min: i64, logical_max: i64 },
+    X {
+        value: i64,
+        logical_min: i64,
+        logical_max: i64,
+    },
+    Y {
+        value: i64,
+        logical_min: i64,
+        logical_max: i64,
+    },
     TipSwitch(bool),
     ReportEnd,
 }
@@ -61,36 +72,42 @@ pub enum XeneonEdgeTouchEvent {
     Up { x_fraction: f64, y_fraction: f64 },
 }
 
+/// The last known state of one finger collection. Each field keeps its value until the controller sends a new one.
 #[derive(Debug, Default, Clone, Copy)]
 struct XeneonEdgeTouchContact {
+    contact_id: i64,
     x_fraction: f64,
     y_fraction: f64,
     tip_down: bool,
 }
 
-/// The finger that the tracker follows, and the position of the last event it produced for that finger.
+/// The finger collection that the tracker follows, and the position of the last event it produced for it.
 #[derive(Debug, Clone, Copy)]
 struct XeneonEdgeTrackedTouchContact {
-    contact_id: i64,
+    finger_collection_key: usize,
     last_x_fraction: f64,
     last_y_fraction: f64,
 }
 
-/// Turns the fields of the controller's reports into Down, Move and Up of one finger: the lowest contact id that is down.
-/// Each report can carry several contacts. A `ContactId` field selects the contact that the next fields describe.
-/// A report without a `ContactId`, such as a report of the mouse interface, describes contact 0.
+/// Turns the fields of the controller's reports into Down, Move and Up of one finger.
+/// Each finger collection of the HID descriptor is one contact. Its state lasts across reports.
+/// When no finger is tracked, the tracker follows the down contact with the lowest contact id.
+/// A report without a `FingerCollection`, such as a report of the mouse interface, describes collection 0.
 /// The tracker produces at most one event, at `ReportEnd`.
 #[derive(Debug, Default)]
 pub struct XeneonEdgeTouchContactTracker {
-    touch_contacts: BTreeMap<i64, XeneonEdgeTouchContact>,
-    contact_id_in_report: i64,
+    touch_contacts_by_finger_collection: BTreeMap<usize, XeneonEdgeTouchContact>,
+    finger_collection_in_report: usize,
     tracked_touch_contact: Option<XeneonEdgeTrackedTouchContact>,
 }
 
 impl XeneonEdgeTouchContactTracker {
     pub fn apply(&mut self, field: XeneonEdgeTouchField) -> Option<XeneonEdgeTouchEvent> {
         match field {
-            XeneonEdgeTouchField::ContactId(contact_id) => self.contact_id_in_report = contact_id,
+            XeneonEdgeTouchField::FingerCollection(finger_collection_key) => {
+                self.finger_collection_in_report = finger_collection_key
+            }
+            XeneonEdgeTouchField::ContactId(contact_id) => self.touch_contact_in_report().contact_id = contact_id,
             XeneonEdgeTouchField::X { value, logical_min, logical_max } => {
                 self.touch_contact_in_report().x_fraction = fraction_of_logical_range(value, logical_min, logical_max)
             }
@@ -99,7 +116,7 @@ impl XeneonEdgeTouchContactTracker {
             }
             XeneonEdgeTouchField::TipSwitch(tip_down) => self.touch_contact_in_report().tip_down = tip_down,
             XeneonEdgeTouchField::ReportEnd => {
-                self.contact_id_in_report = 0;
+                self.finger_collection_in_report = 0;
                 return self.touch_event_at_report_end();
             }
         }
@@ -117,16 +134,19 @@ impl XeneonEdgeTouchContactTracker {
     }
 
     fn touch_contact_in_report(&mut self) -> &mut XeneonEdgeTouchContact {
-        self.touch_contacts.entry(self.contact_id_in_report).or_default()
+        self.touch_contacts_by_finger_collection.entry(self.finger_collection_in_report).or_default()
     }
 
     fn touch_event_at_report_end(&mut self) -> Option<XeneonEdgeTouchEvent> {
         let Some(tracked_touch_contact) = self.tracked_touch_contact.as_mut() else {
-            // BTreeMap iterates in ascending order, so the first contact that is down has the lowest contact id.
-            let (&contact_id, touch_contact) =
-                self.touch_contacts.iter().find(|(_, touch_contact)| touch_contact.tip_down)?;
+            // `min_by_key` keeps the first of equal contact ids, which is the lowest finger collection key.
+            let (&finger_collection_key, touch_contact) = self
+                .touch_contacts_by_finger_collection
+                .iter()
+                .filter(|(_, touch_contact)| touch_contact.tip_down)
+                .min_by_key(|(_, touch_contact)| touch_contact.contact_id)?;
             self.tracked_touch_contact = Some(XeneonEdgeTrackedTouchContact {
-                contact_id,
+                finger_collection_key,
                 last_x_fraction: touch_contact.x_fraction,
                 last_y_fraction: touch_contact.y_fraction,
             });
@@ -135,7 +155,11 @@ impl XeneonEdgeTouchContactTracker {
                 y_fraction: touch_contact.y_fraction,
             });
         };
-        let touch_contact = self.touch_contacts.get(&tracked_touch_contact.contact_id).copied().unwrap_or_default();
+        let touch_contact = self
+            .touch_contacts_by_finger_collection
+            .get(&tracked_touch_contact.finger_collection_key)
+            .copied()
+            .unwrap_or_default();
         if !touch_contact.tip_down {
             // The controller can report a different position in the report that lifts the finger.
             // The Up uses the last position of a Down or a Move.
@@ -146,7 +170,7 @@ impl XeneonEdgeTouchContactTracker {
             self.tracked_touch_contact = None;
             return Some(touch_event);
         }
-        // The controller repeats reports for a finger that does not move. Those reports produce no event.
+        // A report that changes only another finger, or repeats the position, produces no event.
         if touch_contact.x_fraction == tracked_touch_contact.last_x_fraction
             && touch_contact.y_fraction == tracked_touch_contact.last_y_fraction
         {
@@ -166,17 +190,15 @@ fn fraction_of_logical_range(value: i64, logical_min: i64, logical_max: i64) -> 
     ((value - logical_min) as f64 / (logical_max - logical_min) as f64).clamp(0.0, 1.0)
 }
 
-/// Groups the values of one interface into reports and gives them to a `XeneonEdgeTouchContactTracker`.
+/// Splits the values of one interface into reports for a `XeneonEdgeTouchContactTracker`.
 /// IOKit sends each element value on its own. All values of one report have the same timestamp.
 /// A value with a new timestamp ends the report before it. `end_report` ends the last report.
-/// The tracker needs the `ContactId` of a finger before its other fields, but a report can send the tip switch first.
-/// So each finger collection gives its `ContactId` first, then its other fields in report order.
+/// Each value names its finger collection: the parent collection of its element.
 #[derive(Debug, Default)]
 pub struct XeneonEdgeTouchReportAssembler {
     contact_tracker: XeneonEdgeTouchContactTracker,
     timestamp_of_report_in_progress: Option<u64>,
-    /// The fields of the report in progress, each with the key of its finger collection.
-    fields_of_report_in_progress: Vec<(usize, XeneonEdgeTouchField)>,
+    finger_collection_in_report: Option<usize>,
 }
 
 impl XeneonEdgeTouchReportAssembler {
@@ -194,38 +216,25 @@ impl XeneonEdgeTouchReportAssembler {
             _ => None,
         };
         self.timestamp_of_report_in_progress = Some(report_timestamp);
-        self.fields_of_report_in_progress.push((finger_collection_key, touch_field));
+        if self.finger_collection_in_report != Some(finger_collection_key) {
+            self.contact_tracker.apply(XeneonEdgeTouchField::FingerCollection(finger_collection_key));
+            self.finger_collection_in_report = Some(finger_collection_key);
+        }
+        self.contact_tracker.apply(touch_field);
         touch_event
     }
 
     /// Ends the report in progress, if there is one, and returns its event.
     pub fn end_report(&mut self) -> Option<XeneonEdgeTouchEvent> {
         self.timestamp_of_report_in_progress.take()?;
-        let mut fields_of_report = std::mem::take(&mut self.fields_of_report_in_progress);
-        let mut finger_collection_keys_in_report_order: Vec<usize> = Vec::new();
-        for (finger_collection_key, _) in &fields_of_report {
-            if !finger_collection_keys_in_report_order.contains(finger_collection_key) {
-                finger_collection_keys_in_report_order.push(*finger_collection_key);
-            }
-        }
-        // A stable sort keeps the report order of the fields within each finger collection.
-        fields_of_report.sort_by_key(|(finger_collection_key, touch_field)| {
-            let finger_collection_index = finger_collection_keys_in_report_order
-                .iter()
-                .position(|key| key == finger_collection_key)
-                .unwrap_or(usize::MAX);
-            (finger_collection_index, !matches!(touch_field, XeneonEdgeTouchField::ContactId(_)))
-        });
-        for (_, touch_field) in fields_of_report {
-            self.contact_tracker.apply(touch_field);
-        }
+        self.finger_collection_in_report = None;
         self.contact_tracker.apply(XeneonEdgeTouchField::ReportEnd)
     }
 
     /// Forgets the report in progress and every contact. Returns an Up when a finger was down.
     pub fn reset(&mut self) -> Option<XeneonEdgeTouchEvent> {
         self.timestamp_of_report_in_progress = None;
-        self.fields_of_report_in_progress.clear();
+        self.finger_collection_in_report = None;
         self.contact_tracker.reset()
     }
 }
@@ -735,8 +744,15 @@ mod tests {
         contact_tracker.apply(XeneonEdgeTouchField::ReportEnd)
     }
 
-    fn contact(contact_id: i64, tip_down: bool, x_value: i64, y_value: i64) -> [XeneonEdgeTouchField; 4] {
-        [XeneonEdgeTouchField::ContactId(contact_id), XeneonEdgeTouchField::TipSwitch(tip_down), x(x_value), y(y_value)]
+    /// The fields of one finger. Its finger collection key equals its contact id.
+    fn contact(contact_id: i64, tip_down: bool, x_value: i64, y_value: i64) -> [XeneonEdgeTouchField; 5] {
+        [
+            XeneonEdgeTouchField::FingerCollection(contact_id as usize),
+            XeneonEdgeTouchField::ContactId(contact_id),
+            XeneonEdgeTouchField::TipSwitch(tip_down),
+            x(x_value),
+            y(y_value),
+        ]
     }
 
     #[test]
@@ -868,13 +884,43 @@ mod tests {
     }
 
     #[test]
-    fn tip_switch_before_contact_id_applies_to_that_contact() {
+    fn up_with_only_a_tip_switch_value_ends_the_finger_of_its_collection() {
         let mut touch_report_assembler = XeneonEdgeTouchReportAssembler::default();
-        let fields = [XeneonEdgeTouchField::TipSwitch(true), XeneonEdgeTouchField::ContactId(5), x(100), y(200)];
-        add_report(&mut touch_report_assembler, 1, &fields);
+        let down_fields = [XeneonEdgeTouchField::ContactId(1), XeneonEdgeTouchField::TipSwitch(true), x(100), y(200)];
+        add_report(&mut touch_report_assembler, 1, &down_fields);
         assert_eq!(
             touch_report_assembler.end_report(),
             Some(XeneonEdgeTouchEvent::Down { x_fraction: fraction(100), y_fraction: fraction(200) })
+        );
+        // IOKit sends only changed values, so the Up report carries the tip switch and nothing else.
+        add_report(&mut touch_report_assembler, 2, &[XeneonEdgeTouchField::TipSwitch(false)]);
+        assert_eq!(
+            touch_report_assembler.end_report(),
+            Some(XeneonEdgeTouchEvent::Up { x_fraction: fraction(100), y_fraction: fraction(200) })
+        );
+    }
+
+    #[test]
+    fn values_of_a_second_collection_leave_the_first_finger_unaffected() {
+        const FIRST_FINGER_COLLECTION_KEY: usize = 10;
+        const SECOND_FINGER_COLLECTION_KEY: usize = 20;
+        let mut touch_report_assembler = XeneonEdgeTouchReportAssembler::default();
+        for field in [XeneonEdgeTouchField::ContactId(1), XeneonEdgeTouchField::TipSwitch(true), x(100), y(200)] {
+            touch_report_assembler.add_touch_field(1, FIRST_FINGER_COLLECTION_KEY, field);
+        }
+        touch_report_assembler.end_report();
+        for field in [XeneonEdgeTouchField::ContactId(2), XeneonEdgeTouchField::TipSwitch(true), x(900), y(900)] {
+            touch_report_assembler.add_touch_field(2, SECOND_FINGER_COLLECTION_KEY, field);
+        }
+        assert_eq!(touch_report_assembler.end_report(), None);
+        for field in [XeneonEdgeTouchField::TipSwitch(false), x(950)] {
+            touch_report_assembler.add_touch_field(3, SECOND_FINGER_COLLECTION_KEY, field);
+        }
+        assert_eq!(touch_report_assembler.end_report(), None);
+        touch_report_assembler.add_touch_field(4, FIRST_FINGER_COLLECTION_KEY, x(150));
+        assert_eq!(
+            touch_report_assembler.end_report(),
+            Some(XeneonEdgeTouchEvent::Move { x_fraction: fraction(150), y_fraction: fraction(200) })
         );
     }
 
