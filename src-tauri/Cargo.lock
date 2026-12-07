@@ -3559,8 +3559,6 @@ dependencies = [
  "block2",
  "image",
  "keyring",
- "objc2-app-kit",
- "objc2-foundation",
  "objc2-io-kit",
  "serde",
  "serde_json",

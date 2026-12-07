@@ -26,9 +26,7 @@ tauri-plugin-autostart = "2"
 [target.'cfg(target_os = "macos")'.dependencies]
 tauri-nspanel = "2.1"
 objc2-io-kit = { version = "0.3.2", default-features = false, features = ["std", "objc2", "hid", "hidsystem", "pwr_mgt"] }
-# xeneon_edge_display_and_window.rs reads the screens and observes display, sleep and wake notifications.
-objc2-app-kit = { version = "0.3.2", default-features = false, features = ["std", "objc2-core-foundation", "NSApplication", "NSPanel", "NSResponder", "NSScreen", "NSWindow", "NSWorkspace"] }
-objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "block2", "NSArray", "NSNotification", "NSOperation", "NSString", "NSGeometry", "objc2-core-foundation"] }
+# xeneon_edge_display_and_window.rs passes blocks to NSNotificationCenter. tauri-nspanel re-exports objc2-app-kit and objc2-foundation.
 block2 = "0.6"
 
 # image decodes and resizes JPEGs about 15 times slower without optimisation. Its resize and

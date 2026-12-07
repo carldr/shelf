@@ -1,20 +1,19 @@
 //! Finds the CORSAIR XENEON EDGE touchscreen and keeps the `shelf_edge` panel full screen on it.
 //! The panel does not activate Shelf and does not take keyboard focus, so a touch leaves the frontmost app in front.
 
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::ptr::NonNull;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use block2::RcBlock;
-use objc2_app_kit::{
+use serde::Serialize;
+use tauri::{App, AppHandle, Emitter, Manager, WebviewUrl};
+use tauri_nspanel::objc2_app_kit::{
     NSApplicationDidChangeScreenParametersNotification, NSScreen, NSWorkspace, NSWorkspaceScreensDidSleepNotification,
     NSWorkspaceScreensDidWakeNotification,
 };
-use objc2_foundation::{
-    MainThreadMarker, NSArray, NSNotification, NSNotificationCenter, NSNotificationName, NSOperationQueue, NSPoint, NSRect,
-    NSSize,
+use tauri_nspanel::objc2_foundation::{
+    MainThreadMarker, NSNotification, NSNotificationCenter, NSNotificationName, NSOperationQueue,
 };
-use serde::Serialize;
-use tauri::{App, AppHandle, Emitter, Manager, PhysicalPosition, PhysicalSize, WebviewUrl};
 use tauri_nspanel::{CollectionBehavior, ManagerExt, PanelBuilder, PanelLevel, StyleMask};
 
 pub const SHELF_EDGE_WINDOW_LABEL: &str = "shelf_edge";
@@ -25,19 +24,10 @@ const XENEON_EDGE_MONITOR_NAME: &str = "XENEON EDGE";
 /// NSMainMenuWindowLevel is 24. Level 25 puts `shelf_edge` above the menu bar of the Edge.
 const SHELF_EDGE_WINDOW_LEVEL: i32 = 25;
 
-#[derive(Debug, Clone, PartialEq)]
-struct MonitorDescription {
-    name: Option<String>,
-    position: PhysicalPosition<i32>,
-    size: PhysicalSize<u32>,
-    scale_factor: f64,
-}
-
-fn find_xeneon_edge_monitor(monitors: &[MonitorDescription]) -> Option<MonitorDescription> {
-    monitors
-        .iter()
-        .find(|monitor| monitor.name.as_deref() == Some(XENEON_EDGE_MONITOR_NAME))
-        .cloned()
+/// Returns the index of the screen named `XENEON EDGE` in `screen_names`, the `NSScreen.localizedName` of each screen.
+/// Tauri names each macOS monitor "Monitor #<model number>", so the names come from `NSScreen`.
+fn find_xeneon_edge_screen_index(screen_names: &[String]) -> Option<usize> {
+    screen_names.iter().position(|screen_name| screen_name == XENEON_EDGE_MONITOR_NAME)
 }
 
 /// `tauri_panel!` imports AppKit names into its module, so it has a module of its own.
@@ -179,115 +169,34 @@ fn show_and_place_or_hide_shelf_edge_window(app_handle: &AppHandle) -> bool {
         return false;
     };
     let screens = NSScreen::screens(main_thread_marker);
-    // AppKit measures frames up from the bottom of the main screen, which is the first screen in the list.
-    let Some(main_screen_height) = screens.firstObject().map(|main_screen| main_screen.frame().size.height) else {
+    let screen_names: Vec<String> = screens.iter().map(|screen| screen.localizedName().to_string()).collect();
+    let Some(xeneon_edge_screen_index) = find_xeneon_edge_screen_index(&screen_names) else {
         shelf_edge_panel.hide();
         return false;
     };
-    let Some(xeneon_edge_monitor) = find_xeneon_edge_monitor(&describe_screens(&screens, main_screen_height)) else {
-        shelf_edge_panel.hide();
-        return false;
-    };
-    // setFrame:display: moves the panel at once. Tauri's set_position and set_size move it later, after the panel shows.
-    shelf_edge_panel
-        .as_panel()
-        .setFrame_display(appkit_frame_of_monitor(&xeneon_edge_monitor, main_screen_height), true);
+    // setFrame:display: moves the panel before show brings it to the front.
+    shelf_edge_panel.as_panel().setFrame_display(screens.objectAtIndex(xeneon_edge_screen_index).frame(), true);
     shelf_edge_panel.show();
     true
-}
-
-/// Describes each screen in the same units as `tauri::Monitor`: physical pixels, from the top left of the main screen.
-/// Tauri names each macOS monitor "Monitor #<model number>", so the name comes from `NSScreen.localizedName`.
-fn describe_screens(screens: &NSArray<NSScreen>, main_screen_height: f64) -> Vec<MonitorDescription> {
-    screens
-        .iter()
-        .map(|screen| {
-            let frame = screen.frame();
-            let scale_factor = screen.backingScaleFactor();
-            let top = main_screen_height - (frame.origin.y + frame.size.height);
-            MonitorDescription {
-                name: Some(screen.localizedName().to_string()),
-                position: PhysicalPosition::new(
-                    (frame.origin.x * scale_factor).round() as i32,
-                    (top * scale_factor).round() as i32,
-                ),
-                size: PhysicalSize::new(
-                    (frame.size.width * scale_factor).round() as u32,
-                    (frame.size.height * scale_factor).round() as u32,
-                ),
-                scale_factor,
-            }
-        })
-        .collect()
-}
-
-/// Converts a monitor back to an AppKit frame: points, measured up from the bottom of the main screen.
-fn appkit_frame_of_monitor(monitor: &MonitorDescription, main_screen_height: f64) -> NSRect {
-    let position = monitor.position.to_logical::<f64>(monitor.scale_factor);
-    let size = monitor.size.to_logical::<f64>(monitor.scale_factor);
-    NSRect::new(
-        NSPoint::new(position.x, main_screen_height - (position.y + size.height)),
-        NSSize::new(size.width, size.height),
-    )
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    fn monitor_description(name: Option<&str>, x: i32, width: u32, height: u32) -> MonitorDescription {
-        MonitorDescription {
-            name: name.map(str::to_string),
-            position: PhysicalPosition::new(x, 0),
-            size: PhysicalSize::new(width, height),
-            scale_factor: 1.0,
-        }
+    fn screen_names(names: &[&str]) -> Vec<String> {
+        names.iter().map(|name| name.to_string()).collect()
     }
 
     #[test]
-    fn finds_monitor_named_xeneon_edge() {
-        let studio_display = monitor_description(Some("Studio Display"), 0, 5120, 2880);
-        let xeneon_edge = monitor_description(Some("XENEON EDGE"), 5120, 2560, 720);
-        let monitors = [studio_display, xeneon_edge.clone()];
-        assert_eq!(find_xeneon_edge_monitor(&monitors), Some(xeneon_edge));
+    fn finds_screen_named_xeneon_edge() {
+        let names = screen_names(&["Studio Display", "XENEON EDGE", "Studio Display"]);
+        assert_eq!(find_xeneon_edge_screen_index(&names), Some(1));
     }
 
     #[test]
     fn returns_none_without_xeneon_edge() {
-        let monitors = [
-            monitor_description(Some("Studio Display"), 0, 5120, 2880),
-            monitor_description(Some("Studio Display"), 5120, 5120, 2880),
-        ];
-        assert_eq!(find_xeneon_edge_monitor(&monitors), None);
-    }
-
-    #[test]
-    fn appkit_frame_of_monitor_measures_up_from_the_bottom_of_the_main_screen() {
-        let xeneon_edge_below_main_screen = MonitorDescription {
-            name: Some("XENEON EDGE".to_string()),
-            position: PhysicalPosition::new(1280, 1440),
-            size: PhysicalSize::new(2560, 720),
-            scale_factor: 1.0,
-        };
-        let appkit_frame = appkit_frame_of_monitor(&xeneon_edge_below_main_screen, 1440.0);
-        assert_eq!(appkit_frame, NSRect::new(NSPoint::new(1280.0, -720.0), NSSize::new(2560.0, 720.0)));
-    }
-
-    #[test]
-    fn appkit_frame_of_monitor_is_in_points_on_a_retina_screen() {
-        let retina_monitor = MonitorDescription {
-            name: None,
-            position: PhysicalPosition::new(-5120, 0),
-            size: PhysicalSize::new(5120, 2880),
-            scale_factor: 2.0,
-        };
-        let appkit_frame = appkit_frame_of_monitor(&retina_monitor, 1440.0);
-        assert_eq!(appkit_frame, NSRect::new(NSPoint::new(-2560.0, 0.0), NSSize::new(2560.0, 1440.0)));
-    }
-
-    #[test]
-    fn returns_none_for_unnamed_monitors() {
-        let monitors = [monitor_description(None, 0, 2560, 720), monitor_description(None, 2560, 2560, 720)];
-        assert_eq!(find_xeneon_edge_monitor(&monitors), None);
+        let names = screen_names(&["Studio Display", "Studio Display"]);
+        assert_eq!(find_xeneon_edge_screen_index(&names), None);
     }
 }
