@@ -5,6 +5,7 @@ Click the tray icon and a shelf opens under the menu bar, across the width of th
 Scroll left and right to flick through your albums. Click a spine to open that album and show its cover.
 While an album is open, the album in the middle turns to show its cover as you scroll.
 Click the open album to play it in Spotify.
+With a Corsair XENEON EDGE attached, Shelf also shows the shelf permanently on it, and you flick through it with your finger.
 
 The idea comes from the Spine Music wall display.
 
@@ -146,7 +147,10 @@ A tap on that line opens System Settings › Privacy & Security › Input Monito
 3. **Cover cache.** Shelf downloads each cover once. It asks Spotify's image server for the 2000 px version, and falls back to the 640 px version that the Web API lists. The Rust side then decodes each new cover once, writes a 256 px thumbnail, and samples the dominant colour for the spine. While a sync runs, a spinner covers the shelf.
 4. **The shelf.** PixiJS draws the shelf with WebGL. Only the albums on screen have display objects, so a library of 1,000 albums scrolls at 60 frames per second. An opening album shows its thumbnail at once. When an album stays in the middle for 100 ms, its full cover loads and fades in over the thumbnail.
 5. **Playing.** A click sends `PUT /me/player/play` with the album. Shelf picks the active Spotify device, or else the Spotify app on this Mac. If neither is available, Shelf opens the album in Spotify, waits for this Mac to appear as a device, and then plays.
-6. **Now playing.** While the shelf is open, Shelf reads `GET /me/player` every 5 seconds. It stops when the shelf closes.
+6. **Now playing.** While the popup shelf is open, or the XENEON EDGE is attached and awake, Shelf reads `GET /me/player` every 5 seconds. It stops when neither shelf shows.
+7. **One app state, two shelves.** A hidden window, `shelf_app_state`, holds the Spotify session, the library, sync and the now-playing poll. The popup shelf and the Edge shelf each draw their own shelf and send their clicks to it. So both shelves show the same library, and only one copy refreshes the Spotify token.
+8. **Touch on the XENEON EDGE.** macOS treats the Edge's touchscreen as a mouse and moves the pointer on the main display. Shelf takes the touch controller over exclusively, reads each finger's position itself, and sends it only to the Edge shelf. The pointer does not move, and the app you type in keeps the keyboard.
+9. **Drawing only on change.** Both shelves stop drawing when nothing on them moves, so the Edge shelf uses almost no GPU while you are not using it.
 
 Shelf keeps its data in `~/Library/Application Support/<bundle identifier>/`:
 
