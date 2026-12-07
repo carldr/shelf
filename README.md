@@ -205,7 +205,7 @@ src/                                   TypeScript frontend
     spotify_connection_view.ts         First-run screen and Settings
   demo/                                Generated demo library, covers and track lists
 src-tauri/src/                         Rust
-  tray_icon_and_window.rs              Tray icon, window placement and hiding, Quit
+  tray_icon_and_shelf_popup_window.rs  Tray icon, window placement and hiding, Quit
   xeneon_edge_display_and_window.rs    Finds the XENEON EDGE and keeps the shelf_edge panel full screen on it
   xeneon_edge_touchscreen.rs           Seizes the XENEON EDGE touch controller and sends its touches to shelf_edge
   spotify_app_launcher.rs              Starts Spotify hidden when no device is available

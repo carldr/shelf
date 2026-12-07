@@ -88,7 +88,7 @@ pub fn get_xeneon_edge_display_state_command(app_handle: AppHandle) -> XeneonEdg
 /// Creates the hidden `shelf_edge` panel, shows it on the Edge if the Edge is attached,
 /// and observes display changes, display sleep and display wake.
 /// Tauri runs `setup` on the main thread, so this function registers the AppKit observers there.
-pub fn install_xeneon_edge_shelf_window(app: &mut App) -> tauri::Result<()> {
+pub fn install_shelf_edge_window(app: &mut App) -> tauri::Result<()> {
     let shelf_edge_panel = PanelBuilder::<_, ShelfEdgePanel>::new(app.handle(), SHELF_EDGE_WINDOW_LABEL)
         .url(WebviewUrl::App("shelf_edge.html".into()))
         .title("Shelf on the XENEON EDGE")

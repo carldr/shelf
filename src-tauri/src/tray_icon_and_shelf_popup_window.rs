@@ -16,7 +16,7 @@ const BLUR_HIDE_DEBOUNCE: Duration = Duration::from_millis(300);
 #[derive(Default)]
 struct ShelfPopupBlurHideTime(Mutex<Option<Instant>>);
 
-pub fn install_tray_icon_and_window_behaviour(app: &mut App) -> tauri::Result<()> {
+pub fn install_tray_icon_and_shelf_popup_window_behaviour(app: &mut App) -> tauri::Result<()> {
     app.manage(ShelfPopupBlurHideTime::default());
 
     let shelf_popup_window = shelf_popup_window(app.handle());
@@ -56,7 +56,7 @@ pub fn install_tray_icon_and_window_behaviour(app: &mut App) -> tauri::Result<()
     // without taking focus, so that performance runs need no mouse input.
     if cfg!(debug_assertions) && std::env::var("SHELF_SHOW_WINDOW_ON_LAUNCH").as_deref() == Ok("1") {
         if let Ok(Some(tray_icon_rect)) = shelf_tray_icon.rect() {
-            anchor_shelf_window_under_tray_icon(&shelf_popup_window, tray_icon_rect);
+            anchor_shelf_popup_window_under_tray_icon(&shelf_popup_window, tray_icon_rect);
         }
         let _ = shelf_popup_window.show();
     }
@@ -85,7 +85,7 @@ fn toggle_shelf_popup_window(app_handle: &AppHandle, tray_icon_rect: Rect) {
     if hidden_by_this_click {
         return;
     }
-    anchor_shelf_window_under_tray_icon(&window, tray_icon_rect);
+    anchor_shelf_popup_window_under_tray_icon(&window, tray_icon_rect);
     show_shelf_popup_window(app_handle);
 }
 
@@ -111,7 +111,7 @@ pub fn show_shelf_popup_settings_command(app_handle: AppHandle) {
         .tray_by_id("shelf_tray_icon")
         .and_then(|shelf_tray_icon| shelf_tray_icon.rect().ok().flatten())
     {
-        anchor_shelf_window_under_tray_icon(&shelf_popup_window(&app_handle), tray_icon_rect);
+        anchor_shelf_popup_window_under_tray_icon(&shelf_popup_window(&app_handle), tray_icon_rect);
     }
     show_shelf_popup_window(&app_handle);
     let _ = app_handle.emit_to(SHELF_POPUP_WINDOW_LABEL, "shelf_popup_settings_requested", ());
@@ -138,7 +138,7 @@ fn hide_shelf_popup_window(app_handle: &AppHandle) {
 
 /// Places the window just below the menu bar, spanning the width of the monitor that holds the tray icon.
 /// Without a matching monitor, the window keeps its width and is centred under the icon.
-fn anchor_shelf_window_under_tray_icon(window: &WebviewWindow, tray_icon_rect: Rect) {
+fn anchor_shelf_popup_window_under_tray_icon(window: &WebviewWindow, tray_icon_rect: Rect) {
     let scale_factor = window.scale_factor().unwrap_or(1.0);
     let icon_position: PhysicalPosition<f64> = tray_icon_rect.position.to_physical(scale_factor);
     let icon_size: tauri::PhysicalSize<f64> = tray_icon_rect.size.to_physical(scale_factor);

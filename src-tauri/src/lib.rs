@@ -2,7 +2,7 @@ mod album_cover_thumbnail_and_colour;
 mod oauth_loopback_callback_server;
 mod spotify_app_launcher;
 mod spotify_refresh_token_keychain;
-mod tray_icon_and_window;
+mod tray_icon_and_shelf_popup_window;
 #[cfg(target_os = "macos")]
 mod xeneon_edge_display_and_window;
 #[cfg(target_os = "macos")]
@@ -24,17 +24,17 @@ pub fn run() {
             #[cfg(target_os = "macos")]
             app.set_activation_policy(tauri::ActivationPolicy::Accessory);
 
-            tray_icon_and_window::install_tray_icon_and_window_behaviour(app)?;
+            tray_icon_and_shelf_popup_window::install_tray_icon_and_shelf_popup_window_behaviour(app)?;
             #[cfg(target_os = "macos")]
-            xeneon_edge_display_and_window::install_xeneon_edge_shelf_window(app)?;
+            xeneon_edge_display_and_window::install_shelf_edge_window(app)?;
             #[cfg(target_os = "macos")]
             xeneon_edge_touchscreen::start_xeneon_edge_touchscreen(app.handle().clone());
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
-            tray_icon_and_window::hide_shelf_popup_command,
-            tray_icon_and_window::quit_shelf_command,
-            tray_icon_and_window::show_shelf_popup_settings_command,
+            tray_icon_and_shelf_popup_window::hide_shelf_popup_command,
+            tray_icon_and_shelf_popup_window::quit_shelf_command,
+            tray_icon_and_shelf_popup_window::show_shelf_popup_settings_command,
             spotify_refresh_token_keychain::save_spotify_refresh_token,
             spotify_refresh_token_keychain::load_spotify_refresh_token,
             spotify_refresh_token_keychain::delete_spotify_refresh_token,

@@ -43,7 +43,7 @@ The frontend calls Rust through `invoke`. `src-tauri/src/lib.rs` registers every
 | `get_xeneon_edge_display_state_command` | `src/shelf_edge_main.ts` |
 | `get_xeneon_edge_touchscreen_status` | `src/shelf_edge_main.ts` |
 
-Rust sends four events to the frontend from `tray_icon_and_window.rs`: `shelf_popup_shown`, `shelf_popup_hidden`, `shelf_tray_icon_hovered` and `shelf_popup_settings_requested`.
+Rust sends four events to the frontend from `tray_icon_and_shelf_popup_window.rs`: `shelf_popup_shown`, `shelf_popup_hidden`, `shelf_tray_icon_hovered` and `shelf_popup_settings_requested`.
 `src/shelf_popup_main.ts` listens for the first two. It resumes or pauses the renderer and sends its visibility to `shelf_app_state`.
 `show_shelf_popup_settings_command` sends `shelf_popup_settings_requested` to `shelf_popup` only, after `shelf_popup_shown`. `src/shelf_popup_main.ts` then shows Settings.
 `src/shelf_app_state_main.ts` listens for `shelf_tray_icon_hovered` and reads Spotify's state before a click.
@@ -74,7 +74,7 @@ Three windows exist. `tauri.conf.json` defines the first two:
 
 - `shelf_app_state` loads `shelf_app_state.html`. It never shows. It has background throttling off, so its timers run while it is hidden.
 - `shelf_popup` loads `shelf_popup.html`. It is hidden, borderless, transparent and always on top until the tray icon shows it.
-  `tray_icon_and_window.rs` places, shows and hides it.
+  `tray_icon_and_shelf_popup_window.rs` places, shows and hides it.
 - `shelf_edge` loads `shelf_edge.html`. `xeneon_edge_display_and_window.rs` creates it at start as a `tauri-nspanel` panel.
   The panel does not activate Shelf and cannot take keyboard focus. It has window level 25, above the menu bar, and shows on every Space.
   It covers the full frame of the monitor that macOS names `XENEON EDGE`, and it is hidden while that monitor is not attached.
