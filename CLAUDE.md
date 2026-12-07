@@ -43,8 +43,9 @@ The frontend calls Rust through `invoke`. `src-tauri/src/lib.rs` registers every
 | `get_xeneon_edge_display_state_command` | `src/shelf_edge_main.ts` |
 | `get_xeneon_edge_touchscreen_status` | `src/shelf_edge_main.ts` |
 
-Rust sends three events to the frontend from `tray_icon_and_window.rs`: `shelf_popup_shown`, `shelf_popup_hidden` and `shelf_tray_icon_hovered`.
+Rust sends four events to the frontend from `tray_icon_and_window.rs`: `shelf_popup_shown`, `shelf_popup_hidden`, `shelf_tray_icon_hovered` and `shelf_popup_settings_requested`.
 `src/shelf_popup_main.ts` listens for the first two. It resumes or pauses the renderer and sends its visibility to `shelf_app_state`.
+`show_shelf_popup_settings_command` sends `shelf_popup_settings_requested` to `shelf_popup` only, after `shelf_popup_shown`. `src/shelf_popup_main.ts` then shows Settings.
 `src/shelf_app_state_main.ts` listens for `shelf_tray_icon_hovered` and reads Spotify's state before a click.
 
 `xeneon_edge_display_and_window.rs` sends four events to `shelf_edge` only:
@@ -63,6 +64,8 @@ and `xeneon_edge_touchscreen_status` with `"active"`, `"needs_input_monitoring"`
 To add a command, change three places: the `#[tauri::command]` function, the `generate_handler!` list in `lib.rs`, and the `invoke` call.
 To give the frontend a new plugin permission, add it to the window's capability in `src-tauri/capabilities/default.json`.
 The `shelf_app_state` capability has every permission. The `shelf_windows` capability has only those that a view needs.
+The `shelf_edge` capability lets only `shelf_edge` open the Input Monitoring page of System Settings.
+Capabilities do not limit the app's own commands, because no app manifest gates them. So the shelf windows can still invoke the Keychain commands.
 
 ### Window and process
 
@@ -89,13 +92,13 @@ It switches between two views: `views/spotify_connection_view.ts` and `views/she
 
 `src/shelf_edge_main.ts` asks `shelf_app_state` for the state at start, then follows the broadcasts. It has one view: the shelf view without a toolbar, at the full height of the Edge.
 Without a connected account and without demo mode, it shows a line that says to connect Spotify in the menu bar window.
-When a track of another album starts to play, the Edge shelf scrolls to that album, unless the user clicked or scrolled the Edge shelf in the last 30 seconds.
+When a track of another album starts to play, the Edge shelf scrolls to that album, unless the user touched, clicked or scrolled the Edge shelf in the last 30 seconds.
 Only a playing track counts. A pause, or a pause and a resume of the same album, does not move the Edge shelf.
 The Edge page has no keyboard input and no Esc handler.
 
 Both shelf windows use two shared modules:
 
-- `app_state/shelf_window_app_state.ts`: `ShelfWindowAppState` holds the library and sync state, applies each broadcast, and starts the window.
+- `app_state/shelf_window_app_state.ts`: `ShelfWindowAppState` holds the library, sync and now-playing state, applies each broadcast, and starts the window.
   It starts the listeners, then requests the snapshot. Each entry gives `ShelfWindowViewHooks` for what differs: its views, its now-playing behaviour and its own events.
 - `app_state/shelf_window_app_state_connection.ts`: the request client, and the shelf view options that send each action to `shelf_app_state`.
 
@@ -109,6 +112,12 @@ Both shelf windows use two shared modules:
 
 The app data directory holds `app_settings.json`, `albums.json` and `covers/`. The asset protocol scope allows only `$APPDATA/covers/*`.
 The Keychain holds the refresh token. The access token stays in memory only.
+
+### Invariants
+
+- An Edge touch creates no DOM pointer events. `shelf_edge_main.ts` drives `ShelfView` through `ShelfEdgeTouchGestureRecogniser`.
+  A tap calls `HTMLElement.click()` on the element under the finger. So a new control must act on `click`, not on `pointerdown` or `pointerup`.
+- Every change to what the shelf shows must call `ShelfRenderer.request_frames()`. The ticker stops while the shelf is still, so without that call the change does not show.
 
 ### Testing
 

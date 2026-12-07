@@ -112,14 +112,27 @@ If that album is not on the shelf, or nothing plays, the shelf stays where you l
 While a Corsair XENEON EDGE is attached, Shelf also shows a second shelf on it, full screen and above the macOS menu bar.
 The Edge shelf keeps its own position. It has no toolbar, so the CDs use the full height of the screen.
 A mouse click on the Edge shelf works as on the popup, and the app you type in keeps the keyboard.
-When a track of another album starts to play, the Edge shelf moves to that album, unless you clicked or scrolled the Edge shelf in the last 30 seconds.
+When a track of another album starts to play, the Edge shelf moves to that album, unless you touched, clicked or scrolled the Edge shelf in the last 30 seconds.
 A pause, or a pause and a resume of the same album, does not move the Edge shelf.
 Without a connected Spotify account and without demo mode, the Edge shows "Connect Spotify in Shelf's menu bar window."
 
 The settings icon at the top right of the Edge shelf opens the settings panel from the right.
 The panel holds the four sort orders, the album count and sync status, **Refresh**, **Spotify settings…** and **Quit**.
 **Spotify settings…** opens the popup on the main display on the Settings view.
-A tap outside the panel, or a swipe to the right on it, closes the panel.
+
+With the Input Monitoring permission, the Edge shelf takes these touch gestures:
+
+| Gesture | Result |
+|---|---|
+| Tap | Acts as a click: on a spine, on the open album, on a track, or on a button. |
+| Drag sideways | Moves the shelf with your finger. When you lift it, the shelf settles with one album in the middle. |
+| Flick sideways | The shelf moves on after you lift your finger, slows down, and settles. A touch stops it. |
+| Swipe down over a spine | Brings that album to the middle and opens it. |
+| Swipe down over the open album | Turns the album round to show its track list. |
+| Swipe up over the back of the album | Turns it back to its cover. |
+| Swipe up over the open album | Puts it away. |
+| Drag up or down in a track list that scrolls | Scrolls the list. |
+| Tap outside the settings panel, or swipe right on it | Closes the panel. |
 
 Shelf reads the Edge's touches only with the Input Monitoring permission.
 Without it, the touchscreen works as macOS makes it work, and the Edge shows "Touch needs Input Monitoring. Open Settings".
@@ -182,6 +195,9 @@ src/                                   TypeScript frontend
     shelf_spine_label.ts               Spine label fitting and contrast
     shelf_cover_texture_cache.ts       Full cover textures, most recent first
     shelf_edge_now_playing_follow.ts   When the XENEON EDGE shelf moves to the now-playing album
+    shelf_edge_touch_gesture_recogniser.ts  Turns XENEON EDGE touches into taps, drags, flicks and swipes
+    shelf_frame_stillness.ts           Whether the next frame draws the same picture, so the renderer stops drawing
+    vertical_scroll_gesture_gate.ts    Lets one trackpad swipe or wheel turn act once
     shelf_cover_thumbnail_textures.ts  Thumbnail textures for every album
   views/
     shelf_view.ts                      Shelf, with a toolbar in the popup or a settings panel on the XENEON EDGE
