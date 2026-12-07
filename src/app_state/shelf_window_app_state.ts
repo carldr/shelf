@@ -1,0 +1,127 @@
+import { listen } from "@tauri-apps/api/event";
+import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
+import { resolve_album_covers_directory_path } from "../library/album_cover_cache";
+import type { SpotifyNowPlayingTrack } from "../spotify/spotify_now_playing_poller";
+import type { ShelfView } from "../views/shelf_view";
+import {
+  SHELF_ACCOUNT_STATE_CHANGED_EVENT,
+  SHELF_LIBRARY_CHANGED_EVENT,
+  SHELF_NOW_PLAYING_CHANGED_EVENT,
+  SHELF_SYNC_STATE_CHANGED_EVENT,
+  SHELF_WINDOW_MESSAGE_EVENT,
+  type ShelfAccountState,
+  type ShelfAppStateSnapshot,
+  type ShelfLibraryState,
+  type ShelfNowPlayingState,
+  type ShelfSyncState,
+  type ShelfWindowMessage,
+} from "./shelf_app_state_protocol";
+import type { ShelfAppStateRequestClient } from "./shelf_app_state_request_client";
+
+/** What differs between the shelf windows. `shelf_popup_main.ts` and `shelf_edge_main.ts` give it. */
+export interface ShelfWindowViewHooks {
+  /** False until the window shows its first view. */
+  is_any_view_shown(): boolean;
+  is_shelf_view_shown(): boolean;
+  get_shelf_view(): ShelfView | null;
+  /** Chooses the view from the state, and shows it. */
+  show_view_for_current_state(): Promise<void>;
+  /** The window's own now-playing behaviour. It runs after the green bars are set. */
+  apply_now_playing_track(now_playing_track: SpotifyNowPlayingTrack | null): void;
+  /** Only a window that shows the account state gives it. Without it, the window does not listen for account changes. */
+  apply_shelf_account_state?: (account_state: ShelfAccountState) => void;
+  /** Starts the listeners for the events that only this window receives. */
+  listen_to_window_events(): Promise<unknown>[];
+  /** Runs after every listener is ready and before the snapshot request. */
+  before_state_snapshot?: () => Promise<void>;
+}
+
+/**
+ * The library and sync state from `shelf_app_state`, as one shelf window holds it.
+ * It applies each broadcast to the window's views, and starts the window: listeners first, then the snapshot.
+ */
+export class ShelfWindowAppState {
+  /** Null until the snapshot or the first broadcast arrives. */
+  shelf_library_state: ShelfLibraryState | null = null;
+  shelf_sync_state: ShelfSyncState | null = null;
+
+  constructor(
+    private readonly shelf_app_state_request_client: ShelfAppStateRequestClient,
+    private readonly view_hooks: ShelfWindowViewHooks,
+  ) {}
+
+  apply_shelf_library_state(library_state: ShelfLibraryState): void {
+    const previous_library_state = this.shelf_library_state;
+    this.shelf_library_state = library_state;
+    if (
+      !this.view_hooks.is_any_view_shown() ||
+      previous_library_state?.album_view_available !== library_state.album_view_available
+    ) {
+      void this.view_hooks.show_view_for_current_state();
+    } else if (this.view_hooks.is_shelf_view_shown()) {
+      this.view_hooks.get_shelf_view()?.show_albums(library_state.sorted_saved_albums);
+    }
+  }
+
+  apply_shelf_sync_state(sync_state: ShelfSyncState): void {
+    this.shelf_sync_state = sync_state;
+    if (!this.view_hooks.is_any_view_shown()) {
+      void this.view_hooks.show_view_for_current_state();
+    }
+    const shelf_view = this.view_hooks.get_shelf_view();
+    if (!shelf_view) {
+      return;
+    }
+    shelf_view.show_sync_in_progress(sync_state.sync_progress_text);
+    if (sync_state.sync_progress_text === null && sync_state.sync_status_text) {
+      shelf_view.show_sync_status(sync_state.sync_status_text);
+    }
+  }
+
+  /** The green bars mark only an album and a track that play, not paused ones. */
+  apply_shelf_now_playing_state(now_playing_state: ShelfNowPlayingState): void {
+    const now_playing_track = now_playing_state.now_playing_track;
+    const playing_track = now_playing_track?.is_playing ? now_playing_track : null;
+    const shelf_view = this.view_hooks.get_shelf_view();
+    shelf_view?.set_now_playing_album(playing_track?.spotify_album_id ?? null);
+    shelf_view?.set_now_playing_track(playing_track?.spotify_track_id ?? null);
+    this.view_hooks.apply_now_playing_track(now_playing_track);
+  }
+
+  /**
+   * Listens before the first request, so that the broadcasts at the end of the start of `shelf_app_state`
+   * reach the window even if `shelf_app_state` was not yet listening for the snapshot request.
+   */
+  async start(): Promise<void> {
+    await resolve_album_covers_directory_path();
+    const { apply_shelf_account_state } = this.view_hooks;
+    await Promise.all([
+      listen<ShelfLibraryState>(SHELF_LIBRARY_CHANGED_EVENT, (state_event) =>
+        this.apply_shelf_library_state(state_event.payload),
+      ),
+      listen<ShelfSyncState>(SHELF_SYNC_STATE_CHANGED_EVENT, (state_event) =>
+        this.apply_shelf_sync_state(state_event.payload),
+      ),
+      apply_shelf_account_state
+        ? listen<ShelfAccountState>(SHELF_ACCOUNT_STATE_CHANGED_EVENT, (state_event) =>
+            apply_shelf_account_state(state_event.payload),
+          )
+        : null,
+      listen<ShelfNowPlayingState>(SHELF_NOW_PLAYING_CHANGED_EVENT, (state_event) =>
+        this.apply_shelf_now_playing_state(state_event.payload),
+      ),
+      getCurrentWebviewWindow().listen<ShelfWindowMessage>(SHELF_WINDOW_MESSAGE_EVENT, (message_event) =>
+        this.view_hooks.get_shelf_view()?.show_message(message_event.payload.message_text),
+      ),
+      ...this.view_hooks.listen_to_window_events(),
+    ]);
+    await this.view_hooks.before_state_snapshot?.();
+    const shelf_app_state_snapshot = await this.shelf_app_state_request_client.request<ShelfAppStateSnapshot>({
+      request_kind: "get_state_snapshot",
+    });
+    this.apply_shelf_sync_state(shelf_app_state_snapshot.sync);
+    this.apply_shelf_now_playing_state(shelf_app_state_snapshot.now_playing);
+    apply_shelf_account_state?.(shelf_app_state_snapshot.account);
+    this.apply_shelf_library_state(shelf_app_state_snapshot.library);
+  }
+}

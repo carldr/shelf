@@ -1,20 +1,12 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
-import {
-  SHELF_ACCOUNT_STATE_CHANGED_EVENT,
-  SHELF_LIBRARY_CHANGED_EVENT,
-  SHELF_NOW_PLAYING_CHANGED_EVENT,
-  SHELF_SYNC_STATE_CHANGED_EVENT,
-  SHELF_WINDOW_MESSAGE_EVENT,
-  type ShelfAccountState,
-  type ShelfAppStateRequestBody,
-  type ShelfAppStateSnapshot,
-  type ShelfLibraryState,
-  type ShelfNowPlayingState,
-  type ShelfSyncState,
-  type ShelfWindowMessage,
+import type {
+  ShelfAccountState,
+  ShelfAppStateRequestBody,
+  ShelfLibraryState,
 } from "./app_state/shelf_app_state_protocol";
+import { ShelfWindowAppState } from "./app_state/shelf_window_app_state";
 import {
   create_shelf_window_app_state_request_client,
   create_shelf_window_shelf_view_options,
@@ -22,7 +14,6 @@ import {
   send_shelf_app_state_request_without_reply,
 } from "./app_state/shelf_window_app_state_connection";
 import { ShelfWindowVisibilityReporter } from "./app_state/shelf_window_visibility_reporter";
-import { resolve_album_covers_directory_path } from "./library/album_cover_cache";
 import type { SpotifyNowPlayingTrack } from "./spotify/spotify_now_playing_poller";
 import { create_shelf_view, type ShelfView } from "./views/shelf_view";
 import { render_spotify_connection_view } from "./views/spotify_connection_view";
@@ -37,9 +28,7 @@ const shelf_popup_visibility_reporter = new ShelfWindowVisibilityReporter((shelf
   send_shelf_app_state_request({ request_kind: "shelf_window_visibility_changed", shelf_window_visible }),
 );
 
-/** The state from `shelf_app_state`. Null until the snapshot or the first broadcast arrives. */
-let shelf_library_state: ShelfLibraryState | null = null;
-let shelf_sync_state: ShelfSyncState | null = null;
+/** The account state from `shelf_app_state`. Null until the snapshot or the first broadcast arrives. */
 let shelf_account_state: ShelfAccountState | null = null;
 /** The current track, playing or paused. */
 let now_playing_track: SpotifyNowPlayingTrack | null = null;
@@ -64,6 +53,7 @@ function send_shelf_app_state_request(request_body: ShelfAppStateRequestBody): v
 
 /** The Spotify connection view shows without a connected account and without demo mode, or when the user opens Settings. */
 async function show_view_for_current_state(): Promise<void> {
+  const { shelf_library_state, shelf_sync_state } = shelf_window_app_state;
   if (!shelf_library_state || !shelf_sync_state || !shelf_account_state) {
     return;
   }
@@ -76,7 +66,7 @@ async function show_view_for_current_state(): Promise<void> {
 
 function show_spotify_connection_view(): void {
   const account_state = shelf_account_state!;
-  const album_view_available = shelf_library_state!.album_view_available;
+  const album_view_available = shelf_window_app_state.shelf_library_state!.album_view_available;
   shown_shelf_popup_view = "spotify_connection_view";
   shelf_popup_visibility_reporter.set_shelf_view_shown(false);
   shelf_view_root.hidden = true;
@@ -119,16 +109,19 @@ async function show_library_view(): Promise<void> {
   shown_shelf_popup_view = "shelf_view";
   spotify_connection_view_root.hidden = true;
   shelf_view_root.hidden = false;
-  shelf_view ??= await (shelf_view_creation ??= create_popup_shelf_view(shelf_library_state!));
+  shelf_view ??= await (shelf_view_creation ??= create_popup_shelf_view(shelf_window_app_state.shelf_library_state!));
   shelf_popup_visibility_reporter.set_shelf_view_shown(shown_shelf_popup_view === "shelf_view");
   shelf_view.resume();
-  if (shelf_sync_state!.sync_progress_text !== null) {
-    shelf_view.show_sync_in_progress(shelf_sync_state!.sync_progress_text);
+  // Read after the await, because a broadcast can change the state while the shelf view starts.
+  const shelf_library_state = shelf_window_app_state.shelf_library_state!;
+  const shelf_sync_state = shelf_window_app_state.shelf_sync_state!;
+  if (shelf_sync_state.sync_progress_text !== null) {
+    shelf_view.show_sync_in_progress(shelf_sync_state.sync_progress_text);
     return;
   }
-  shelf_view.show_albums(shelf_library_state!.sorted_saved_albums);
-  if (shelf_library_state!.library_status_text) {
-    shelf_view.show_sync_status(shelf_library_state!.library_status_text);
+  shelf_view.show_albums(shelf_library_state.sorted_saved_albums);
+  if (shelf_library_state.library_status_text) {
+    shelf_view.show_sync_status(shelf_library_state.library_status_text);
   }
 }
 
@@ -139,7 +132,7 @@ function create_popup_shelf_view(library_state: ShelfLibraryState): Promise<Shel
       shelf_app_state_request_client,
       shelf_view_controls: "popup_toolbar",
       saved_album_sort_order: library_state.saved_album_sort_order,
-      is_demo_mode_enabled: () => shelf_library_state?.demo_mode_enabled ?? false,
+      is_demo_mode_enabled: () => shelf_window_app_state.shelf_library_state?.demo_mode_enabled ?? false,
       on_open_settings: () => {
         spotify_settings_requested = true;
         show_spotify_connection_view();
@@ -169,33 +162,6 @@ async function show_shelf_popup_contents(): Promise<void> {
   }
 }
 
-function apply_shelf_library_state(library_state: ShelfLibraryState): void {
-  const previous_library_state = shelf_library_state;
-  shelf_library_state = library_state;
-  if (
-    shown_shelf_popup_view === null ||
-    previous_library_state?.album_view_available !== library_state.album_view_available
-  ) {
-    void show_view_for_current_state();
-  } else if (shown_shelf_popup_view === "shelf_view") {
-    shelf_view?.show_albums(library_state.sorted_saved_albums);
-  }
-}
-
-function apply_shelf_sync_state(sync_state: ShelfSyncState): void {
-  shelf_sync_state = sync_state;
-  if (shown_shelf_popup_view === null) {
-    void show_view_for_current_state();
-  }
-  if (!shelf_view) {
-    return;
-  }
-  shelf_view.show_sync_in_progress(sync_state.sync_progress_text);
-  if (sync_state.sync_progress_text === null && sync_state.sync_status_text) {
-    shelf_view.show_sync_status(sync_state.sync_status_text);
-  }
-}
-
 /** A change of the start-at-login setting alone does not draw the view again, so text typed in the form stays. */
 function apply_shelf_account_state(account_state: ShelfAccountState): void {
   const previous_account_state = shelf_account_state;
@@ -214,38 +180,22 @@ function apply_shelf_account_state(account_state: ShelfAccountState): void {
   }
 }
 
-/**
- * The green bars mark only an album and a track that play, not paused ones.
- * While the popup is hidden, the shelf is set at once, so a click on the tray icon opens it ready.
- */
-function apply_shelf_now_playing_state(now_playing_state: ShelfNowPlayingState): void {
-  now_playing_track = now_playing_state.now_playing_track;
-  const playing_track = now_playing_track?.is_playing ? now_playing_track : null;
-  shelf_view?.set_now_playing_album(playing_track?.spotify_album_id ?? null);
-  shelf_view?.set_now_playing_track(playing_track?.spotify_track_id ?? null);
+/** While the popup is hidden, the shelf is set at once, so a click on the tray icon opens it ready. */
+function apply_now_playing_track(current_now_playing_track: SpotifyNowPlayingTrack | null): void {
+  now_playing_track = current_now_playing_track;
   if (!shelf_popup_visible) {
     shelf_view?.show_now_playing_album_at_once(now_playing_track?.spotify_album_id ?? null);
   }
 }
 
-/**
- * Listens before the first request, so that the broadcasts at the end of the start of `shelf_app_state`
- * reach the popup even if `shelf_app_state` was not yet listening for the snapshot request.
- */
-async function start_shelf_popup(): Promise<void> {
-  await resolve_album_covers_directory_path();
-  await Promise.all([
-    listen<ShelfLibraryState>(SHELF_LIBRARY_CHANGED_EVENT, (state_event) => apply_shelf_library_state(state_event.payload)),
-    listen<ShelfSyncState>(SHELF_SYNC_STATE_CHANGED_EVENT, (state_event) => apply_shelf_sync_state(state_event.payload)),
-    listen<ShelfAccountState>(SHELF_ACCOUNT_STATE_CHANGED_EVENT, (state_event) =>
-      apply_shelf_account_state(state_event.payload),
-    ),
-    listen<ShelfNowPlayingState>(SHELF_NOW_PLAYING_CHANGED_EVENT, (state_event) =>
-      apply_shelf_now_playing_state(state_event.payload),
-    ),
-    getCurrentWebviewWindow().listen<ShelfWindowMessage>(SHELF_WINDOW_MESSAGE_EVENT, (message_event) =>
-      shelf_view?.show_message(message_event.payload.message_text),
-    ),
+const shelf_window_app_state = new ShelfWindowAppState(shelf_app_state_request_client, {
+  is_any_view_shown: () => shown_shelf_popup_view !== null,
+  is_shelf_view_shown: () => shown_shelf_popup_view === "shelf_view",
+  get_shelf_view: () => shelf_view,
+  show_view_for_current_state,
+  apply_now_playing_track,
+  apply_shelf_account_state,
+  listen_to_window_events: () => [
     listen("shelf_popup_shown", () => {
       shelf_popup_visible = true;
       shelf_popup_visibility_reporter.set_window_shown(true);
@@ -263,14 +213,7 @@ async function start_shelf_popup(): Promise<void> {
       shelf_view?.pause();
       shelf_popup_visibility_reporter.set_window_shown(false);
     }),
-  ]);
-  const shelf_app_state_snapshot = await shelf_app_state_request_client.request<ShelfAppStateSnapshot>({
-    request_kind: "get_state_snapshot",
-  });
-  apply_shelf_sync_state(shelf_app_state_snapshot.sync);
-  apply_shelf_now_playing_state(shelf_app_state_snapshot.now_playing);
-  apply_shelf_account_state(shelf_app_state_snapshot.account);
-  apply_shelf_library_state(shelf_app_state_snapshot.library);
-}
+  ],
+});
 
-void start_shelf_popup();
+void shelf_window_app_state.start();

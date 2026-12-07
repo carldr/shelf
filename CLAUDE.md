@@ -83,11 +83,16 @@ It switches between two views: `views/spotify_connection_view.ts` and `views/she
 
 `src/shelf_edge_main.ts` asks `shelf_app_state` for the state at start, then follows the broadcasts. It has one view: the shelf view without a toolbar, at the full height of the Edge.
 Without a connected account and without demo mode, it shows a line that says to connect Spotify in the menu bar window.
-When a new album starts to play, the Edge shelf scrolls to it, unless the user clicked or scrolled the Edge shelf in the last 30 seconds.
+When a track of another album starts to play, the Edge shelf scrolls to that album, unless the user clicked or scrolled the Edge shelf in the last 30 seconds.
+Only a playing track counts. A pause, or a pause and a resume of the same album, does not move the Edge shelf.
 The Edge page has no keyboard input and no Esc handler.
 
-`app_state/shelf_window_app_state_connection.ts` holds what both shelf windows use:
-the request client, and the shelf view options that send each action to `shelf_app_state`.
+Both shelf windows use two shared modules:
+
+- `app_state/shelf_window_app_state.ts`: `ShelfWindowAppState` holds the library and sync state, applies each broadcast, and starts the window.
+  It starts the listeners, then requests the snapshot. Each entry gives `ShelfWindowViewHooks` for what differs: its views, its now-playing behaviour and its own events.
+- `app_state/shelf_window_app_state_connection.ts`: the request client, and the shelf view options that send each action to `shelf_app_state`.
+
 `create_shelf_view` takes `shelf_view_controls`: `"popup_toolbar"` for the popup, `"edge_settings_panel"` for the Edge.
 
 - `spotify/`: PKCE sign-in, token session, Web API client with 401 refresh and 429/5xx retry, playback, now-playing poll.

@@ -110,7 +110,8 @@ If that album is not on the shelf, or nothing plays, the shelf stays where you l
 While a Corsair XENEON EDGE is attached, Shelf also shows a second shelf on it, full screen and above the macOS menu bar.
 The Edge shelf keeps its own position. It has no toolbar, so the CDs use the full height of the screen.
 A mouse click on the Edge shelf works as on the popup, and the app you type in keeps the keyboard.
-When a new album starts to play, the Edge shelf moves to it, unless you clicked or scrolled the Edge shelf in the last 30 seconds.
+When a track of another album starts to play, the Edge shelf moves to that album, unless you clicked or scrolled the Edge shelf in the last 30 seconds.
+A pause, or a pause and a resume of the same album, does not move the Edge shelf.
 Without a connected Spotify account and without demo mode, the Edge shows "Connect Spotify in Shelf's menu bar window."
 
 ## How it works
@@ -145,6 +146,7 @@ src/                                   TypeScript frontend
     shelf_app_state_protocol.ts        Events and requests between the owner and the shelf windows
     shelf_app_state_request_client.ts  Sends a shelf window's requests and matches the replies
     shelf_window_visibility_reporter.ts  Counts a shelf window as visible while it shows its shelf view
+    shelf_window_app_state.ts          The library and sync state of one shelf window, and its start
     shelf_window_app_state_connection.ts  The request client and shelf view options that both shelf windows use
   app_settings_store.ts                app_settings.json
   start_at_login.ts                    Registers or removes the login item

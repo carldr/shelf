@@ -1,25 +1,14 @@
 import { invoke } from "@tauri-apps/api/core";
-import { listen } from "@tauri-apps/api/event";
 import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
-import {
-  SHELF_LIBRARY_CHANGED_EVENT,
-  SHELF_NOW_PLAYING_CHANGED_EVENT,
-  SHELF_SYNC_STATE_CHANGED_EVENT,
-  SHELF_WINDOW_MESSAGE_EVENT,
-  type ShelfAppStateSnapshot,
-  type ShelfLibraryState,
-  type ShelfNowPlayingState,
-  type ShelfSyncState,
-  type ShelfWindowMessage,
-} from "./app_state/shelf_app_state_protocol";
+import type { ShelfLibraryState } from "./app_state/shelf_app_state_protocol";
+import { ShelfWindowAppState } from "./app_state/shelf_window_app_state";
 import {
   create_shelf_window_app_state_request_client,
   create_shelf_window_shelf_view_options,
   send_shelf_app_state_request_without_reply,
 } from "./app_state/shelf_window_app_state_connection";
 import { ShelfWindowVisibilityReporter } from "./app_state/shelf_window_visibility_reporter";
-import { resolve_album_covers_directory_path } from "./library/album_cover_cache";
-import { should_edge_shelf_follow_now_playing_album } from "./shelf/shelf_edge_now_playing_follow";
+import { EdgeShelfPlayingAlbumFollower } from "./shelf/shelf_edge_now_playing_follow";
 import type { SpotifyNowPlayingTrack } from "./spotify/spotify_now_playing_poller";
 import { create_shelf_view, type ShelfView } from "./views/shelf_view";
 
@@ -42,11 +31,9 @@ const shelf_edge_visibility_reporter = new ShelfWindowVisibilityReporter((shelf_
   }),
 );
 
-/** The state from `shelf_app_state`. Null until the snapshot or the first broadcast arrives. */
-let shelf_library_state: ShelfLibraryState | null = null;
-let shelf_sync_state: ShelfSyncState | null = null;
-/** The album of the current track, playing or paused. */
+/** The album of the current track, playing or paused. A new shelf view opens it at once. */
 let now_playing_album_id: string | null = null;
+const edge_shelf_playing_album_follower = new EdgeShelfPlayingAlbumFollower();
 
 let xeneon_edge_display_state: XeneonEdgeDisplayState = {
   xeneon_edge_display_attached: false,
@@ -75,6 +62,7 @@ for (const shelf_input_event_name of ["pointerdown", "wheel"]) {
 
 /** Without a connected account and without demo mode, the Edge shows a line that says to connect in the menu bar. */
 async function show_view_for_current_state(): Promise<void> {
+  const { shelf_library_state, shelf_sync_state } = shelf_window_app_state;
   if (!shelf_library_state || !shelf_sync_state) {
     return;
   }
@@ -98,18 +86,21 @@ async function show_shelf_view(): Promise<void> {
   shelf_edge_connect_spotify_message.hidden = true;
   shelf_view_root.hidden = false;
   const shelf_view_created_now = shelf_view === null;
-  shelf_view ??= await (shelf_view_creation ??= create_edge_shelf_view(shelf_library_state!));
+  shelf_view ??= await (shelf_view_creation ??= create_edge_shelf_view(shelf_window_app_state.shelf_library_state!));
   shelf_edge_visibility_reporter.set_shelf_view_shown(shown_shelf_edge_view === "shelf_view");
   if (is_shelf_edge_visible()) {
     shelf_view.resume();
   } else {
     shelf_view.pause();
   }
-  if (shelf_sync_state!.sync_progress_text !== null) {
-    shelf_view.show_sync_in_progress(shelf_sync_state!.sync_progress_text);
+  // Read after the await, because a broadcast can change the state while the shelf view starts.
+  const shelf_library_state = shelf_window_app_state.shelf_library_state!;
+  const shelf_sync_state = shelf_window_app_state.shelf_sync_state!;
+  if (shelf_sync_state.sync_progress_text !== null) {
+    shelf_view.show_sync_in_progress(shelf_sync_state.sync_progress_text);
     return;
   }
-  shelf_view.show_albums(shelf_library_state!.sorted_saved_albums);
+  shelf_view.show_albums(shelf_library_state.sorted_saved_albums);
   if (shelf_view_created_now) {
     // The Edge shelf starts with the now-playing album open in the middle.
     shelf_view.show_now_playing_album_at_once(now_playing_album_id);
@@ -123,7 +114,7 @@ function create_edge_shelf_view(library_state: ShelfLibraryState): Promise<Shelf
       shelf_app_state_request_client,
       shelf_view_controls: "edge_settings_panel",
       saved_album_sort_order: library_state.saved_album_sort_order,
-      is_demo_mode_enabled: () => shelf_library_state?.demo_mode_enabled ?? false,
+      is_demo_mode_enabled: () => shelf_window_app_state.shelf_library_state?.demo_mode_enabled ?? false,
       on_open_settings: () => void invoke("show_shelf_popup_settings_command"),
     }),
   );
@@ -146,89 +137,49 @@ function apply_xeneon_edge_display_state(display_state: XeneonEdgeDisplayState):
   }
 }
 
-function apply_shelf_library_state(library_state: ShelfLibraryState): void {
-  const previous_library_state = shelf_library_state;
-  shelf_library_state = library_state;
-  if (
-    shown_shelf_edge_view === null ||
-    previous_library_state?.album_view_available !== library_state.album_view_available
-  ) {
-    void show_view_for_current_state();
-  } else if (shown_shelf_edge_view === "shelf_view") {
-    shelf_view?.show_albums(library_state.sorted_saved_albums);
-  }
-}
-
-function apply_shelf_sync_state(sync_state: ShelfSyncState): void {
-  shelf_sync_state = sync_state;
-  if (shown_shelf_edge_view === null) {
-    void show_view_for_current_state();
-  }
-  if (!shelf_view) {
-    return;
-  }
-  shelf_view.show_sync_in_progress(sync_state.sync_progress_text);
-  if (sync_state.sync_progress_text === null && sync_state.sync_status_text) {
-    shelf_view.show_sync_status(sync_state.sync_status_text);
-  }
-}
-
-/**
- * The green bars mark only an album and a track that play, not paused ones.
- * When another album becomes the current album, the shelf scrolls to it, unless the user touched the shelf recently.
- */
-function apply_shelf_now_playing_state(now_playing_state: ShelfNowPlayingState): void {
-  const now_playing_track: SpotifyNowPlayingTrack | null = now_playing_state.now_playing_track;
-  const previous_now_playing_album_id = now_playing_album_id;
+/** When a new album starts to play, the Edge shelf scrolls to it, unless the user touched the shelf recently. */
+function apply_now_playing_track(now_playing_track: SpotifyNowPlayingTrack | null): void {
   now_playing_album_id = now_playing_track?.spotify_album_id ?? null;
-  const playing_track = now_playing_track?.is_playing ? now_playing_track : null;
-  shelf_view?.set_now_playing_album(playing_track?.spotify_album_id ?? null);
-  shelf_view?.set_now_playing_track(playing_track?.spotify_track_id ?? null);
-  if (
-    now_playing_album_id !== null &&
-    should_edge_shelf_follow_now_playing_album(
-      previous_now_playing_album_id,
-      now_playing_album_id,
-      last_edge_shelf_touch_ms,
-      Date.now(),
-    )
-  ) {
-    shelf_view?.bring_album_to_middle_and_open(now_playing_album_id);
+  const album_to_follow = edge_shelf_playing_album_follower.album_to_follow(
+    now_playing_track,
+    last_edge_shelf_touch_ms,
+    Date.now(),
+  );
+  if (album_to_follow !== null) {
+    shelf_view?.bring_album_to_middle_and_open(album_to_follow);
   }
 }
 
-/**
- * Listens before the first request, so that the broadcasts at the end of the start of `shelf_app_state`
- * reach the Edge shelf even if `shelf_app_state` was not yet listening for the snapshot request.
- * The Edge page has no keyboard, so it has no Esc handler.
- */
-async function start_shelf_edge(): Promise<void> {
-  await resolve_album_covers_directory_path();
-  const shelf_edge_window = getCurrentWebviewWindow();
-  await Promise.all([
-    listen<ShelfLibraryState>(SHELF_LIBRARY_CHANGED_EVENT, (state_event) => apply_shelf_library_state(state_event.payload)),
-    listen<ShelfSyncState>(SHELF_SYNC_STATE_CHANGED_EVENT, (state_event) => apply_shelf_sync_state(state_event.payload)),
-    listen<ShelfNowPlayingState>(SHELF_NOW_PLAYING_CHANGED_EVENT, (state_event) =>
-      apply_shelf_now_playing_state(state_event.payload),
-    ),
-    shelf_edge_window.listen<ShelfWindowMessage>(SHELF_WINDOW_MESSAGE_EVENT, (message_event) =>
-      shelf_view?.show_message(message_event.payload.message_text),
-    ),
-    shelf_edge_window.listen("shelf_edge_display_attached", () => apply_xeneon_edge_display_event({ xeneon_edge_display_attached: true })),
-    shelf_edge_window.listen("shelf_edge_display_detached", () => apply_xeneon_edge_display_event({ xeneon_edge_display_attached: false })),
-    shelf_edge_window.listen("shelf_edge_display_asleep", () => apply_xeneon_edge_display_event({ xeneon_edge_display_asleep: true })),
-    shelf_edge_window.listen("shelf_edge_display_awake", () => apply_xeneon_edge_display_event({ xeneon_edge_display_asleep: false })),
-  ]);
-  const display_state_at_load = await invoke<XeneonEdgeDisplayState>("get_xeneon_edge_display_state_command");
-  if (!xeneon_edge_display_event_received) {
-    apply_xeneon_edge_display_state(display_state_at_load);
-  }
-  const shelf_app_state_snapshot = await shelf_app_state_request_client.request<ShelfAppStateSnapshot>({
-    request_kind: "get_state_snapshot",
-  });
-  apply_shelf_sync_state(shelf_app_state_snapshot.sync);
-  apply_shelf_now_playing_state(shelf_app_state_snapshot.now_playing);
-  apply_shelf_library_state(shelf_app_state_snapshot.library);
-}
+/** The Edge page has no keyboard, so it has no Esc handler. */
+const shelf_window_app_state = new ShelfWindowAppState(shelf_app_state_request_client, {
+  is_any_view_shown: () => shown_shelf_edge_view !== null,
+  is_shelf_view_shown: () => shown_shelf_edge_view === "shelf_view",
+  get_shelf_view: () => shelf_view,
+  show_view_for_current_state,
+  apply_now_playing_track,
+  listen_to_window_events: () => {
+    const shelf_edge_window = getCurrentWebviewWindow();
+    return [
+      shelf_edge_window.listen("shelf_edge_display_attached", () =>
+        apply_xeneon_edge_display_event({ xeneon_edge_display_attached: true }),
+      ),
+      shelf_edge_window.listen("shelf_edge_display_detached", () =>
+        apply_xeneon_edge_display_event({ xeneon_edge_display_attached: false }),
+      ),
+      shelf_edge_window.listen("shelf_edge_display_asleep", () =>
+        apply_xeneon_edge_display_event({ xeneon_edge_display_asleep: true }),
+      ),
+      shelf_edge_window.listen("shelf_edge_display_awake", () =>
+        apply_xeneon_edge_display_event({ xeneon_edge_display_asleep: false }),
+      ),
+    ];
+  },
+  before_state_snapshot: async () => {
+    const display_state_at_load = await invoke<XeneonEdgeDisplayState>("get_xeneon_edge_display_state_command");
+    if (!xeneon_edge_display_event_received) {
+      apply_xeneon_edge_display_state(display_state_at_load);
+    }
+  },
+});
 
-void start_shelf_edge();
+void shelf_window_app_state.start();
