@@ -81,7 +81,7 @@ It broadcasts each state change and answers the requests of the shelf windows. `
 `src/shelf_popup_main.ts` asks for the state at start, then follows the broadcasts.
 It switches between two views: `views/spotify_connection_view.ts` and `views/shelf_view.ts`. Its buttons send requests to `shelf_app_state`.
 
-`src/shelf_edge_main.ts` does the same for `shelf_edge`, with one view: the shelf view without a toolbar, at the full height of the Edge.
+`src/shelf_edge_main.ts` asks `shelf_app_state` for the state at start, then follows the broadcasts. It has one view: the shelf view without a toolbar, at the full height of the Edge.
 Without a connected account and without demo mode, it shows a line that says to connect Spotify in the menu bar window.
 When a new album starts to play, the Edge shelf scrolls to it, unless the user clicked or scrolled the Edge shelf in the last 30 seconds.
 The Edge page has no keyboard input and no Esc handler.

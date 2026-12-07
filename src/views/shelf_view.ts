@@ -7,7 +7,7 @@ import { VerticalScrollGestureGate } from "../shelf/vertical_scroll_gesture_gate
 
 /**
  * The controls of a shelf view. The popup has a toolbar above the shelf.
- * The Edge shelf has no toolbar, and its shelf takes the full height.
+ * The Edge shelf view has no toolbar, and its shelf takes the full height.
  */
 export type ShelfViewControls = "popup_toolbar" | "edge_settings_panel";
 
@@ -121,7 +121,7 @@ function connect_popup_toolbar(container: HTMLElement, options: ShelfViewOptions
     sync_status_element: container.querySelector<HTMLElement>(".shelf_view_sync_status")!,
     put_cd_away_button: container.querySelector<HTMLButtonElement>(".shelf_view_put_cd_away_button")!,
     sync_disabled_toolbar_controls: container.querySelectorAll<HTMLButtonElement | HTMLSelectElement>(
-      // Quit stays enabled during a sync. Put CD away follows the centre album instead.
+      // A sync does not disable Quit or Put CD away. Put CD away is enabled only while an album is open in the centre.
       ".shelf_view_toolbar button:not(.shelf_view_quit_button):not(.shelf_view_put_cd_away_button), .shelf_view_toolbar select",
     ),
   };
