@@ -93,7 +93,7 @@ It switches between two views: `views/spotify_connection_view.ts` and `views/she
 
 `src/shelf_edge_main.ts` asks `shelf_app_state` for the state at start, then follows the broadcasts. It has one view: the shelf view without a toolbar, at the full height of the Edge.
 Without a connected account and without demo mode, it shows a line that says to connect Spotify in the menu bar window.
-When a track of another album starts to play, the Edge shelf scrolls to that album, unless the user touched, clicked or scrolled the Edge shelf in the last 30 seconds.
+The Edge shelf follows the album Spotify plays: when a track of another album starts to play, the shelf scrolls to that album. A touch, click or scroll on the Edge shelf stops the following. 30 seconds after the last one, the shelf closes its settings panel, scrolls back to the current album, playing or paused, and follows again. `src/shelf/shelf_edge_now_playing_follow.ts` holds this rule.
 Only a playing track counts. A pause, or a pause and a resume of the same album, does not move the Edge shelf.
 The Edge page has no keyboard input and no Esc handler.
 

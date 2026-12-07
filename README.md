@@ -113,7 +113,7 @@ If that album is not on the shelf, or nothing plays, the shelf stays where you l
 While a Corsair XENEON EDGE is attached, Shelf also shows a second shelf on it, full screen and above the macOS menu bar.
 The Edge shelf keeps its own position. It has no toolbar, so the CDs use the full height of the screen.
 A mouse click on the Edge shelf works as on the popup, and the app you type in keeps the keyboard.
-When a track of another album starts to play, the Edge shelf moves to that album, unless you touched, clicked or scrolled the Edge shelf in the last 30 seconds.
+The Edge shelf follows what Spotify plays: when a track of another album starts to play, the shelf moves to that album. While you touch, click or scroll the Edge shelf, it stays where you put it. 30 seconds after you stop, it goes back to the current album, playing or paused, and follows again.
 A pause, or a pause and a resume of the same album, does not move the Edge shelf.
 Without a connected Spotify account and without demo mode, the Edge shows "Connect Spotify in Shelf's menu bar window."
 

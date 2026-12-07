@@ -9,7 +9,10 @@ import {
   send_shelf_app_state_request_without_reply,
 } from "./app_state/shelf_window_app_state_connection";
 import { ShelfWindowVisibilityReporter } from "./app_state/shelf_window_visibility_reporter";
-import { ShelfEdgeNowPlayingAlbumFollower } from "./shelf/shelf_edge_now_playing_follow";
+import {
+  SHELF_EDGE_RETURN_TO_NOW_PLAYING_AFTER_MS,
+  ShelfEdgeNowPlayingAlbumFollower,
+} from "./shelf/shelf_edge_now_playing_follow";
 import { ShelfEdgeTouchGestureFrameTimingRecorder } from "./shelf/shelf_edge_touch_gesture_frame_timing_recorder";
 import {
   ShelfEdgeTouchGestureRecogniser,
@@ -69,18 +72,37 @@ let xeneon_edge_display_event_received = false;
 let shelf_view: ShelfView | null = null;
 let shelf_view_creation: Promise<ShelfView> | null = null;
 let shown_shelf_edge_view: "shelf_view" | "connect_spotify_message" | null = null;
-/** The time of the last mouse click or scroll on the Edge shelf. A touch on the Edge counts the same. */
-let last_shelf_edge_touch_ms: number | null = null;
+/** Returns the Edge shelf to the current album once the user stops touching, clicking or scrolling it. */
+let shelf_edge_return_to_now_playing_timer: ReturnType<typeof setTimeout> | undefined;
 
 function is_shelf_edge_visible(): boolean {
   return xeneon_edge_display_state.xeneon_edge_display_attached && !xeneon_edge_display_state.xeneon_edge_display_asleep;
 }
 
 for (const shelf_input_event_name of ["pointerdown", "wheel"]) {
-  shelf_view_root.addEventListener(shelf_input_event_name, () => (last_shelf_edge_touch_ms = Date.now()), {
+  shelf_view_root.addEventListener(shelf_input_event_name, note_shelf_edge_interaction, {
     capture: true,
     passive: true,
   });
+}
+
+/** A touch, click or scroll on the Edge shelf starts browsing, and restarts the wait before the shelf returns. */
+function note_shelf_edge_interaction(): void {
+  shelf_edge_now_playing_album_follower.note_interaction(Date.now());
+  clearTimeout(shelf_edge_return_to_now_playing_timer);
+  shelf_edge_return_to_now_playing_timer = setTimeout(
+    return_shelf_edge_to_now_playing_album,
+    SHELF_EDGE_RETURN_TO_NOW_PLAYING_AFTER_MS,
+  );
+}
+
+/** Closes the settings panel and brings the current album to the middle, playing or paused. */
+function return_shelf_edge_to_now_playing_album(): void {
+  const album_to_return_to = shelf_edge_now_playing_album_follower.album_to_return_to(Date.now());
+  if (album_to_return_to !== null) {
+    shelf_view?.close_edge_settings_panel();
+    shelf_view?.bring_album_to_middle_and_open(album_to_return_to);
+  }
 }
 
 const shelf_edge_touch_gesture_recogniser = new ShelfEdgeTouchGestureRecogniser();
@@ -147,8 +169,10 @@ let touch_rightward_drag_distance_on_settings_panel = 0;
  */
 function handle_xeneon_edge_touch({ touch_phase, touch_x, touch_y }: XeneonEdgeTouchPayload): void {
   record_shelf_edge_touch_frame_timing(touch_phase);
+  if (touch_phase !== "move") {
+    note_shelf_edge_interaction();
+  }
   if (touch_phase === "down") {
-    last_shelf_edge_touch_ms = Date.now();
     touch_scrolling_track_list = undefined;
     touch_horizontal_drag_target =
       shown_shelf_edge_view === "shelf_view" && shelf_view
@@ -343,13 +367,9 @@ function apply_xeneon_edge_display_state(display_state: XeneonEdgeDisplayState):
   }
 }
 
-/** When a new album starts to play, the Edge shelf scrolls to it, unless the user touched the shelf recently. */
+/** When a new album starts to play, the Edge shelf scrolls to it, unless the user browses the shelf. */
 function apply_now_playing_track(now_playing_track: SpotifyNowPlayingTrack | null): void {
-  const album_to_follow = shelf_edge_now_playing_album_follower.album_to_follow(
-    now_playing_track,
-    last_shelf_edge_touch_ms,
-    Date.now(),
-  );
+  const album_to_follow = shelf_edge_now_playing_album_follower.album_to_follow(now_playing_track);
   if (album_to_follow !== null) {
     shelf_view?.bring_album_to_middle_and_open(album_to_follow);
   }
