@@ -52,8 +52,6 @@ export interface ShelfView {
   bring_album_to_middle_and_open(spotify_album_id: string): boolean;
   /** Closes the centre album, so the shelf shows only spines. */
   close_centre_album(): void;
-  /** Puts a turned album back at once and closes the centre album, as the Put CD away button does. */
-  put_cd_away(): void;
   /**
    * Clicks the element under a touch at page point (`touch_x`, `touch_y`). On the shelf canvas this runs the
    * canvas click path, because a touch on the Edge moves no pointer and makes no DOM click.
@@ -203,6 +201,11 @@ export async function create_shelf_view(container: HTMLElement, options: ShelfVi
         })
       : null;
   const vertical_scroll_gesture_gate = new VerticalScrollGestureGate();
+  /** Puts a turned album back at once and closes the centre album, as the Put CD away button does. */
+  const put_cd_away = () => {
+    album_spin_layer.put_album_back_at_once();
+    shelf_renderer.close_centre_album();
+  };
   /**
    * A swipe down over the open cover turns it to its back, and a swipe up puts it away.
    * A swipe down over a spine opens that album, as a click does. Returns whether the swipe acted.
@@ -217,8 +220,7 @@ export async function create_shelf_view(container: HTMLElement, options: ShelfVi
       return true;
     }
     if (album_is_open && swipe_direction === "up") {
-      album_spin_layer.put_album_back_at_once();
-      shelf_renderer.close_centre_album();
+      put_cd_away();
       return true;
     }
     if (!album_is_open && swipe_direction === "down") {
@@ -276,10 +278,6 @@ export async function create_shelf_view(container: HTMLElement, options: ShelfVi
     stress_test_switches: STRESS_TEST_SWITCHES,
   });
 
-  const put_cd_away = () => {
-    album_spin_layer.put_album_back_at_once();
-    shelf_renderer.close_centre_album();
-  };
   popup_toolbar_elements?.put_cd_away_button.addEventListener("click", put_cd_away);
 
   if (STRESS_TEST_ALBUM_COUNT) {
@@ -338,7 +336,6 @@ export async function create_shelf_view(container: HTMLElement, options: ShelfVi
       return shelf_renderer.open_album(spotify_album_id);
     },
     close_centre_album: put_cd_away,
-    put_cd_away,
     tap_at(touch_x, touch_y) {
       const tapped_element = document.elementFromPoint(touch_x, touch_y);
       if (tapped_element === shelf_renderer.canvas) {
