@@ -1,7 +1,7 @@
 //! Finds the CORSAIR XENEON EDGE touchscreen and keeps the `shelf_edge` panel full screen on it.
 //! The panel does not activate Shelf and does not take keyboard focus, so a touch leaves the frontmost app in front.
 
-use std::cell::Cell;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::ptr::NonNull;
 
 use block2::RcBlock;
@@ -9,7 +9,11 @@ use objc2_app_kit::{
     NSApplicationDidChangeScreenParametersNotification, NSScreen, NSWorkspace, NSWorkspaceScreensDidSleepNotification,
     NSWorkspaceScreensDidWakeNotification,
 };
-use objc2_foundation::{MainThreadMarker, NSNotification, NSNotificationCenter, NSNotificationName, NSOperationQueue};
+use objc2_foundation::{
+    MainThreadMarker, NSArray, NSNotification, NSNotificationCenter, NSNotificationName, NSOperationQueue, NSPoint, NSRect,
+    NSSize,
+};
+use serde::Serialize;
 use tauri::{App, AppHandle, Emitter, Manager, PhysicalPosition, PhysicalSize, WebviewUrl};
 use tauri_nspanel::{CollectionBehavior, ManagerExt, PanelBuilder, PanelLevel, StyleMask};
 
@@ -49,6 +53,30 @@ mod shelf_edge_panel_class {
 }
 use shelf_edge_panel_class::ShelfEdgePanel;
 
+/// Whether the Edge is attached and whether the Mac's displays sleep.
+/// The AppKit observers write it on the main thread. `get_xeneon_edge_display_state_command` reads it on any thread.
+#[derive(Default)]
+struct XeneonEdgeDisplayStateStore {
+    xeneon_edge_display_attached: AtomicBool,
+    xeneon_edge_display_asleep: AtomicBool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Serialize)]
+pub struct XeneonEdgeDisplayState {
+    xeneon_edge_display_attached: bool,
+    xeneon_edge_display_asleep: bool,
+}
+
+/// Gives the `shelf_edge` page the display state at load. The four `shelf_edge_display_*` events give later changes.
+#[tauri::command]
+pub fn get_xeneon_edge_display_state_command(app_handle: AppHandle) -> XeneonEdgeDisplayState {
+    let xeneon_edge_display_state_store = app_handle.state::<XeneonEdgeDisplayStateStore>();
+    XeneonEdgeDisplayState {
+        xeneon_edge_display_attached: xeneon_edge_display_state_store.xeneon_edge_display_attached.load(Ordering::SeqCst),
+        xeneon_edge_display_asleep: xeneon_edge_display_state_store.xeneon_edge_display_asleep.load(Ordering::SeqCst),
+    }
+}
+
 /// Creates the hidden `shelf_edge` panel, shows it on the Edge if the Edge is attached,
 /// and observes display changes, display sleep and display wake.
 /// Tauri runs `setup` on the main thread, so this function registers the AppKit observers there.
@@ -67,8 +95,13 @@ pub fn install_xeneon_edge_shelf_window(app: &mut App) -> tauri::Result<()> {
         .transparent(true)
         .build()?;
 
+    app.manage(XeneonEdgeDisplayStateStore::default());
     let app_handle = app.handle().clone();
-    let xeneon_edge_attached = Cell::new(show_and_place_or_hide_shelf_edge_window(&app_handle));
+    let xeneon_edge_display_attached = show_and_place_or_hide_shelf_edge_window(&app_handle);
+    app_handle
+        .state::<XeneonEdgeDisplayStateStore>()
+        .xeneon_edge_display_attached
+        .store(xeneon_edge_display_attached, Ordering::SeqCst);
     let main_queue = NSOperationQueue::mainQueue();
 
     let screen_parameters_app_handle = app_handle.clone();
@@ -78,7 +111,11 @@ pub fn install_xeneon_edge_shelf_window(app: &mut App) -> tauri::Result<()> {
         &main_queue,
         move || {
             let attached = show_and_place_or_hide_shelf_edge_window(&screen_parameters_app_handle);
-            if attached != xeneon_edge_attached.replace(attached) {
+            let previously_attached = screen_parameters_app_handle
+                .state::<XeneonEdgeDisplayStateStore>()
+                .xeneon_edge_display_attached
+                .swap(attached, Ordering::SeqCst);
+            if attached != previously_attached {
                 let event_name =
                     if attached { "shelf_edge_display_attached" } else { "shelf_edge_display_detached" };
                 let _ = screen_parameters_app_handle.emit_to(SHELF_EDGE_WINDOW_LABEL, event_name, ());
@@ -93,6 +130,10 @@ pub fn install_xeneon_edge_shelf_window(app: &mut App) -> tauri::Result<()> {
         unsafe { NSWorkspaceScreensDidSleepNotification },
         &main_queue,
         move || {
+            sleep_app_handle
+                .state::<XeneonEdgeDisplayStateStore>()
+                .xeneon_edge_display_asleep
+                .store(true, Ordering::SeqCst);
             let _ = sleep_app_handle.emit_to(SHELF_EDGE_WINDOW_LABEL, "shelf_edge_display_asleep", ());
         },
     );
@@ -101,6 +142,7 @@ pub fn install_xeneon_edge_shelf_window(app: &mut App) -> tauri::Result<()> {
         unsafe { NSWorkspaceScreensDidWakeNotification },
         &main_queue,
         move || {
+            app_handle.state::<XeneonEdgeDisplayStateStore>().xeneon_edge_display_asleep.store(false, Ordering::SeqCst);
             let _ = app_handle.emit_to(SHELF_EDGE_WINDOW_LABEL, "shelf_edge_display_awake", ());
         },
     );
@@ -133,30 +175,30 @@ fn show_and_place_or_hide_shelf_edge_window(app_handle: &AppHandle) -> bool {
     let Ok(shelf_edge_panel) = app_handle.get_webview_panel(SHELF_EDGE_WINDOW_LABEL) else {
         return false;
     };
-    let Some(xeneon_edge_monitor) = find_xeneon_edge_monitor(&describe_screens()) else {
+    let Some(main_thread_marker) = MainThreadMarker::new() else {
+        return false;
+    };
+    let screens = NSScreen::screens(main_thread_marker);
+    // AppKit measures frames up from the bottom of the main screen, which is the first screen in the list.
+    let Some(main_screen_height) = screens.firstObject().map(|main_screen| main_screen.frame().size.height) else {
         shelf_edge_panel.hide();
         return false;
     };
-    if let Some(shelf_edge_window) = app_handle.get_webview_window(SHELF_EDGE_WINDOW_LABEL) {
-        // Logical units keep the frame right when the Edge and the window's current screen have different scale factors.
-        let _ = shelf_edge_window.set_position(xeneon_edge_monitor.position.to_logical::<f64>(xeneon_edge_monitor.scale_factor));
-        let _ = shelf_edge_window.set_size(xeneon_edge_monitor.size.to_logical::<f64>(xeneon_edge_monitor.scale_factor));
-    }
+    let Some(xeneon_edge_monitor) = find_xeneon_edge_monitor(&describe_screens(&screens, main_screen_height)) else {
+        shelf_edge_panel.hide();
+        return false;
+    };
+    // setFrame:display: moves the panel at once. Tauri's set_position and set_size move it later, after the panel shows.
+    shelf_edge_panel
+        .as_panel()
+        .setFrame_display(appkit_frame_of_monitor(&xeneon_edge_monitor, main_screen_height), true);
     shelf_edge_panel.show();
     true
 }
 
 /// Describes each screen in the same units as `tauri::Monitor`: physical pixels, from the top left of the main screen.
 /// Tauri names each macOS monitor "Monitor #<model number>", so the name comes from `NSScreen.localizedName`.
-fn describe_screens() -> Vec<MonitorDescription> {
-    let Some(main_thread_marker) = MainThreadMarker::new() else {
-        return Vec::new();
-    };
-    let screens = NSScreen::screens(main_thread_marker);
-    // AppKit measures frames up from the bottom of the main screen, which is the first screen in the list.
-    let Some(main_screen_height) = screens.firstObject().map(|main_screen| main_screen.frame().size.height) else {
-        return Vec::new();
-    };
+fn describe_screens(screens: &NSArray<NSScreen>, main_screen_height: f64) -> Vec<MonitorDescription> {
     screens
         .iter()
         .map(|screen| {
@@ -177,6 +219,16 @@ fn describe_screens() -> Vec<MonitorDescription> {
             }
         })
         .collect()
+}
+
+/// Converts a monitor back to an AppKit frame: points, measured up from the bottom of the main screen.
+fn appkit_frame_of_monitor(monitor: &MonitorDescription, main_screen_height: f64) -> NSRect {
+    let position = monitor.position.to_logical::<f64>(monitor.scale_factor);
+    let size = monitor.size.to_logical::<f64>(monitor.scale_factor);
+    NSRect::new(
+        NSPoint::new(position.x, main_screen_height - (position.y + size.height)),
+        NSSize::new(size.width, size.height),
+    )
 }
 
 #[cfg(test)]
@@ -207,6 +259,30 @@ mod tests {
             monitor_description(Some("Studio Display"), 5120, 5120, 2880),
         ];
         assert_eq!(find_xeneon_edge_monitor(&monitors), None);
+    }
+
+    #[test]
+    fn appkit_frame_of_monitor_measures_up_from_the_bottom_of_the_main_screen() {
+        let xeneon_edge_below_main_screen = MonitorDescription {
+            name: Some("XENEON EDGE".to_string()),
+            position: PhysicalPosition::new(1280, 1440),
+            size: PhysicalSize::new(2560, 720),
+            scale_factor: 1.0,
+        };
+        let appkit_frame = appkit_frame_of_monitor(&xeneon_edge_below_main_screen, 1440.0);
+        assert_eq!(appkit_frame, NSRect::new(NSPoint::new(1280.0, -720.0), NSSize::new(2560.0, 720.0)));
+    }
+
+    #[test]
+    fn appkit_frame_of_monitor_is_in_points_on_a_retina_screen() {
+        let retina_monitor = MonitorDescription {
+            name: None,
+            position: PhysicalPosition::new(-5120, 0),
+            size: PhysicalSize::new(5120, 2880),
+            scale_factor: 2.0,
+        };
+        let appkit_frame = appkit_frame_of_monitor(&retina_monitor, 1440.0);
+        assert_eq!(appkit_frame, NSRect::new(NSPoint::new(-2560.0, 0.0), NSSize::new(2560.0, 1440.0)));
     }
 
     #[test]

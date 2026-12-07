@@ -39,6 +39,7 @@ The frontend calls Rust through `invoke`. `src-tauri/src/lib.rs` registers every
 | `run_spotify_oauth_loopback_authorization` | `src/spotify/spotify_pkce_auth.ts` |
 | `write_album_cover_thumbnail_and_sample_colour` | `src/library/album_cover_cache.ts` |
 | `launch_spotify_app_in_background` | `src/shelf_app_state_main.ts` |
+| `get_xeneon_edge_display_state_command` | `src/shelf_edge_main.ts` (added in a later task) |
 
 Rust sends three events to the frontend from `tray_icon_and_window.rs`: `shelf_popup_shown`, `shelf_popup_hidden` and `shelf_tray_icon_hovered`.
 `src/shelf_popup_main.ts` listens for the first two. It resumes or pauses the renderer and sends its visibility to `shelf_app_state`.
@@ -47,6 +48,7 @@ Rust sends three events to the frontend from `tray_icon_and_window.rs`: `shelf_p
 `xeneon_edge_display_and_window.rs` sends four events to `shelf_edge` only:
 `shelf_edge_display_attached` and `shelf_edge_display_detached` when the Edge is connected or disconnected,
 and `shelf_edge_display_asleep` and `shelf_edge_display_awake` when the Mac's displays sleep or wake.
+`get_xeneon_edge_display_state_command` returns the same state, so the `shelf_edge` page knows it at load.
 
 `invoke` arguments are camelCase in TypeScript and snake_case in Rust, for example `spotifyRefreshToken`.
 

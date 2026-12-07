@@ -37,6 +37,8 @@ pub fn run() {
             oauth_loopback_callback_server::run_spotify_oauth_loopback_authorization,
             album_cover_thumbnail_and_colour::write_album_cover_thumbnail_and_sample_colour,
             spotify_app_launcher::launch_spotify_app_in_background,
+            #[cfg(target_os = "macos")]
+            xeneon_edge_display_and_window::get_xeneon_edge_display_state_command,
         ])
         .run(tauri::generate_context!())
         .expect("error while running Shelf");
