@@ -20,6 +20,9 @@ export class ShelfCoverTextureCache {
   private readonly pending_cover_keys = new Set<string>();
   private texture_size_px = 640;
 
+  /** `on_cover_texture_loaded` runs after each cover texture is added, so the shelf can draw it. */
+  constructor(private readonly on_cover_texture_loaded: () => void) {}
+
   /** Sets the size covers are scaled to, and drops textures made at another size. */
   set_texture_size_px(texture_size_px: number): void {
     if (texture_size_px === this.texture_size_px) {
@@ -62,6 +65,7 @@ export class ShelfCoverTextureCache {
       }
       this.cover_textures_by_key.set(cover_key, Texture.from(cover_bitmap));
       this.evict_least_recently_used_textures();
+      this.on_cover_texture_loaded();
     } catch (cover_error) {
       console.warn(`Shelf could not load the cover ${cover_key}`, cover_error);
     } finally {

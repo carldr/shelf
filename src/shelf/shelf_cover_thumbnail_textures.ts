@@ -15,8 +15,10 @@ export class ShelfCoverThumbnailTextures {
   private waiting_album_ids: string[] = [];
   private running_load_count = 0;
 
+  /** `on_thumbnail_texture_loaded` runs after each thumbnail texture is added, so the shelf can draw it. */
   constructor(
     private readonly load_thumbnail_bitmap: ShelfCoverThumbnailLoader,
+    private readonly on_thumbnail_texture_loaded: () => void,
     private readonly create_texture: (thumbnail_bitmap: ImageBitmap) => Texture = (thumbnail_bitmap) =>
       Texture.from(thumbnail_bitmap),
   ) {}
@@ -55,6 +57,7 @@ export class ShelfCoverThumbnailTextures {
       const thumbnail_bitmap = await this.load_thumbnail_bitmap(spotify_album_id);
       if (thumbnail_bitmap && !this.thumbnail_textures_by_album_id.has(spotify_album_id)) {
         this.thumbnail_textures_by_album_id.set(spotify_album_id, this.create_texture(thumbnail_bitmap));
+        this.on_thumbnail_texture_loaded();
       }
     } catch (thumbnail_error) {
       console.warn(`Shelf could not load the cover thumbnail of ${spotify_album_id}`, thumbnail_error);

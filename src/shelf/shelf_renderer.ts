@@ -12,6 +12,7 @@ import {
 import type { SavedAlbum } from "../library/saved_album";
 import { ShelfCoverTextureCache } from "./shelf_cover_texture_cache";
 import { ShelfCoverThumbnailTextures } from "./shelf_cover_thumbnail_textures";
+import { is_shelf_frame_still, type ShelfFrameMotion } from "./shelf_frame_stillness";
 import {
   compute_album_rect_x,
   compute_closed_album_left_x,
@@ -57,6 +58,10 @@ const SCROLL_EASING_TIME_CONSTANT_MS = 45;
 const OPEN_AMOUNT_EASING_TIME_CONSTANT_MS = 80;
 /** An album whose open amount falls below this is closed and leaves the opening list. */
 const CLOSED_OPEN_AMOUNT_THRESHOLD = 0.002;
+/** An opening album whose open amount rises above this is fully open, and its open amount snaps to 1. */
+const FULLY_OPEN_OPEN_AMOUNT_THRESHOLD = 0.999;
+/** A full cover whose opacity rises above this has faded in, and its opacity snaps to 1. */
+const FADED_IN_FULL_COVER_OPACITY_THRESHOLD = 0.999;
 /** The shelf snaps to the nearest album once no wheel event has arrived for this long. */
 const WHEEL_SNAP_DELAY_MS = 120;
 /** Lines from a mouse wheel in line mode become this many pixels. */
@@ -200,7 +205,7 @@ export class ShelfRenderer {
   private readonly now_playing_marker = new Sprite(Texture.WHITE);
   private now_playing_album_index = -1;
   private album_indexes_by_spotify_album_id = new Map<string, number>();
-  private readonly cover_texture_cache = new ShelfCoverTextureCache();
+  private readonly cover_texture_cache = new ShelfCoverTextureCache(() => this.request_frames());
   private readonly cover_thumbnail_textures: ShelfCoverThumbnailTextures;
   private saved_albums_by_spotify_album_id = new Map<string, SavedAlbum>();
   /** When the album in the middle became the one in the middle, for the full-cover delay. */
@@ -233,12 +238,22 @@ export class ShelfRenderer {
   private drawn_opening_albums: OpeningAlbum[] = [];
   private drawn_album_index_range = { first_album_index: 0, last_album_index: -1 };
   private readonly label_measuring_context = document.createElement("canvas").getContext("2d")!;
+  /** True between `pause` and `resume`. While paused, `request_frames` does not start the ticker. */
+  private paused = false;
+  /**
+   * Set by `request_frames` and cleared when a frame starts. A callback that runs during the layout,
+   * such as `on_settled_open_album_change`, can change the shelf after the layout has drawn it.
+   */
+  private frames_requested_during_layout = false;
 
   private constructor(private readonly options: ShelfRendererOptions) {
-    this.cover_thumbnail_textures = new ShelfCoverThumbnailTextures(async (spotify_album_id) => {
-      const saved_album = this.saved_albums_by_spotify_album_id.get(spotify_album_id);
-      return saved_album ? this.options.load_cover_thumbnail_bitmap(saved_album) : null;
-    });
+    this.cover_thumbnail_textures = new ShelfCoverThumbnailTextures(
+      async (spotify_album_id) => {
+        const saved_album = this.saved_albums_by_spotify_album_id.get(spotify_album_id);
+        return saved_album ? this.options.load_cover_thumbnail_bitmap(saved_album) : null;
+      },
+      () => this.request_frames(),
+    );
   }
 
   static async create(options: ShelfRendererOptions): Promise<ShelfRenderer> {
@@ -309,6 +324,7 @@ export class ShelfRenderer {
     this.now_playing_album_index = spotify_album_id
       ? (this.album_indexes_by_spotify_album_id.get(spotify_album_id) ?? -1)
       : -1;
+    this.request_frames();
   }
 
   /** Puts the album in the middle without scrolling to it. Returns false if it is not in the library. */
@@ -351,6 +367,7 @@ export class ShelfRenderer {
     this.hidden_album_index = spotify_album_id
       ? (this.album_indexes_by_spotify_album_id.get(spotify_album_id) ?? -1)
       : -1;
+    this.request_frames();
   }
 
   /** While locked, each click and sideways scroll goes first to `on_shelf_input_while_locked`. */
@@ -375,7 +392,9 @@ export class ShelfRenderer {
     this.application.render();
   }
 
+  /** Every open and close goes through here, so this also starts the ticker for the opening or closing animation. */
   private set_centre_album_open(centre_album_open: boolean): void {
+    this.request_frames();
     if (centre_album_open !== this.centre_album_open) {
       this.centre_album_open = centre_album_open;
       // Closing narrows the scroll range, so the shelf slides back if an end album was in the middle.
@@ -388,6 +407,7 @@ export class ShelfRenderer {
   scroll_to(scroll_target_x: number): void {
     this.scroll_target_x = scroll_target_x;
     this.clamp_scroll_target();
+    this.request_frames();
   }
 
   scroll_album_to_centre(album_index: number): void {
@@ -401,12 +421,26 @@ export class ShelfRenderer {
     return compute_scroll_x_range(this.saved_albums.length, this.application.screen.width, this.shelf_geometry);
   }
 
-  /** Stops drawing while the window is hidden. */
+  /**
+   * Starts drawing frames until the shelf is still again. Each change to what the shelf shows calls this.
+   * While the renderer is paused, this does nothing, and `resume` draws the change.
+   */
+  request_frames(): void {
+    this.frames_requested_during_layout = true;
+    if (!this.paused) {
+      this.application.ticker.start();
+    }
+  }
+
+  /** Stops drawing while the window is hidden or another view covers the shelf. */
   pause(): void {
+    this.paused = true;
     this.application.ticker.stop();
   }
 
+  /** Starts drawing again. The ticker draws at least one frame, then stops when the shelf is still. */
   resume(): void {
+    this.paused = false;
     this.application.ticker.start();
   }
 
@@ -544,15 +578,27 @@ export class ShelfRenderer {
 
   private render_frame(frame_duration_ms: number): void {
     this.layout_start_ms = performance.now();
-    this.lay_out_frame(frame_duration_ms);
+    this.frames_requested_during_layout = false;
+    const shelf_frame_motion = this.lay_out_frame(frame_duration_ms);
     this.layout_end_ms = performance.now();
+    // Pixi still renders this frame and calls the later listeners; the ticker then requests no next frame.
+    if (is_shelf_frame_still(shelf_frame_motion) && !this.frames_requested_during_layout) {
+      this.application.ticker.stop();
+    }
   }
 
-  private lay_out_frame(frame_duration_ms: number): void {
+  /** Lays out one frame and returns what can still change in the next one. */
+  private lay_out_frame(frame_duration_ms: number): ShelfFrameMotion {
     this.current_frame_duration_ms = frame_duration_ms;
     const album_count = this.saved_albums.length;
     if (album_count === 0) {
-      return;
+      return {
+        scroll_x: this.scroll_x,
+        scroll_target_x: this.scroll_x,
+        opening_album_open_amounts: [],
+        full_cover_opacities_fading: 0,
+        pending_texture_count: 0,
+      };
     }
     const view_width = this.application.screen.width;
     this.scroll_x = ease_toward(this.scroll_x, this.scroll_target_x, frame_duration_ms, SCROLL_EASING_TIME_CONSTANT_MS);
@@ -569,6 +615,8 @@ export class ShelfRenderer {
       this.focused_album_index = focused_album_index;
       this.focused_since_ms = performance.now();
     }
+    // Measured once per frame, so the drawing and the stillness check agree on whether the delay has passed.
+    const full_cover_load_delay_passed = performance.now() - this.focused_since_ms >= FULL_COVER_LOAD_DELAY_MS;
     const opening_albums = this.update_open_amounts(frame_duration_ms);
     this.drawn_scroll_x = compute_drawn_scroll_x(
       this.scroll_x,
@@ -596,15 +644,45 @@ export class ShelfRenderer {
         this.release_display(album_index, display);
       }
     }
+    let full_cover_opacities_fading = 0;
     for (let album_index = first_visible_index; album_index <= last_visible_index; album_index += 1) {
       const display = this.displays_by_album_index.get(album_index) ?? this.acquire_display(album_index);
-      this.position_display(display, album_index, opening_albums);
+      this.position_display(display, album_index, opening_albums, full_cover_load_delay_passed);
       display.container.visible = album_index !== this.hidden_album_index;
+      if (display.full_cover_face.visible && display.full_cover_opacity < 1) {
+        full_cover_opacities_fading += 1;
+      }
     }
     this.drawn_opening_albums = opening_albums;
     this.drawn_album_index_range = { first_album_index: first_visible_index, last_album_index: last_visible_index };
     this.position_now_playing_marker(opening_albums);
     this.update_settled_open_album(opening_albums);
+
+    return {
+      scroll_x: this.scroll_x,
+      scroll_target_x: this.scroll_target_x,
+      opening_album_open_amounts: opening_albums.map((opening_album) => ({
+        open_amount: opening_album.open_amount,
+        target_open_amount: this.target_open_amount(opening_album.album_index),
+      })),
+      full_cover_opacities_fading,
+      pending_texture_count: this.is_full_cover_load_delay_pending(full_cover_load_delay_passed) ? 1 : 0,
+    };
+  }
+
+  /**
+   * True while the open centre album waits `FULL_COVER_LOAD_DELAY_MS` before its full cover starts to load.
+   * A load that has started needs no frames: `ShelfCoverTextureCache` requests frames when the texture arrives.
+   */
+  private is_full_cover_load_delay_pending(full_cover_load_delay_passed: boolean): boolean {
+    const focused_album = this.saved_albums[this.focused_album_index];
+    return (
+      !full_cover_load_delay_passed &&
+      this.centre_album_open &&
+      !this.options.stress_test_switches?.without_covers &&
+      focused_album !== undefined &&
+      this.cover_texture_cache.get_loaded(focused_album.spotify_album_id) === null
+    );
   }
 
   /** Reports the centre album once it is fully open and the shelf has stopped moving. */
@@ -612,7 +690,7 @@ export class ShelfRenderer {
     const open_amount = this.open_amounts_by_album_index.get(this.focused_album_index) ?? 0;
     const album_settled =
       this.centre_album_open &&
-      open_amount > 0.999 &&
+      open_amount > FULLY_OPEN_OPEN_AMOUNT_THRESHOLD &&
       opening_albums.length === 1 &&
       this.scroll_x === this.scroll_target_x;
     const { cover_size, spine_width } = this.shelf_geometry;
@@ -664,8 +742,8 @@ export class ShelfRenderer {
     }
     const opening_albums: OpeningAlbum[] = [];
     for (const [album_index, open_amount] of this.open_amounts_by_album_index) {
-      const target_open_amount = this.centre_album_open && album_index === this.focused_album_index ? 1 : 0;
-      const next_open_amount = ease_toward(
+      const target_open_amount = this.target_open_amount(album_index);
+      let next_open_amount = ease_toward(
         open_amount,
         target_open_amount,
         frame_duration_ms,
@@ -675,13 +753,26 @@ export class ShelfRenderer {
         this.open_amounts_by_album_index.delete(album_index);
         continue;
       }
+      if (target_open_amount === 1 && next_open_amount > FULLY_OPEN_OPEN_AMOUNT_THRESHOLD) {
+        next_open_amount = 1;
+      }
       this.open_amounts_by_album_index.set(album_index, next_open_amount);
       opening_albums.push({ album_index, open_amount: next_open_amount });
     }
     return opening_albums;
   }
 
-  private position_display(display: ShelfAlbumDisplay, album_index: number, opening_albums: OpeningAlbum[]): void {
+  /** 1 for the open centre album, which opens or stays open; 0 for every other album, which closes. */
+  private target_open_amount(album_index: number): number {
+    return this.centre_album_open && album_index === this.focused_album_index ? 1 : 0;
+  }
+
+  private position_display(
+    display: ShelfAlbumDisplay,
+    album_index: number,
+    opening_albums: OpeningAlbum[],
+    full_cover_load_delay_passed: boolean,
+  ): void {
     const { spine_width, cover_size } = this.shelf_geometry;
     const open_amount = this.open_amounts_by_album_index.get(album_index) ?? 0;
     const album_rect = compute_album_rect_x(album_index, opening_albums, this.shelf_geometry);
@@ -734,9 +825,7 @@ export class ShelfRenderer {
 
     // The full cover loads only once the album has stayed in the middle, then fades in.
     const album_has_settled_in_middle =
-      this.centre_album_open &&
-      album_index === this.focused_album_index &&
-      performance.now() - this.focused_since_ms >= FULL_COVER_LOAD_DELAY_MS;
+      this.centre_album_open && album_index === this.focused_album_index && full_cover_load_delay_passed;
     const full_cover_texture = !covers_enabled
       ? null
       : album_has_settled_in_middle
@@ -754,6 +843,9 @@ export class ShelfRenderer {
       this.current_frame_duration_ms,
       FULL_COVER_FADE_TIME_CONSTANT_MS,
     );
+    if (display.full_cover_opacity > FADED_IN_FULL_COVER_OPACITY_THRESHOLD) {
+      display.full_cover_opacity = 1;
+    }
     display.full_cover_face.visible = true;
     display.full_cover_face.texture = full_cover_texture;
     display.full_cover_face.tint = lit_tint;
