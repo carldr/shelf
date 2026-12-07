@@ -86,6 +86,8 @@ export interface ShelfView {
    */
   show_now_playing_album_at_once(spotify_album_id: string | null): void;
   show_albums(sorted_saved_albums: readonly SavedAlbum[]): void;
+  /** Shows the library's sort order in the popup's sort menu or on the Edge settings panel. */
+  show_sort_order(saved_album_sort_order: SavedAlbumSortOrder): void;
   show_sync_status(sync_status_text: string): void;
   /**
    * While a sync runs, covers the shelf with a spinner and `sync_progress_text`, stops drawing,
@@ -129,6 +131,7 @@ const POPUP_TOOLBAR_HTML = `
 
 /** The popup toolbar's elements that change after the shelf view starts. */
 interface PopupToolbarElements {
+  sort_order_select: HTMLSelectElement;
   album_count_element: HTMLElement;
   sync_status_element: HTMLElement;
   put_cd_away_button: HTMLButtonElement;
@@ -150,6 +153,7 @@ function connect_popup_toolbar(container: HTMLElement, options: ShelfViewOptions
   container.querySelector(".shelf_view_settings_button")!.addEventListener("click", options.on_open_settings);
   container.querySelector(".shelf_view_quit_button")!.addEventListener("click", options.on_quit);
   return {
+    sort_order_select,
     album_count_element: container.querySelector<HTMLElement>(".shelf_view_album_count")!,
     sync_status_element: container.querySelector<HTMLElement>(".shelf_view_sync_status")!,
     put_cd_away_button: container.querySelector<HTMLButtonElement>(".shelf_view_put_cd_away_button")!,
@@ -310,6 +314,12 @@ export async function create_shelf_view(container: HTMLElement, options: ShelfVi
         // The sweep measures the shelf with an album opening in the middle, as a user sees it while scrolling.
         shelf_renderer.open_centre_album();
       }
+    },
+    show_sort_order(saved_album_sort_order) {
+      if (popup_toolbar_elements) {
+        popup_toolbar_elements.sort_order_select.value = saved_album_sort_order;
+      }
+      shelf_edge_settings_panel?.show_sort_order(saved_album_sort_order);
     },
     show_message(message_text) {
       message_element.textContent = message_text;

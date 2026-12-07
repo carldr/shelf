@@ -53,6 +53,8 @@ export class ShelfWindowAppState {
   apply_shelf_library_state(library_state: ShelfLibraryState): void {
     const previous_library_state = this.shelf_library_state;
     this.shelf_library_state = library_state;
+    // Either shelf window can change the sort order, so both shelves always show the one in the state.
+    this.view_hooks.get_shelf_view()?.show_sort_order(library_state.saved_album_sort_order);
     if (
       !this.view_hooks.is_any_view_shown() ||
       previous_library_state?.album_view_available !== library_state.album_view_available

@@ -16,6 +16,8 @@ export interface ShelfEdgeSettingsPanelOptions {
 export type ShelfEdgeHorizontalDragTarget = "shelf" | "edge_settings_panel" | "nothing";
 
 export interface ShelfEdgeSettingsPanel {
+  /** Marks the sort order that the library uses, also after a change in the popup. */
+  show_sort_order(saved_album_sort_order: SavedAlbumSortOrder): void;
   show_album_count(album_count: number): void;
   show_sync_status(sync_status_text: string): void;
   /** Disables the sort choices and Refresh while a sync runs, because the library changes under them. */
@@ -139,6 +141,7 @@ export function create_shelf_edge_settings_panel(
   listen_to_pointer_swipe_to_close(panel_element, () => set_panel_open(false));
 
   return {
+    show_sort_order: mark_sort_order,
     show_album_count(album_count) {
       album_count_element.textContent = `${album_count.toLocaleString("en")} ${album_count === 1 ? "album" : "albums"}`;
     },
