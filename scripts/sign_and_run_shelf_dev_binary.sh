@@ -22,9 +22,15 @@ if codesign_identity=$(plutil -extract bundle.macOS.signingIdentity raw -o - "$t
 fi
 
 if [ ! -x "$launcher_binary_path" ] || [ "$launcher_source_path" -nt "$launcher_binary_path" ]; then
-  mkdir -p "$launcher_binary_directory"
-  clang -O2 -o "$launcher_binary_path" "$launcher_source_path" ||
-    echo "sign_and_run_shelf_dev_binary.sh: clang failed; Input Monitoring is asked for the terminal app." >&2
+  # Compile to a temporary name, then rename, so that a parallel run never starts a half-written file.
+  if mkdir -p "$launcher_binary_directory" &&
+    clang -O2 -o "$launcher_binary_path.$$" "$launcher_source_path" &&
+    mv -f "$launcher_binary_path.$$" "$launcher_binary_path"; then
+    :
+  else
+    rm -f "$launcher_binary_path.$$"
+    echo "sign_and_run_shelf_dev_binary.sh: the launcher build failed; Input Monitoring is asked for the terminal app." >&2
+  fi
 fi
 
 if [ -x "$launcher_binary_path" ]; then

@@ -8,6 +8,9 @@
 //
 // The launcher passes the binary path as argv[0] and gives the child the same environment.
 // It forwards SIGINT, SIGTERM and SIGHUP to the child.
+// SIGKILL cannot be forwarded, and `pnpm tauri dev` stops the app with SIGKILL.
+// So the launcher also watches its parent process. When the parent exits, the launcher sends SIGTERM
+// to the child, waits 2 seconds, and then sends SIGKILL.
 // It exits with the exit status of the child, or with 128 plus the signal number.
 
 #include <errno.h>
@@ -16,6 +19,8 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/event.h>
+#include <time.h>
 #include <sys/wait.h>
 #include <unistd.h>
 
@@ -23,6 +28,8 @@ extern char **environ;
 extern int responsibility_spawnattrs_setdisclaim(posix_spawnattr_t *, int);
 
 static volatile sig_atomic_t child_process_id = 0;
+
+static const int seconds_to_wait_after_sigterm = 2;
 
 static void forward_signal_to_child(int signal_number) {
   if (child_process_id > 0) {
@@ -78,7 +85,47 @@ int main(int argc, char **argv) {
   sigaction(SIGHUP, &forward_action, NULL);
   sigprocmask(SIG_SETMASK, &previous_signals, NULL);
 
+  // Wait until the child or the parent process exits.
+  pid_t parent_process_id = getppid();
+  int parent_has_exited = parent_process_id == 1;
+  int child_has_exited = 0;
+  int kernel_queue = kqueue();
+  if (kernel_queue >= 0 && !parent_has_exited) {
+    struct kevent watch_event;
+    EV_SET(&watch_event, spawned_process_id, EVFILT_PROC, EV_ADD | EV_ONESHOT, NOTE_EXIT, 0, NULL);
+    if (kevent(kernel_queue, &watch_event, 1, NULL, 0, NULL) < 0) {
+      child_has_exited = 1;
+    }
+    EV_SET(&watch_event, parent_process_id, EVFILT_PROC, EV_ADD | EV_ONESHOT, NOTE_EXIT, 0, NULL);
+    if (kevent(kernel_queue, &watch_event, 1, NULL, 0, NULL) < 0) {
+      parent_has_exited = 1;
+    }
+  }
+  while (kernel_queue >= 0 && !parent_has_exited && !child_has_exited) {
+    struct kevent exit_event;
+    int event_count = kevent(kernel_queue, NULL, 0, &exit_event, 1, NULL);
+    if (event_count < 0 && errno == EINTR) {
+      continue;
+    }
+    if (event_count > 0 && exit_event.ident == (uintptr_t)parent_process_id) {
+      parent_has_exited = 1;
+    } else {
+      child_has_exited = 1;
+    }
+  }
+
   int wait_status;
+  if (parent_has_exited && !child_has_exited) {
+    kill(spawned_process_id, SIGTERM);
+    struct timespec poll_interval = {0, 50 * 1000 * 1000};
+    for (int poll_count = 0; poll_count < seconds_to_wait_after_sigterm * 20; poll_count++) {
+      if (waitpid(spawned_process_id, &wait_status, WNOHANG) == spawned_process_id) {
+        goto child_has_been_reaped;
+      }
+      nanosleep(&poll_interval, NULL);
+    }
+    kill(spawned_process_id, SIGKILL);
+  }
   while (waitpid(spawned_process_id, &wait_status, 0) < 0) {
     if (errno != EINTR) {
       perror(argv[0]);
@@ -86,6 +133,7 @@ int main(int argc, char **argv) {
     }
   }
 
+child_has_been_reaped:
   if (WIFEXITED(wait_status)) {
     return WEXITSTATUS(wait_status);
   }
