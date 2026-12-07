@@ -1,3 +1,5 @@
+import type { VerticalSwipeDirection } from "./vertical_scroll_gesture_gate";
+
 /** A touch that moves less than this from its Down point is a tap. The first movement past it decides the axis. */
 export const TAP_MAXIMUM_MOVEMENT_PX = 10;
 /** A touch held longer than this without movement is no tap. */
@@ -14,8 +16,6 @@ export const MOMENTUM_STOP_VELOCITY_PX_PER_MS = 0.02;
 export const RELEASE_VELOCITY_SAMPLE_WINDOW_MS = 100;
 
 export type ShelfEdgeTouchPhase = "down" | "move" | "up";
-/** A scroll down or up over the shelf, as one action. Touch swipes and wheel scrolls both use it. */
-export type VerticalSwipeDirection = "down" | "up";
 
 /**
  * What a touch on the Edge shelf does. Coordinates are CSS pixels of the `shelf_edge` page.

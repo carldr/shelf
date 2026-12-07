@@ -1,3 +1,6 @@
+/** A scroll down or up over the shelf, as one action. Touch swipes and wheel scrolls both use it. */
+export type VerticalSwipeDirection = "down" | "up";
+
 /** Scroll events further apart than this always start a new swipe. */
 const VERTICAL_SCROLL_GESTURE_GAP_MS = 300;
 /** A vertical scroll smaller than this, such as a resting finger on a trackpad, does nothing. */

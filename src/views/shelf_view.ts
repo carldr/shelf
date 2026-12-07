@@ -3,8 +3,7 @@ import type { SavedAlbum } from "../library/saved_album";
 import { SAVED_ALBUM_SORT_ORDER_LABELS, type SavedAlbumSortOrder } from "../library/saved_album_sort_order";
 import { ShelfAlbumSpinLayer } from "../shelf/shelf_album_spin_layer";
 import { ShelfRenderer, type ShelfFrameTiming } from "../shelf/shelf_renderer";
-import type { VerticalSwipeDirection } from "../shelf/shelf_edge_touch_gesture_recogniser";
-import { VerticalScrollGestureGate } from "../shelf/vertical_scroll_gesture_gate";
+import { VerticalScrollGestureGate, type VerticalSwipeDirection } from "../shelf/vertical_scroll_gesture_gate";
 import {
   create_shelf_edge_settings_panel,
   type ShelfEdgeHorizontalDragTarget,
