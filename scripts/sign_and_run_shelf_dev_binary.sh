@@ -3,7 +3,7 @@
 # It signs the binary with the identity and identifier in src-tauri/tauri.local.conf.json, then starts it.
 # A stable signature lets the Keychain keep "Always Allow" across rebuilds. Without the local settings,
 # the binary keeps its ad-hoc signature, and the Keychain asks again after each rebuild.
-# It then starts the binary through a small launcher that makes the binary its own responsible process.
+# It then starts a small launcher, which replaces itself with the binary and makes the binary its own responsible process.
 # Without the launcher, macOS asks for Input Monitoring for the terminal app, not for Shelf.
 set -eu
 
