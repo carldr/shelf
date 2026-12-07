@@ -5,7 +5,11 @@ mod spotify_refresh_token_keychain;
 mod tray_icon_and_window;
 
 pub fn run() {
-    tauri::Builder::default()
+    let builder = tauri::Builder::default();
+    // tauri-nspanel converts the XENEON EDGE shelf window into a non-activating panel.
+    #[cfg(target_os = "macos")]
+    let builder = builder.plugin(tauri_nspanel::init());
+    builder
         .plugin(tauri_plugin_fs::init())
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_os::init())
