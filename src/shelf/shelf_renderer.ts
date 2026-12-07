@@ -244,7 +244,7 @@ export class ShelfRenderer {
    * Set by `request_frames` and cleared when a frame starts. A callback that runs during the layout,
    * such as `on_settled_open_album_change`, can change the shelf after the layout has drawn it.
    */
-  private frames_requested_during_layout = false;
+  private frames_requested_since_frame_start = false;
 
   private constructor(private readonly options: ShelfRendererOptions) {
     this.cover_thumbnail_textures = new ShelfCoverThumbnailTextures(
@@ -428,7 +428,7 @@ export class ShelfRenderer {
    * While the renderer is paused, this does nothing, and `resume` draws the change.
    */
   request_frames(): void {
-    this.frames_requested_during_layout = true;
+    this.frames_requested_since_frame_start = true;
     if (!this.paused) {
       this.application.ticker.start();
     }
@@ -619,11 +619,11 @@ export class ShelfRenderer {
 
   private render_frame(frame_duration_ms: number): void {
     this.layout_start_ms = performance.now();
-    this.frames_requested_during_layout = false;
+    this.frames_requested_since_frame_start = false;
     const shelf_frame_motion = this.lay_out_frame(frame_duration_ms);
     this.layout_end_ms = performance.now();
     // Pixi still renders this frame and calls the later listeners; the ticker then requests no next frame.
-    if (is_shelf_frame_still(shelf_frame_motion) && !this.frames_requested_during_layout) {
+    if (is_shelf_frame_still(shelf_frame_motion) && !this.frames_requested_since_frame_start) {
       this.application.ticker.stop();
     }
   }
