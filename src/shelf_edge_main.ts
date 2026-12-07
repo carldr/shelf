@@ -92,7 +92,10 @@ let shelf_edge_touch_momentum_frame_id: number | null = null;
 let touch_scrolling_track_list: HTMLElement | null | undefined;
 /** What the horizontal drag of the current touch moves, found at its Down. The momentum after the touch keeps it. */
 let touch_horizontal_drag_target: ShelfEdgeHorizontalDragTarget = "shelf";
-/** How far the current touch dragged the open settings panel to the right. Past 40 px, the panel closes. */
+/**
+ * How far the current touch dragged the open settings panel to the right.
+ * Past `SHELF_EDGE_SETTINGS_PANEL_SWIPE_TO_CLOSE_DISTANCE_PX`, the panel closes.
+ */
 let touch_rightward_drag_distance_on_settings_panel = 0;
 
 /**
