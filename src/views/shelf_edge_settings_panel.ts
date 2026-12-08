@@ -10,6 +10,8 @@ export interface ShelfEdgeSettingsPanelOptions {
   /** Opens the popup on the main display on the Settings view. */
   on_open_spotify_settings: () => void;
   on_quit: () => void;
+  /** Receives each click on the settings icon, in the panel or on the layer that closes it. */
+  on_settings_panel_interaction: () => void;
 }
 
 /** What a horizontal drag from a point on the Edge shelf view moves. */
@@ -129,6 +131,8 @@ export function create_shelf_edge_settings_panel(
     settings_icon_button.setAttribute("aria-expanded", String(open));
   };
 
+  // The icon, the dismiss layer and the panel are all in the host, so one listener receives each of their clicks.
+  panel_host_element.addEventListener("click", options.on_settings_panel_interaction);
   settings_icon_button.addEventListener("click", () => set_panel_open(true));
   dismiss_layer_element.addEventListener("click", () => set_panel_open(false));
   refresh_button.addEventListener("click", options.on_refresh_library);

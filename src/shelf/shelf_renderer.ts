@@ -82,6 +82,8 @@ export interface ShelfRendererOptions {
   /** Produces the album's cover thumbnail, or null when it has none. */
   load_cover_thumbnail_bitmap: (saved_album: SavedAlbum) => Promise<ImageBitmap | null>;
   on_album_click: (saved_album: SavedAlbum) => void;
+  /** Receives a click that opens an album other than the open centre album, before the album opens. */
+  on_spine_click: () => void;
   /** Receives true when the centre album opens, and false when it closes. */
   on_centre_album_open_change: (centre_album_open: boolean) => void;
   /** Receives the open album once it is fully open and the shelf is still, and null when that ends. */
@@ -551,6 +553,7 @@ export class ShelfRenderer {
       this.options.on_album_click(this.saved_albums[clicked_album_index]);
       return;
     }
+    this.options.on_spine_click();
     this.open_album_at_index(clicked_album_index);
   }
 

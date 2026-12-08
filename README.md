@@ -109,13 +109,20 @@ When the shelf opens, the album of Spotify's current track is open in the middle
 A green bar on the ledge marks it while it plays. On the back of the album, a green bar marks the playing track.
 If that album is not on the shelf, or nothing plays, the shelf stays where you left it with no album open.
 
+While the shelf is open, it follows what Spotify plays: when a track of another album starts to play, the shelf moves to that album.
+A pause, or a pause and a resume of the same album, does not move the shelf.
+A scroll, a drag, a swipe, a click on a spine, Put CD away or a sort change starts browsing: the shelf stays where you put it.
+30 seconds after the last of these, the shelf goes back to the current album, playing or paused, and follows again.
+A click on the open album or on a track does not start browsing. The shelf follows the album that you play.
+
 ### On a XENEON EDGE
 
 While a Corsair XENEON EDGE is attached, Shelf also shows a second shelf on it, full screen and above the macOS menu bar.
 The Edge shelf keeps its own position. It has no toolbar, so the CDs use the full height of the screen.
 A mouse click on the Edge shelf works as on the popup, and the app you type in keeps the keyboard.
-The Edge shelf follows what Spotify plays: when a track of another album starts to play, the shelf moves to that album. While you touch, click or scroll the Edge shelf, it stays where you put it. 30 seconds after you stop, it goes back to the current album, playing or paused, and follows again.
-A pause, or a pause and a resume of the same album, does not move the Edge shelf.
+The Edge shelf follows what Spotify plays by the same rule as the popup shelf.
+A tap on a spine, a drag, a flick, a swipe, or a tap on the settings icon or in the settings panel starts browsing.
+A tap on the open album or on a track does not. When the Edge shelf goes back to the current album, it also closes the settings panel.
 Without a connected Spotify account and without demo mode, the Edge shows "Connect Spotify in Shelf's menu bar window."
 
 The settings icon at the top right of the Edge shelf opens the settings panel from the right.
@@ -199,7 +206,7 @@ src/                                   TypeScript frontend
     album_back_track_list_layout.ts    Track row height for 15, 18 and more tracks
     shelf_spine_label.ts               Spine label fitting and contrast
     shelf_cover_texture_cache.ts       Full cover textures, most recent first
-    shelf_edge_now_playing_follow.ts   When the XENEON EDGE shelf moves to the now-playing album
+    shelf_now_playing_follow.ts        When the popup shelf and the XENEON EDGE shelf move to the now-playing album
     shelf_edge_touch_gesture_recogniser.ts  Turns XENEON EDGE touches into taps, drags, flicks and swipes
     shelf_frame_stillness.ts           Whether the next frame draws the same picture, so the renderer stops drawing
     vertical_scroll_gesture_gate.ts    Lets one trackpad swipe or wheel turn act once

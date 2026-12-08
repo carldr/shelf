@@ -34,6 +34,8 @@ export interface ShelfWindowViewHooks {
   listen_to_window_events(): Promise<unknown>[];
   /** Runs after every listener is ready and before the snapshot request. */
   before_state_snapshot?: () => Promise<void>;
+  /** Runs after the shelf view shows a new album list from a library broadcast. */
+  after_album_list_reset?: () => void;
   /** True for a window whose new shelf view opens the now-playing album in the middle when it first shows albums. */
   open_now_playing_album_in_new_shelf_view?: boolean;
 }
@@ -72,6 +74,7 @@ export class ShelfWindowAppState {
       const shelf_view = this.view_hooks.get_shelf_view();
       if (shelf_view) {
         this.show_albums_in_shelf_view(shelf_view, library_state);
+        this.view_hooks.after_album_list_reset?.();
       }
     }
   }

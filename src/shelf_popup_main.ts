@@ -14,6 +14,7 @@ import {
   send_shelf_app_state_request_without_reply,
 } from "./app_state/shelf_window_app_state_connection";
 import { ShelfWindowVisibilityReporter } from "./app_state/shelf_window_visibility_reporter";
+import { ShelfNowPlayingFollowController } from "./shelf/shelf_now_playing_follow";
 import type { SpotifyNowPlayingTrack } from "./spotify/spotify_now_playing_poller";
 import { create_shelf_view, type ShelfView } from "./views/shelf_view";
 import { render_spotify_connection_view } from "./views/spotify_connection_view";
@@ -37,6 +38,15 @@ let shown_shelf_popup_view: "shelf_view" | "spotify_connection_view" | null = nu
 /** The user opened Settings from the shelf view. Done, Connect and Try the demo close it. */
 let spotify_settings_requested = false;
 let shelf_popup_visible = false;
+
+/** While the popup shows, moves its shelf to the album Spotify plays, and back to it after the user stops browsing. */
+const shelf_popup_now_playing_follow_controller = new ShelfNowPlayingFollowController({
+  now_ms: Date.now,
+  set_timeout: (callback, delay_ms) => setTimeout(callback, delay_ms),
+  clear_timeout: (timeout_handle) => clearTimeout(timeout_handle),
+  bring_album_to_middle_and_open: (spotify_album_id) => void shelf_view?.bring_album_to_middle_and_open(spotify_album_id),
+  close_edge_settings_panel: () => shelf_view?.close_edge_settings_panel(),
+});
 
 document.addEventListener("keydown", (keyboard_event) => {
   if (keyboard_event.key === "Escape") {
@@ -125,6 +135,9 @@ function create_popup_shelf_view(library_state: ShelfLibraryState): Promise<Shel
         spotify_settings_requested = true;
         show_spotify_connection_view();
       },
+      on_browse_interaction: () => shelf_popup_now_playing_follow_controller.note_browse_interaction(),
+      on_album_play_requested: (saved_album) =>
+        shelf_popup_now_playing_follow_controller.start_following(saved_album.spotify_album_id),
     }),
   );
 }
@@ -132,6 +145,7 @@ function create_popup_shelf_view(library_state: ShelfLibraryState): Promise<Shel
 /**
  * Resumes drawing and opens the album of the current track in the middle.
  * If that album is not in the library, or no track plays, the shelf keeps its position and closes the centre album.
+ * The shelf then follows the album of the current track.
  */
 async function show_shelf_popup_contents(): Promise<void> {
   if (!shelf_view || shelf_view_root.hidden) {
@@ -148,6 +162,7 @@ async function show_shelf_popup_contents(): Promise<void> {
   if (!polled_now_playing_track || !shelf_view.jump_to_album(polled_now_playing_track.spotify_album_id)) {
     shelf_view.close_centre_album();
   }
+  shelf_popup_now_playing_follow_controller.start_following(polled_now_playing_track?.spotify_album_id ?? null);
 }
 
 /** A change of the start-at-login setting alone does not draw the view again, so text typed in the form stays. */
@@ -168,10 +183,28 @@ function apply_shelf_account_state(account_state: ShelfAccountState): void {
   }
 }
 
-/** While the popup is hidden, the shelf is set at once, so a click on the tray icon opens it ready. */
+/**
+ * While the popup shows, a new album that starts to play moves the shelf to it, unless the user browses the shelf.
+ * While the popup is hidden, the shelf is set at once, so a click on the tray icon opens it ready.
+ */
 function apply_now_playing_track(now_playing_track: SpotifyNowPlayingTrack | null): void {
-  if (!shelf_popup_visible) {
+  if (shelf_popup_visible) {
+    shelf_popup_now_playing_follow_controller.apply_now_playing_track(now_playing_track);
+  } else {
     shelf_view?.show_now_playing_album_at_once(now_playing_track?.spotify_album_id ?? null);
+  }
+}
+
+/**
+ * A library change sets a new album list, so the shelf opens the current album again.
+ * While the popup shows, it does so only while the shelf follows. While the popup is hidden, it does so at once.
+ */
+function open_current_album_after_album_list_reset(): void {
+  const current_album_id = shelf_window_app_state.now_playing_track?.spotify_album_id ?? null;
+  if (!shelf_popup_visible) {
+    shelf_view?.show_now_playing_album_at_once(current_album_id);
+  } else if (current_album_id && shelf_popup_now_playing_follow_controller.is_following()) {
+    shelf_view?.bring_album_to_middle_and_open(current_album_id);
   }
 }
 
@@ -181,6 +214,7 @@ const shelf_window_app_state = new ShelfWindowAppState(shelf_app_state_request_c
   get_shelf_view: () => shelf_view,
   show_view_for_current_state,
   apply_now_playing_track,
+  after_album_list_reset: open_current_album_after_album_list_reset,
   apply_shelf_account_state,
   listen_to_window_events: () => [
     listen("shelf_popup_shown", () => {
@@ -195,8 +229,11 @@ const shelf_window_app_state = new ShelfWindowAppState(shelf_app_state_request_c
     }),
     listen("shelf_popup_hidden", () => {
       shelf_popup_visible = false;
+      const current_album_id = shelf_window_app_state.now_playing_track?.spotify_album_id ?? null;
+      // The hidden shelf shows the current album, so it follows again, and a pending return is cancelled.
+      shelf_popup_now_playing_follow_controller.start_following(current_album_id);
       // The shelf is set now as the next showing will set it, so it does not change in view when the window opens.
-      shelf_view?.show_now_playing_album_at_once(shelf_window_app_state.now_playing_track?.spotify_album_id ?? null);
+      shelf_view?.show_now_playing_album_at_once(current_album_id);
       shelf_view?.pause();
       shelf_popup_visibility_reporter.set_window_shown(false);
     }),

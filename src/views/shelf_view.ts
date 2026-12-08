@@ -25,6 +25,11 @@ export interface ShelfViewOptions {
   on_open_settings: () => void;
   on_quit: () => void;
   on_album_click: (saved_album: SavedAlbum) => void;
+  /**
+   * Receives each browse interaction: a scroll, a drag, a swipe, a click on a spine, Put CD away, a sort change,
+   * and a click in the Edge settings panel or on its icon. A click that plays an album is no browse interaction.
+   */
+  on_browse_interaction: () => void;
   /** The album's stored tracks and a read of the rest from Spotify, or generated tracks in demo mode. */
   load_album_tracks: (saved_album: SavedAlbum) => AlbumTracksLoad;
   on_track_click: (saved_album: SavedAlbum, album_track: AlbumTrack) => void;
@@ -146,9 +151,10 @@ function connect_popup_toolbar(container: HTMLElement, options: ShelfViewOptions
     sort_order_select.add(new Option(sort_order_label, saved_album_sort_order));
   }
   sort_order_select.value = options.saved_album_sort_order;
-  sort_order_select.addEventListener("change", () =>
-    options.on_sort_order_change(sort_order_select.value as SavedAlbumSortOrder),
-  );
+  sort_order_select.addEventListener("change", () => {
+    options.on_browse_interaction();
+    options.on_sort_order_change(sort_order_select.value as SavedAlbumSortOrder);
+  });
   container.querySelector(".shelf_view_refresh_button")!.addEventListener("click", options.on_refresh_library);
   container.querySelector(".shelf_view_settings_button")!.addEventListener("click", options.on_open_settings);
   container.querySelector(".shelf_view_quit_button")!.addEventListener("click", options.on_quit);
@@ -196,12 +202,18 @@ export async function create_shelf_view(container: HTMLElement, options: ShelfVi
     options.shelf_view_controls === "edge_settings_panel"
       ? create_shelf_edge_settings_panel(canvas_host_element, {
           saved_album_sort_order: options.saved_album_sort_order,
-          on_sort_order_change: options.on_sort_order_change,
+          on_sort_order_change: (saved_album_sort_order) => {
+            options.on_browse_interaction();
+            options.on_sort_order_change(saved_album_sort_order);
+          },
           on_refresh_library: options.on_refresh_library,
           on_open_spotify_settings: options.on_open_settings,
           on_quit: options.on_quit,
+          on_settings_panel_interaction: options.on_browse_interaction,
         })
       : null;
+  // A scroll anywhere on the shelf, its open album or a track list is a browse interaction.
+  canvas_host_element.addEventListener("wheel", options.on_browse_interaction, { capture: true, passive: true });
   const vertical_scroll_gesture_gate = new VerticalScrollGestureGate();
   /** Puts a turned album back at once and closes the centre album, as the Put CD away button does. */
   const put_cd_away = () => {
@@ -267,6 +279,7 @@ export async function create_shelf_view(container: HTMLElement, options: ShelfVi
       : options.load_cover_bitmap,
     load_cover_thumbnail_bitmap: options.load_cover_thumbnail_bitmap,
     on_album_click: options.on_album_click,
+    on_spine_click: options.on_browse_interaction,
     on_centre_album_open_change: (centre_album_open) => {
       if (popup_toolbar_elements) {
         popup_toolbar_elements.put_cd_away_button.disabled = !centre_album_open;
@@ -282,7 +295,10 @@ export async function create_shelf_view(container: HTMLElement, options: ShelfVi
     stress_test_switches: STRESS_TEST_SWITCHES,
   });
 
-  popup_toolbar_elements?.put_cd_away_button.addEventListener("click", put_cd_away);
+  popup_toolbar_elements?.put_cd_away_button.addEventListener("click", () => {
+    options.on_browse_interaction();
+    put_cd_away();
+  });
 
   if (STRESS_TEST_ALBUM_COUNT) {
     run_stress_test_sweep(
@@ -357,9 +373,13 @@ export async function create_shelf_view(container: HTMLElement, options: ShelfVi
       return shelf_edge_settings_panel?.find_horizontal_drag_target(touched_element) ?? "shelf";
     },
     close_edge_settings_panel: () => shelf_edge_settings_panel?.close(),
-    drag_shelf_by: (delta_x) => shelf_renderer.drag_scroll_by(delta_x),
+    drag_shelf_by(delta_x) {
+      options.on_browse_interaction();
+      return shelf_renderer.drag_scroll_by(delta_x);
+    },
     settle_shelf: () => shelf_renderer.snap_to_nearest_album(),
     swipe_vertically_at(swipe_direction, touch_x, touch_y) {
+      options.on_browse_interaction();
       const swiped_element = document.elementFromPoint(touch_x, touch_y);
       if (!swiped_element) {
         return;

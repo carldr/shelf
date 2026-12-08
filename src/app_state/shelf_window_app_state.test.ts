@@ -27,6 +27,7 @@ function create_library_state(
 function create_shelf_window_app_state_with_fakes(
   initial_shown_view: "shelf_view" | "other_view" | null,
   open_now_playing_album_in_new_shelf_view = false,
+  with_after_album_list_reset = false,
 ) {
   let shown_view = initial_shown_view;
   const calls: string[] = [];
@@ -52,6 +53,7 @@ function create_shelf_window_app_state_with_fakes(
       calls.push(`apply_now_playing_track ${now_playing_track?.spotify_album_id ?? null}`),
     listen_to_window_events: () => [],
     open_now_playing_album_in_new_shelf_view,
+    after_album_list_reset: with_after_album_list_reset ? () => calls.push("after_album_list_reset") : undefined,
   };
   const shelf_app_state_request_client = new ShelfAppStateRequestClient(
     "shelf_popup",
@@ -82,6 +84,13 @@ describe("ShelfWindowAppState", () => {
     shelf_window_app_state.shelf_library_state = create_library_state(true);
     shelf_window_app_state.apply_shelf_library_state(create_library_state(true));
     expect(calls).toEqual(["show_sort_order recently_added", "show_albums"]);
+  });
+
+  it("library_change_calls_after_album_list_reset_after_show_albums", () => {
+    const { shelf_window_app_state, calls } = create_shelf_window_app_state_with_fakes("shelf_view", false, true);
+    shelf_window_app_state.shelf_library_state = create_library_state(true);
+    shelf_window_app_state.apply_shelf_library_state(create_library_state(true));
+    expect(calls).toEqual(["show_sort_order recently_added", "show_albums", "after_album_list_reset"]);
   });
 
   it("library_change_with_a_new_sort_order_reaches_the_shelf_view", () => {

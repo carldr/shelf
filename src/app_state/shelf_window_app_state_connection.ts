@@ -62,6 +62,10 @@ export interface ShelfWindowShelfViewOptionsParameters {
   /** Read at each cover and track load, because demo mode can change after the shelf view starts. */
   is_demo_mode_enabled: () => boolean;
   on_open_settings: () => void;
+  /** Receives each browse interaction on the shelf view. */
+  on_browse_interaction: () => void;
+  /** Receives the album of each play request, from a click on the open album or on a track row. */
+  on_album_play_requested: (saved_album: SavedAlbum) => void;
 }
 
 /** Shelf view options that send each action to `shelf_app_state`, and load covers and tracks for the current mode. */
@@ -77,12 +81,17 @@ export function create_shelf_window_shelf_view_options(parameters: ShelfWindowSh
     on_refresh_library: () => send_request({ request_kind: "sync_library" }),
     on_open_settings: parameters.on_open_settings,
     on_quit: quit_shelf,
-    on_album_click: (saved_album) =>
-      send_request({ request_kind: "play_album", spotify_album_id: saved_album.spotify_album_id }),
+    on_album_click: (saved_album) => {
+      parameters.on_album_play_requested(saved_album);
+      send_request({ request_kind: "play_album", spotify_album_id: saved_album.spotify_album_id });
+    },
+    on_browse_interaction: parameters.on_browse_interaction,
     load_album_tracks: (saved_album) =>
       load_album_tracks(saved_album, is_demo_mode_enabled(), shelf_app_state_request_client),
-    on_track_click: (saved_album, album_track) =>
-      send_request({ request_kind: "play_album_track", spotify_album_id: saved_album.spotify_album_id, album_track }),
+    on_track_click: (saved_album, album_track) => {
+      parameters.on_album_play_requested(saved_album);
+      send_request({ request_kind: "play_album_track", spotify_album_id: saved_album.spotify_album_id, album_track });
+    },
     load_cover_bitmap: (saved_album, size_px) =>
       is_demo_mode_enabled()
         ? draw_demo_album_cover_bitmap(saved_album, size_px)
