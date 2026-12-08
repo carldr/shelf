@@ -96,7 +96,7 @@ Shelf appears as an icon in the menu bar, not in the Dock.
 | Click the tray icon | Opens or closes the shelf. |
 | Scroll or swipe sideways | Moves along the shelf. It settles with one album in the middle. While an album is open, the album in the middle opens. |
 | Click a spine, or scroll down over it | Brings that album to the middle and opens it. |
-| Click the open album | Plays it in Spotify from its first track. A click on the album that plays or is paused does nothing. |
+| Click the open album | Plays it in Spotify from its first track. A click on the album that plays or is paused does nothing. So does a click on the album of the track that ▶ on the strip resumes. |
 | Put CD away | Closes the open album, so the shelf shows only spines. |
 | Click ↻ on the open album, or scroll down over it | Turns the album round to show its track list. |
 | Scroll up over the open album | Puts it away. |
@@ -113,15 +113,18 @@ Shelf appears as an icon in the menu bar, not in the Dock.
 
 When the shelf opens, the album of Spotify's current track is open in the middle, playing or paused.
 A green bar on the ledge marks it while it plays. On the back of the album, a green bar marks the playing track.
+If Spotify quit while a track was paused, the album of that track is open, so that ▶ on the strip can resume it.
 If nothing plays, the shelf stays where you left it with no album open.
 
 While the shelf is open, it follows what Spotify plays: when a track of another album starts to play, the shelf moves to that album.
 A pause, or a pause and a resume of the same album, does not move the shelf.
 A scroll, a drag, a swipe, a click on a spine, Put CD away or a sort change starts browsing: the shelf stays where you put it.
 30 seconds after the last of these, the shelf goes back to the current album, playing or paused, and follows again.
+Without a current track, it goes back to the album of the track that ▶ resumes.
 A click on the open album, on a track, on the heart or on a playback button does not start browsing. The shelf follows the album that you play.
 When Spotify plays an album that is not in your library, a CD for it stands in the middle of the shelf, and a following shelf scrolls to it, as to any album.
 A yellow "+" sticker on its spine and cover shows that the album is not in your library. Its cover fades in once Shelf has cached it.
+If Spotify quits while a track of that album is paused, the CD stays, so that ▶ can resume the track.
 If you saved the album in Spotify after the last sync, the CD has no sticker, and Shelf syncs the library to put the album in its place.
 
 While the shelf follows, the bottom third of the current album's cover shows the now-playing strip.
@@ -206,8 +209,9 @@ src/                                   TypeScript frontend
     shelf_app_state_protocol.ts        Events and requests between the owner and the shelf windows
     shelf_app_state_request_client.ts  Sends a shelf window's requests and matches the replies
     shelf_window_visibility_reporter.ts  Counts a shelf window as visible while it shows its shelf view
-    shelf_window_app_state.ts          The library and sync state of one shelf window, and its start
-    shelf_window_app_state_connection.ts  The request client and shelf view options that both shelf windows use
+    shelf_window_app_state.ts          The library, sync and now-playing state of one shelf window, the guest in its list, its strip, and its start
+    shelf_window_app_state_connection.ts  The request client, follow controller and shelf view options that both shelf windows use
+    shelf_album_click_request.ts       Whether a click on the open album plays it, or does nothing because it is the current album
   app_settings_store.ts                app_settings.json
   start_at_login.ts                    Registers or removes the login item
   spotify/
@@ -238,12 +242,15 @@ src/                                   TypeScript frontend
     shelf_now_playing_follow.ts        When the popup shelf and the XENEON EDGE shelf move to the now-playing album
     shelf_edge_touch_gesture_recogniser.ts  Turns XENEON EDGE touches into taps, drags, flicks and swipes
     shelf_frame_stillness.ts           Whether the next frame draws the same picture, so the renderer stops drawing
+    shelf_frame_timing_summary.ts      Frame-time figures for the stress test and the XENEON EDGE touch log
+    shelf_edge_touch_gesture_frame_timing_recorder.ts  Writes one line of frame times for each XENEON EDGE touch gesture
     vertical_scroll_gesture_gate.ts    Lets one trackpad swipe or wheel turn act once
     shelf_cover_thumbnail_textures.ts  Thumbnail textures for every album
   views/
     shelf_view.ts                      Shelf, with a toolbar in the popup or a settings panel on the XENEON EDGE
     shelf_edge_settings_panel.ts       The XENEON EDGE shelf's settings icon and panel
     shelf_now_playing_strip.ts         The track, artists, progress, heart and playback buttons over the open cover
+    shelf_now_playing_track_like_toggle.ts  The heart's state: a tap changes it at once, and Spotify's answer and the broadcast end the change
     spotify_connection_view.ts         First-run screen and Settings
   demo/                                Generated demo library, covers and track lists
 src-tauri/src/                         Rust
