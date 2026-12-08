@@ -7,7 +7,10 @@ import { convert_spotify_saved_album_item, type SavedAlbum } from "./saved_album
  */
 export interface GuestAlbum extends SavedAlbum {
   is_guest_album: true;
-  /** True once the cover cache holds the guest's cover. Until then the guest shows a neutral insert and spine. */
+  /**
+   * True once the cover cache holds the guest's cover. Until then the guest shows a neutral insert and spine.
+   * When the cover cache fails, it is also true, and `cover_image_url` is null, so the shelves read no cover file.
+   */
   guest_cover_cached: boolean;
   /** Whether the user saved the album in Spotify after the last sync. Null until Shelf checks. */
   saved_in_spotify_library_since_sync: boolean | null;
@@ -15,6 +18,11 @@ export interface GuestAlbum extends SavedAlbum {
 
 export function is_guest_album(saved_album: SavedAlbum): saved_album is GuestAlbum {
   return (saved_album as Partial<GuestAlbum>).is_guest_album === true;
+}
+
+/** A guest album whose cover the cache does not hold yet. It shows a neutral insert, so Shelf reads no cover file for it. */
+export function is_uncached_guest_album(saved_album: SavedAlbum): boolean {
+  return is_guest_album(saved_album) && !saved_album.guest_cover_cached;
 }
 
 /**

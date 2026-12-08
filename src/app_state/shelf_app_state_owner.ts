@@ -77,10 +77,10 @@ export interface ShelfAppStateOwnerDependencies {
     spotify_web_api_client: ShelfSpotifyWebApiClient,
     previous_saved_albums_library: SavedAlbumsLibrary | null,
     on_progress: (sync_progress: SavedAlbumsSyncProgress) => void,
-    kept_cover_image_urls: readonly string[],
+    read_kept_cover_image_urls: () => readonly string[],
   ) => Promise<SavedAlbumsLibrary>;
-  /** Caches the guest album's cover through the cover cache, and returns the guest with its cover cached and its colour. */
-  cache_guest_album_cover: (guest_album: GuestAlbum) => Promise<GuestAlbum>;
+  /** Caches the guest album's cover through the cover cache, and returns the fields that change: the flag and the colour. */
+  cache_guest_album_cover: (guest_album: GuestAlbum) => Promise<Pick<GuestAlbum, "guest_cover_cached" | "cover_dominant_colour">>;
   /**
    * Plays the album from `start_spotify_track_uri`, or from its first track when that is null,
    * `start_position_ms` into that track.
@@ -163,6 +163,8 @@ export class ShelfAppStateOwner {
   /** The error from the start of the token session, shown on the Spotify connection view. */
   private connection_status_message: string | null = null;
   private library_sync_in_progress = false;
+  /** A sync request that arrived during a sync. One more sync runs when the current one ends. */
+  private library_sync_requested_during_sync = false;
   private library_sync_progress_text = "";
   /** The result of the last sync. */
   private sync_status_text = "";
@@ -473,12 +475,12 @@ export class ShelfAppStateOwner {
    */
   private cache_guest_album_cover_and_check_spotify_library(guest_album: GuestAlbum): void {
     this.owner_dependencies.cache_guest_album_cover(guest_album).then(
-      (cached_guest_album) =>
-        this.update_current_guest_album(guest_album.spotify_album_id, {
-          guest_cover_cached: cached_guest_album.guest_cover_cached,
-          cover_dominant_colour: cached_guest_album.cover_dominant_colour,
-        }),
-      (cover_error) => console.warn(`Shelf could not cache the cover of the guest album ${guest_album.spotify_album_id}`, cover_error),
+      (guest_album_cover_changes) => this.update_current_guest_album(guest_album.spotify_album_id, guest_album_cover_changes),
+      (cover_error) => {
+        console.warn(`Shelf could not cache the cover of the guest album ${guest_album.spotify_album_id}`, cover_error);
+        // The cover attempt is over. Without a cover URL, the shelves read no file and end a cover fade.
+        this.update_current_guest_album(guest_album.spotify_album_id, { guest_cover_cached: true, cover_image_url: null });
+      },
     );
     const spotify_web_api_client = this.connected_spotify_account?.spotify_web_api_client;
     if (!spotify_web_api_client) {
@@ -504,7 +506,9 @@ export class ShelfAppStateOwner {
    */
   private update_current_guest_album(
     spotify_album_id: string,
-    guest_album_changes: Partial<Pick<GuestAlbum, "guest_cover_cached" | "cover_dominant_colour" | "saved_in_spotify_library_since_sync">>,
+    guest_album_changes: Partial<
+      Pick<GuestAlbum, "guest_cover_cached" | "cover_dominant_colour" | "cover_image_url" | "saved_in_spotify_library_since_sync">
+    >,
   ): boolean {
     const current_guest_album = this.now_playing_guest_album;
     if (current_guest_album?.spotify_album_id !== spotify_album_id) {
@@ -722,8 +726,13 @@ export class ShelfAppStateOwner {
     };
   }
 
+  /** Syncs the library. A request during a sync runs one more sync when the current one ends, so that it sees later changes. */
   private async sync_library(): Promise<void> {
-    if (!this.connected_spotify_account || this.library_sync_in_progress) {
+    if (!this.connected_spotify_account) {
+      return;
+    }
+    if (this.library_sync_in_progress) {
+      this.library_sync_requested_during_sync = true;
       return;
     }
     this.library_sync_in_progress = true;
@@ -739,8 +748,8 @@ export class ShelfAppStateOwner {
               ? `Fetching albums ${sync_progress.completed_count} of ${sync_progress.total_count}`
               : `Caching covers ${sync_progress.completed_count} of ${sync_progress.total_count}`,
           ),
-        // The sync keeps the guest's cover files, so that the shelves can still read them.
-        this.now_playing_guest_album?.cover_image_url ? [this.now_playing_guest_album.cover_image_url] : [],
+        // The sync keeps the cover files of the guest when it deletes files, so that the shelves can still read them.
+        () => (this.now_playing_guest_album?.cover_image_url ? [this.now_playing_guest_album.cover_image_url] : []),
       );
       sync_status_text = `Synced ${new Date(this.saved_albums_library.synced_at).toLocaleString()}`;
     } catch (sync_error) {
@@ -752,6 +761,10 @@ export class ShelfAppStateOwner {
     this.update_now_playing_guest_album_and_broadcast_change();
     this.broadcast_library_state();
     this.broadcast_sync_state();
+    if (this.library_sync_requested_during_sync) {
+      this.library_sync_requested_during_sync = false;
+      void this.sync_library();
+    }
   }
 
   /** Keeps the text for a shelf window that asks for the state during the sync, and broadcasts it. */

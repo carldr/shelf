@@ -106,7 +106,7 @@ function create_owner_with_fakes(fake_overrides: Partial<ShelfAppStateOwnerDepen
     load_saved_albums_library: async () => create_fresh_saved_albums_library([]),
     sync_saved_albums_library: async () => create_fresh_saved_albums_library([]),
     // The cover cache does not answer unless a test gives its own fake.
-    cache_guest_album_cover: () => new Promise<GuestAlbum>(() => {}),
+    cache_guest_album_cover: () => new Promise<never>(() => {}),
     play_spotify_album: async () => {},
     apply_start_at_login_setting: async () => {},
     delete_spotify_refresh_token: async () => {},
@@ -229,23 +229,26 @@ describe("ShelfAppStateOwner", () => {
     );
   });
 
-  it("second_sync_request_during_sync_does_nothing", async () => {
-    let finish_sync: () => void = () => {};
-    let sync_call_count = 0;
+  it("sync_requests_during_a_sync_run_one_more_sync_after_it", async () => {
+    const finish_sync_calls: (() => void)[] = [];
     const { owner, send_request } = create_owner_with_fakes({
       sync_saved_albums_library: async () => {
-        sync_call_count += 1;
-        await new Promise<void>((resolve) => (finish_sync = resolve));
+        await new Promise<void>((resolve) => finish_sync_calls.push(resolve));
         return create_fresh_saved_albums_library([]);
       },
     });
     await owner.start();
     const first_sync = send_request("shelf_popup", { request_kind: "sync_library" }).handled;
-    const second_sync = send_request("shelf_edge", { request_kind: "sync_library" }).handled;
-    await second_sync;
-    finish_sync();
+    await send_request("shelf_edge", { request_kind: "sync_library" }).handled;
+    await send_request("shelf_popup", { request_kind: "sync_library" }).handled;
+    expect(finish_sync_calls).toHaveLength(1);
+    finish_sync_calls[0]();
     await first_sync;
-    expect(sync_call_count).toBe(1);
+    await settle_promises();
+    expect(finish_sync_calls).toHaveLength(2);
+    finish_sync_calls[1]();
+    await settle_promises();
+    expect(finish_sync_calls).toHaveLength(2);
   });
 
   it("poller_runs_while_any_shelf_window_is_visible", async () => {
@@ -772,11 +775,7 @@ describe("ShelfAppStateOwner", () => {
       create_spotify_web_api_client: () =>
         create_spotify_web_api_client_with_player([false], create_player_state_of_guest_album_with_cover(), null)
           .spotify_web_api_client,
-      cache_guest_album_cover: async (guest_album) => ({
-        ...guest_album,
-        guest_cover_cached: true,
-        cover_dominant_colour: "#336699",
-      }),
+      cache_guest_album_cover: async () => ({ guest_cover_cached: true, cover_dominant_colour: "#336699" }),
     });
     await owner.start();
     await send_request("shelf_popup", { request_kind: "poll_now_playing" }).handled;
@@ -821,9 +820,9 @@ describe("ShelfAppStateOwner", () => {
     const { owner, send_request, broadcast_events } = create_owner_with_fakes({
       load_saved_albums_library: async () => create_fresh_saved_albums_library([LIBRARY_ALBUM]),
       create_spotify_web_api_client: () => fake_client.spotify_web_api_client,
-      cache_guest_album_cover: async (guest_album) => {
+      cache_guest_album_cover: async () => {
         await new Promise<void>((resolve) => (finish_cover_cache = resolve));
-        return { ...guest_album, guest_cover_cached: true, cover_dominant_colour: "#336699" };
+        return { guest_cover_cached: true, cover_dominant_colour: "#336699" };
       },
     });
     await owner.start();
@@ -835,14 +834,61 @@ describe("ShelfAppStateOwner", () => {
     expect(last_now_playing_broadcast.now_playing_guest_album).toBeNull();
   });
 
+  it("guest_whose_cover_cannot_be_cached_ends_its_cover_attempt_without_a_cover", async () => {
+    const { owner, send_request, broadcast_events } = create_owner_with_fakes({
+      create_spotify_web_api_client: () =>
+        create_spotify_web_api_client_with_player([false], create_player_state_of_guest_album_with_cover(), null)
+          .spotify_web_api_client,
+      cache_guest_album_cover: async () => {
+        throw new Error("Cover download failed (404)");
+      },
+    });
+    const original_console_warn = console.warn;
+    console.warn = () => {};
+    try {
+      await owner.start();
+      await send_request("shelf_popup", { request_kind: "poll_now_playing" }).handled;
+      await settle_promises();
+    } finally {
+      console.warn = original_console_warn;
+    }
+    const last_guest_album = now_playing_guest_album_changes(broadcast_events).at(-1)!;
+    expect(last_guest_album.guest_cover_cached).toBe(true);
+    expect(last_guest_album.cover_image_url).toBeNull();
+  });
+
+  it("guest_that_appears_during_a_sync_keeps_its_cover", async () => {
+    const fake_client = create_spotify_web_api_client_with_player([false]);
+    const player_states: (SpotifyPlayerState | null)[] = [null, create_player_state_of_guest_album_with_cover()];
+    fake_client.spotify_web_api_client.get_json_or_null = async <ResponseBody>() =>
+      (player_states.shift() ?? null) as ResponseBody;
+    let finish_sync: () => void = () => {};
+    let kept_cover_image_urls_at_deletion: readonly string[] = [];
+    const { owner, send_request } = create_owner_with_fakes({
+      create_spotify_web_api_client: () => fake_client.spotify_web_api_client,
+      sync_saved_albums_library: async (_spotify_web_api_client, _previous_library, _on_progress, read_kept_cover_image_urls) => {
+        await new Promise<void>((resolve) => (finish_sync = resolve));
+        kept_cover_image_urls_at_deletion = read_kept_cover_image_urls();
+        return create_fresh_saved_albums_library([]);
+      },
+    });
+    await owner.start();
+    await send_request("shelf_popup", { request_kind: "poll_now_playing" }).handled;
+    const sync = send_request("shelf_popup", { request_kind: "sync_library" }).handled;
+    await send_request("shelf_popup", { request_kind: "poll_now_playing" }).handled;
+    finish_sync();
+    await sync;
+    expect(kept_cover_image_urls_at_deletion).toEqual(["https://i.scdn.co/image/ab67616d0000b273guest"]);
+  });
+
   it("sync_keeps_the_guest_cover", async () => {
     const sync_kept_cover_image_urls: (readonly string[])[] = [];
     const { owner, send_request } = create_owner_with_fakes({
       create_spotify_web_api_client: () =>
         create_spotify_web_api_client_with_player([false], create_player_state_of_guest_album_with_cover())
           .spotify_web_api_client,
-      sync_saved_albums_library: async (_spotify_web_api_client, _previous_library, _on_progress, kept_cover_image_urls) => {
-        sync_kept_cover_image_urls.push(kept_cover_image_urls);
+      sync_saved_albums_library: async (_spotify_web_api_client, _previous_library, _on_progress, read_kept_cover_image_urls) => {
+        sync_kept_cover_image_urls.push(read_kept_cover_image_urls());
         return create_fresh_saved_albums_library([]);
       },
     });

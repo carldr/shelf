@@ -9,12 +9,17 @@ import {
   Texture,
   UPDATE_PRIORITY,
 } from "pixi.js";
-import { is_guest_album, shows_not_in_library_mark } from "../library/guest_album";
+import { is_uncached_guest_album, shows_not_in_library_mark } from "../library/guest_album";
 import type { SavedAlbum } from "../library/saved_album";
 import {
   carry_album_index_values_into_next_album_list,
   compute_scroll_x_after_album_list_change,
 } from "./shelf_album_list_change";
+import {
+  carry_centre_cover_fade_base_into_album_list_change,
+  keeps_centre_cover_fade_base_after_frame,
+  type ShelfCentreCoverFadeBase,
+} from "./shelf_centre_cover_fade_base";
 import { ShelfCoverTextureCache } from "./shelf_cover_texture_cache";
 import { ShelfCoverThumbnailTextures } from "./shelf_cover_thumbnail_textures";
 import { is_shelf_frame_still, type ShelfFrameMotion } from "./shelf_frame_stillness";
@@ -243,7 +248,17 @@ export class ShelfRenderer {
   /** The index of `now_playing_spotify_album_id` in `saved_albums`, or -1 when that album is not there. */
   private now_playing_album_index = -1;
   private album_indexes_by_spotify_album_id = new Map<string, number>();
-  private readonly cover_texture_cache = new ShelfCoverTextureCache(() => this.request_frames());
+  private readonly cover_texture_cache = new ShelfCoverTextureCache(
+    () => this.request_frames(),
+    // A frame ends the fade base when no full cover will come. An uncached guest keeps its base and needs no frame:
+    // its load ends without a texture on each frame, so a frame here would keep the shelf drawing.
+    (cover_key) => {
+      const saved_album = this.saved_albums_by_spotify_album_id.get(cover_key);
+      if (this.centre_cover_fade_base?.spotify_album_id === cover_key && saved_album && !is_uncached_guest_album(saved_album)) {
+        this.request_frames();
+      }
+    },
+  );
   private readonly cover_thumbnail_textures: ShelfCoverThumbnailTextures;
   private saved_albums_by_spotify_album_id = new Map<string, SavedAlbum>();
   /** When the album in the middle became the one in the middle, for the full-cover delay. */
@@ -254,13 +269,8 @@ export class ShelfRenderer {
   private readonly open_amounts_by_album_index = new Map<number, number>();
   private jewel_case_overlay_texture: Texture = Texture.WHITE;
   private not_in_library_mark_texture: Texture = Texture.WHITE;
-  /**
-   * The cover that the open centre album shows under its fading full cover, in place of its thumbnail, after
-   * `replace_albums_keeping_centre_album` put another record there: the full cover of the record before it,
-   * or null for `NEUTRAL_COVER_FACE_COLOUR`. So a new guest's cover fades in over the old guest's cover.
-   * It is kept by album id, and is forgotten once the full cover has faded in or the album closes.
-   */
-  private centre_cover_fade_base: { spotify_album_id: string; cover_texture: Texture | null } | null = null;
+  /** See `ShelfCentreCoverFadeBase`. A null texture shows `NEUTRAL_COVER_FACE_COLOUR`. */
+  private centre_cover_fade_base: ShelfCentreCoverFadeBase<Texture> | null = null;
   private spine_label_font_size = 11;
   private spine_label_texts_by_album_index: (SpineLabelTexts | undefined)[] = [];
   private saved_albums: readonly SavedAlbum[] = [];
@@ -402,42 +412,15 @@ export class ShelfRenderer {
       this.scroll_target_x = compute_next_scroll_x(this.scroll_target_x);
       // The middle album keeps its focus, so its full cover does not wait `FULL_COVER_LOAD_DELAY_MS` again.
       this.focused_album_index = find_closed_album_index_at(this.scroll_x + view_width / 2, saved_albums.length, this.shelf_geometry);
-      this.keep_previous_cover_under_changed_centre_album(previous_open_centre_album, saved_albums[this.focused_album_index] ?? null);
+      this.centre_cover_fade_base = carry_centre_cover_fade_base_into_album_list_change(
+        this.centre_cover_fade_base,
+        previous_open_centre_album,
+        saved_albums[this.focused_album_index] ?? null,
+        (spotify_album_id) => this.cover_texture_cache.get_loaded(spotify_album_id),
+      );
     }
     this.clamp_scroll_target();
     this.request_frames();
-  }
-
-  /**
-   * When the open centre album holds another record than before, keeps the previous record's full cover under it,
-   * as `centre_cover_fade_base` describes. Another record is another album, or a guest whose cover the cache now holds.
-   * A cover that is still under an unfinished fade stays, so a new guest's cover fades in over the old guest's cover.
-   */
-  private keep_previous_cover_under_changed_centre_album(
-    previous_open_centre_album: SavedAlbum | null,
-    next_centre_album: SavedAlbum | null,
-  ): void {
-    if (!previous_open_centre_album || !next_centre_album) {
-      return;
-    }
-    const guest_cover_arrived =
-      is_guest_album(previous_open_centre_album) &&
-      is_guest_album(next_centre_album) &&
-      !previous_open_centre_album.guest_cover_cached &&
-      next_centre_album.guest_cover_cached;
-    if (previous_open_centre_album.spotify_album_id === next_centre_album.spotify_album_id && !guest_cover_arrived) {
-      return;
-    }
-    const unfinished_cover_fade_base =
-      this.centre_cover_fade_base?.spotify_album_id === previous_open_centre_album.spotify_album_id
-        ? this.centre_cover_fade_base
-        : null;
-    this.centre_cover_fade_base = {
-      spotify_album_id: next_centre_album.spotify_album_id,
-      cover_texture: unfinished_cover_fade_base
-        ? unfinished_cover_fade_base.cover_texture
-        : this.cover_texture_cache.get_loaded(previous_open_centre_album.spotify_album_id),
-    };
   }
 
   /**
@@ -1010,13 +993,50 @@ export class ShelfRenderer {
     display.not_in_library_cover_mark.visible = cover_is_visible && display.shows_not_in_library_mark;
     const cover_fade_base =
       this.centre_cover_fade_base?.spotify_album_id === saved_album.spotify_album_id ? this.centre_cover_fade_base : null;
-    if (!cover_is_visible) {
+    if (cover_is_visible) {
+      this.position_cover_faces(
+        display,
+        album_index,
+        open_amount,
+        drawn_spine_width,
+        drawn_cover_width,
+        full_cover_load_delay_passed,
+        cover_fade_base,
+      );
+    } else {
       display.full_cover_opacity = 0;
-      if (cover_fade_base) {
-        this.centre_cover_fade_base = null;
-      }
-      return;
     }
+    if (
+      cover_fade_base &&
+      !keeps_centre_cover_fade_base_after_frame({
+        cover_visible: cover_is_visible,
+        full_cover_faded_in: display.full_cover_opacity === 1,
+        covers_enabled: !this.options.stress_test_switches?.without_covers,
+        album_is_uncached_guest: is_uncached_guest_album(saved_album),
+        full_cover_load_ended_without_texture: this.cover_texture_cache.has_load_ended_without_texture(
+          saved_album.spotify_album_id,
+        ),
+      })
+    ) {
+      this.centre_cover_fade_base = null;
+    }
+  }
+
+  /**
+   * Places the cover thumbnail, the full cover and the cover sticker of an album whose cover shows.
+   * With a fade base, the base takes the place of the thumbnail.
+   */
+  private position_cover_faces(
+    display: ShelfAlbumDisplay,
+    album_index: number,
+    open_amount: number,
+    drawn_spine_width: number,
+    drawn_cover_width: number,
+    full_cover_load_delay_passed: boolean,
+    cover_fade_base: ShelfCentreCoverFadeBase<Texture> | null,
+  ): void {
+    const { cover_size } = this.shelf_geometry;
+    const saved_album = this.saved_albums[album_index];
     const covers_enabled = !this.options.stress_test_switches?.without_covers;
     const brightness = TURNING_COVER_MINIMUM_BRIGHTNESS + (1 - TURNING_COVER_MINIMUM_BRIGHTNESS) * open_amount;
     const lit_tint = scale_colour_brightness(0xffffff, brightness);
@@ -1071,9 +1091,6 @@ export class ShelfRenderer {
     );
     if (display.full_cover_opacity > FADED_IN_FULL_COVER_OPACITY_THRESHOLD) {
       display.full_cover_opacity = 1;
-      if (cover_fade_base) {
-        this.centre_cover_fade_base = null;
-      }
     }
     display.full_cover_face.visible = true;
     display.full_cover_face.texture = full_cover_texture;

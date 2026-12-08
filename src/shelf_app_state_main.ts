@@ -27,10 +27,8 @@ const shelf_app_state_owner = new ShelfAppStateOwner({
   load_saved_albums_library,
   sync_saved_albums_library,
   cache_guest_album_cover: async (guest_album) => ({
-    ...(await cache_one_album_cover(guest_album)),
-    is_guest_album: true,
     guest_cover_cached: true,
-    saved_in_spotify_library_since_sync: guest_album.saved_in_spotify_library_since_sync,
+    cover_dominant_colour: (await cache_one_album_cover(guest_album)).cover_dominant_colour,
   }),
   play_spotify_album: async (spotify_album_uri, spotify_web_api_client, start_spotify_track_uri, start_position_ms) =>
     play_spotify_album(

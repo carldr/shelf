@@ -88,19 +88,19 @@ export async function load_cached_album_cover_thumbnail_bitmap(saved_album: Save
 /**
  * Downloads each album's cover once into the covers directory, writes its thumbnail, and samples
  * its dominant colour. Covers already on disk are not downloaded again. Files that no saved album
- * uses are deleted, except the files of `kept_cover_image_urls`. Returns the albums with
+ * uses are deleted, except the files of the URLs that `read_kept_cover_image_urls` returns. Returns the albums with
  * `cover_dominant_colour` filled in where a cover exists.
  */
 export async function cache_album_covers(
   saved_albums: readonly SavedAlbum[],
   on_progress: (cached_cover_count: number, total_cover_count: number) => void = () => {},
-  kept_cover_image_urls: readonly string[] = [],
+  read_kept_cover_image_urls: () => readonly string[] = () => [],
 ): Promise<SavedAlbum[]> {
   await mkdir(ALBUM_COVERS_DIRECTORY_NAME, { baseDir: BaseDirectory.AppData, recursive: true });
-  await delete_unused_cover_files([
-    ...saved_albums.flatMap((saved_album) => (saved_album.cover_image_url ? [saved_album.cover_image_url] : [])),
-    ...kept_cover_image_urls,
-  ]);
+  await delete_unused_cover_files(
+    saved_albums.flatMap((saved_album) => (saved_album.cover_image_url ? [saved_album.cover_image_url] : [])),
+    read_kept_cover_image_urls,
+  );
 
   const albums_with_colours = [...saved_albums];
   let next_album_index = 0;
@@ -180,7 +180,15 @@ async function download_largest_cover_image(cover_image_url: string): Promise<Ui
   return new Uint8Array(await cover_response.arrayBuffer());
 }
 
-async function delete_unused_cover_files(used_cover_image_urls: readonly string[]): Promise<void> {
+/**
+ * Deletes the files in the covers directory that neither `used_cover_image_urls` nor the kept URLs use.
+ * The kept URLs can change while the deletion runs, for example when a new guest album appears,
+ * so `read_kept_cover_image_urls` is read again just before each file is deleted.
+ */
+async function delete_unused_cover_files(
+  used_cover_image_urls: readonly string[],
+  read_kept_cover_image_urls: () => readonly string[],
+): Promise<void> {
   const used_cover_file_names = new Set(
     used_cover_image_urls.flatMap((cover_image_url) => [
       album_cover_file_name(cover_image_url),
@@ -189,8 +197,20 @@ async function delete_unused_cover_files(used_cover_image_urls: readonly string[
   );
   const cover_directory_entries = await readDir(ALBUM_COVERS_DIRECTORY_NAME, { baseDir: BaseDirectory.AppData });
   for (const cover_directory_entry of cover_directory_entries) {
-    if (cover_directory_entry.isFile && !used_cover_file_names.has(cover_directory_entry.name)) {
+    if (!cover_directory_entry.isFile || used_cover_file_names.has(cover_directory_entry.name)) {
+      continue;
+    }
+    const kept_cover_file_names = new Set(read_kept_cover_image_urls().flatMap(list_kept_cover_file_names));
+    if (!kept_cover_file_names.has(cover_directory_entry.name)) {
       await remove(`${ALBUM_COVERS_DIRECTORY_NAME}/${cover_directory_entry.name}`, { baseDir: BaseDirectory.AppData });
     }
   }
+}
+
+/**
+ * The files of a kept cover. They include its ".partial" file, because the guest's download can run during the deletion.
+ */
+function list_kept_cover_file_names(cover_image_url: string): string[] {
+  const cover_file_name = album_cover_file_name(cover_image_url);
+  return [cover_file_name, `${cover_file_name}.partial`, album_cover_thumbnail_file_name(cover_image_url)];
 }
