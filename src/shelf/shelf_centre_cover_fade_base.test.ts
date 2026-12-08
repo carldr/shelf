@@ -130,4 +130,19 @@ describe("keeps_centre_cover_fade_base_after_frame", () => {
       }),
     ).toBe(true);
   });
+
+  it("guest_whose_cover_attempt_ended_without_a_cover_drops_the_base_after_its_empty_load", () => {
+    const fade_base = carry_centre_cover_fade_base_into_album_list_change(
+      { spotify_album_id: "b", cover_texture: "cover of a" },
+      guest("b", false),
+      { ...guest("b", true), cover_image_url: null },
+      get_loaded_cover_texture,
+    );
+    expect(fade_base).toEqual({ spotify_album_id: "b", cover_texture: "cover of a" });
+    // The frame that starts the load keeps the base; the frame after the empty load ends it.
+    expect(keeps_centre_cover_fade_base_after_frame(FRAME_DURING_FADE)).toBe(true);
+    expect(
+      keeps_centre_cover_fade_base_after_frame({ ...FRAME_DURING_FADE, full_cover_load_ended_without_texture: true }),
+    ).toBe(false);
+  });
 });

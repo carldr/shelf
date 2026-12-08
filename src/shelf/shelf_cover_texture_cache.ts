@@ -18,7 +18,10 @@ export class ShelfCoverTextureCache {
   /** Map order is use order: the first entry is the least recently used. */
   private readonly cover_textures_by_key = new Map<string, Texture>();
   private readonly pending_cover_keys = new Set<string>();
-  /** Keys whose last load ended without a texture: the album has no cover, or the load failed. */
+  /**
+   * Keys whose last load ended without a texture: the album has no cover, or the load failed.
+   * They start no new load until `clear_loads_ended_without_texture`, so a shelf that draws them stays still.
+   */
   private readonly cover_keys_loaded_without_texture = new Set<string>();
   private texture_size_px = 640;
 
@@ -40,9 +43,14 @@ export class ShelfCoverTextureCache {
     this.destroy();
   }
 
-  /** Whether the last load of `cover_key` ended without a texture, and no load of it runs now. */
+  /** Whether the last load of `cover_key` ended without a texture. Such a key starts no new load until it is cleared. */
   has_load_ended_without_texture(cover_key: string): boolean {
     return this.cover_keys_loaded_without_texture.has(cover_key);
+  }
+
+  /** Lets every key whose load ended without a texture load again. Call it when the album records change. */
+  clear_loads_ended_without_texture(): void {
+    this.cover_keys_loaded_without_texture.clear();
   }
 
   /** Returns the texture if loaded, without starting a load. */
@@ -50,7 +58,10 @@ export class ShelfCoverTextureCache {
     return this.cover_textures_by_key.get(cover_key) ?? null;
   }
 
-  /** Returns the texture if loaded; otherwise starts `load_cover_bitmap` and returns null. */
+  /**
+   * Returns the texture if loaded. Otherwise it starts `load_cover_bitmap` and returns null,
+   * unless the last load of `cover_key` ended without a texture.
+   */
   get_or_start_loading(cover_key: string, load_cover_bitmap: ShelfCoverBitmapLoader): Texture | null {
     const cover_texture = this.cover_textures_by_key.get(cover_key);
     if (cover_texture) {
@@ -58,9 +69,8 @@ export class ShelfCoverTextureCache {
       this.cover_textures_by_key.set(cover_key, cover_texture);
       return cover_texture;
     }
-    if (!this.pending_cover_keys.has(cover_key)) {
+    if (!this.pending_cover_keys.has(cover_key) && !this.cover_keys_loaded_without_texture.has(cover_key)) {
       this.pending_cover_keys.add(cover_key);
-      this.cover_keys_loaded_without_texture.delete(cover_key);
       void this.load_cover_texture(cover_key, load_cover_bitmap);
     }
     return null;

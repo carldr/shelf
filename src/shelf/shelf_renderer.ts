@@ -250,11 +250,9 @@ export class ShelfRenderer {
   private album_indexes_by_spotify_album_id = new Map<string, number>();
   private readonly cover_texture_cache = new ShelfCoverTextureCache(
     () => this.request_frames(),
-    // A frame ends the fade base when no full cover will come. An uncached guest keeps its base and needs no frame:
-    // its load ends without a texture on each frame, so a frame here would keep the shelf drawing.
+    // A frame ends the fade base when no full cover will come. The key then starts no new load, so the frames stop.
     (cover_key) => {
-      const saved_album = this.saved_albums_by_spotify_album_id.get(cover_key);
-      if (this.centre_cover_fade_base?.spotify_album_id === cover_key && saved_album && !is_uncached_guest_album(saved_album)) {
+      if (this.centre_cover_fade_base?.spotify_album_id === cover_key) {
         this.request_frames();
       }
     },
@@ -436,6 +434,8 @@ export class ShelfRenderer {
       saved_albums.map((saved_album) => [saved_album.spotify_album_id, saved_album]),
     );
     this.cover_thumbnail_textures.load_thumbnails(saved_albums.map((saved_album) => saved_album.spotify_album_id));
+    // A new record can have a cover that the old one lacked, for example a guest whose cover the cache now holds.
+    this.cover_texture_cache.clear_loads_ended_without_texture();
     this.find_now_playing_album_index();
     this.spine_label_texts_by_album_index = [];
     for (const [album_index, display] of this.displays_by_album_index) {
