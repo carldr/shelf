@@ -10,7 +10,11 @@ import {
   type ShelfEdgeHorizontalDragTarget,
   type ShelfEdgeSettingsPanel,
 } from "./shelf_edge_settings_panel";
-import { ShelfNowPlayingStrip, type ShelfNowPlayingStripState } from "./shelf_now_playing_strip";
+import {
+  ShelfNowPlayingStrip,
+  type ShelfNowPlayingPlaybackControlRequestKind,
+  type ShelfNowPlayingStripState,
+} from "./shelf_now_playing_strip";
 
 /**
  * The controls of a shelf view. The popup has a toolbar above the shelf.
@@ -36,6 +40,11 @@ export interface ShelfViewOptions {
    * to show when Spotify refuses. A click on the heart is no browse interaction.
    */
   on_now_playing_track_like_change: (spotify_track_uri: string, track_in_liked_songs: boolean) => Promise<void>;
+  /**
+   * Sends the request of a click on the previous, play-pause or next button of the now-playing strip.
+   * Such a click is no browse interaction.
+   */
+  on_now_playing_playback_control_click: (playback_control_request_kind: ShelfNowPlayingPlaybackControlRequestKind) => void;
   /** The album's stored tracks and a read of the rest from Spotify, or generated tracks in demo mode. */
   load_album_tracks: (saved_album: SavedAlbum) => AlbumTracksLoad;
   on_track_click: (saved_album: SavedAlbum, album_track: AlbumTrack) => void;
@@ -289,6 +298,7 @@ export async function create_shelf_view(container: HTMLElement, options: ShelfVi
   const now_playing_strip = new ShelfNowPlayingStrip(canvas_host_element, {
     on_track_like_change: options.on_now_playing_track_like_change,
     on_track_like_change_refused: show_message,
+    on_playback_control_click: options.on_now_playing_playback_control_click,
   });
 
   const shelf_frame_timings: ShelfFrameTiming[] = [];

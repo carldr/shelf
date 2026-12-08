@@ -103,7 +103,7 @@ export interface ShelfWindowShelfViewOptionsParameters {
   on_browse_interaction: () => void;
   /**
    * Receives the album of each play request, from a click on the open album or on a track row.
-   * A click that pauses or resumes the current album is not a play request.
+   * A click on the current album sends no request, and a click on a strip button is not a play request.
    */
   on_album_play_requested: (saved_album: SavedAlbum) => void;
   /**
@@ -111,9 +111,9 @@ export interface ShelfWindowShelfViewOptionsParameters {
    * The window shows the now-playing strip for that track at once.
    */
   show_provisional_now_playing_strip: (saved_album: SavedAlbum) => void;
-  /** The current track, playing or paused, as the window last received it. A click on its album pauses or resumes it. */
+  /** The current track, playing or paused, as the window last received it. A click on its album does nothing. */
   get_now_playing_track: () => SpotifyNowPlayingTrack | null;
-  /** The last paused track, as the window last received it. Without a current track, a click on its album resumes it. */
+  /** The last paused track, as the window last received it. A click on its album does nothing. */
   get_resumable_paused_track: () => ShelfResumablePausedTrack | null;
 }
 
@@ -136,14 +136,17 @@ export function create_shelf_window_shelf_view_options(parameters: ShelfWindowSh
         parameters.get_now_playing_track(),
         parameters.get_resumable_paused_track(),
       );
-      // A pause or a resume keeps the shelf following the current album, so only a play changes what it follows.
-      if (album_click_request.request_kind === "play_album") {
-        parameters.on_album_play_requested(saved_album);
-        parameters.show_provisional_now_playing_strip(saved_album);
+      if (!album_click_request) {
+        return;
       }
+      parameters.on_album_play_requested(saved_album);
+      parameters.show_provisional_now_playing_strip(saved_album);
       send_request(album_click_request);
     },
     on_browse_interaction: parameters.on_browse_interaction,
+    // A pause, a resume or a skip keeps the shelf following the current album, so it is no play request.
+    on_now_playing_playback_control_click: (playback_control_request_kind) =>
+      send_request({ request_kind: playback_control_request_kind }),
     // `request`, not `send_request`, so that a refused change rejects with the message to show.
     on_now_playing_track_like_change: (spotify_track_uri, track_in_liked_songs) =>
       shelf_app_state_request_client.request<void>({

@@ -121,6 +121,20 @@ export async function resume_spotify_playback(
   await spotify_web_api_client.send_request("/me/player/play", { method: "PUT" });
 }
 
+/** Skips to the next track in the queue on the active device. */
+export async function skip_spotify_playback_to_next_track(
+  spotify_web_api_client: Pick<SpotifyWebApiClient, "send_request">,
+): Promise<void> {
+  await spotify_web_api_client.send_request("/me/player/next", { method: "POST" });
+}
+
+/** Skips to the previous track in the queue on the active device. */
+export async function skip_spotify_playback_to_previous_track(
+  spotify_web_api_client: Pick<SpotifyWebApiClient, "send_request">,
+): Promise<void> {
+  await spotify_web_api_client.send_request("/me/player/previous", { method: "POST" });
+}
+
 /**
  * Whether Spotify refused the command for a reason other than a free account,
  * for example a pause while playback is already paused.

@@ -5,6 +5,8 @@ import {
   pause_spotify_playback,
   play_spotify_album,
   resume_spotify_playback,
+  skip_spotify_playback_to_next_track,
+  skip_spotify_playback_to_previous_track,
   type SpotifyPlaybackDevice,
 } from "./spotify_album_playback";
 import { SpotifyWebApiError } from "./spotify_web_api_client";
@@ -119,7 +121,7 @@ describe("play_spotify_album", () => {
   });
 });
 
-describe("pause_spotify_playback and resume_spotify_playback", () => {
+describe("pause, resume, next and previous", () => {
   it("pause_and_resume_send_put_without_a_body", async () => {
     const sent_requests: { path: string; method: string | undefined; body: unknown }[] = [];
     const fake_client = {
@@ -133,6 +135,22 @@ describe("pause_spotify_playback and resume_spotify_playback", () => {
     expect(sent_requests).toEqual([
       { path: "/me/player/pause", method: "PUT", body: undefined },
       { path: "/me/player/play", method: "PUT", body: undefined },
+    ]);
+  });
+
+  it("next_and_previous_send_post_without_a_body", async () => {
+    const sent_requests: { path: string; method: string | undefined; body: unknown }[] = [];
+    const fake_client = {
+      send_request: async (path: string, request_init: RequestInit) => {
+        sent_requests.push({ path, method: request_init.method, body: request_init.body });
+        return new Response(null, { status: 204 });
+      },
+    };
+    await skip_spotify_playback_to_next_track(fake_client);
+    await skip_spotify_playback_to_previous_track(fake_client);
+    expect(sent_requests).toEqual([
+      { path: "/me/player/next", method: "POST", body: undefined },
+      { path: "/me/player/previous", method: "POST", body: undefined },
     ]);
   });
 });

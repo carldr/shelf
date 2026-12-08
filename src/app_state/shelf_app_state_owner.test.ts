@@ -668,6 +668,109 @@ describe("ShelfAppStateOwner", () => {
     expect(window_message_texts(window_events)).toEqual(["Spotify refused to play the album."]);
   });
 
+  it("next_and_previous_send_post_and_poll_one_second_later", async () => {
+    const fake_client = create_spotify_web_api_client_with_player([false]);
+    const { owner, send_request, timeout_delays } = create_owner_with_fakes({
+      create_spotify_web_api_client: () => fake_client.spotify_web_api_client,
+    });
+    await owner.start();
+    await send_request("shelf_edge", { request_kind: "skip_to_next_track" }).handled;
+    await send_request("shelf_popup", { request_kind: "skip_to_previous_track" }).handled;
+    expect(fake_client.sent_requests).toEqual([
+      { path: "/me/player/next", method: "POST", body: undefined },
+      { path: "/me/player/previous", method: "POST", body: undefined },
+    ]);
+    expect(timeout_delays).toEqual([1_000, 1_000]);
+  });
+
+  it("premium_required_names_next_and_previous", async () => {
+    const fake_client = create_spotify_web_api_client_with_player([false]);
+    fake_client.spotify_web_api_client.send_request = async () => {
+      throw new SpotifyWebApiError(403, "PREMIUM_REQUIRED", "Premium required");
+    };
+    const { owner, send_request, window_events, timeout_delays } = create_owner_with_fakes({
+      create_spotify_web_api_client: () => fake_client.spotify_web_api_client,
+    });
+    await owner.start();
+    await send_request("shelf_edge", { request_kind: "skip_to_next_track" }).handled;
+    await send_request("shelf_edge", { request_kind: "skip_to_previous_track" }).handled;
+    expect(window_message_texts(window_events)).toEqual([
+      "Shelf needs Spotify Premium to skip to the next track.",
+      "Shelf needs Spotify Premium to skip to the previous track.",
+    ]);
+    expect(timeout_delays).toEqual([]);
+  });
+
+  it("next_refused_for_another_reason_sends_no_message_and_polls_at_once", async () => {
+    const fake_client = create_spotify_web_api_client_with_player([false]);
+    fake_client.spotify_web_api_client.send_request = async () => {
+      throw new SpotifyWebApiError(403, null, "Player command failed: Restriction violated");
+    };
+    let player_read_count = 0;
+    const { get_json_or_null } = fake_client.spotify_web_api_client;
+    fake_client.spotify_web_api_client.get_json_or_null = <ResponseBody>(path: string) => {
+      player_read_count += 1;
+      return get_json_or_null<ResponseBody>(path);
+    };
+    const { owner, send_request, window_events, timeout_delays } = create_owner_with_fakes({
+      create_spotify_web_api_client: () => fake_client.spotify_web_api_client,
+    });
+    await owner.start();
+    await send_request("shelf_edge", { request_kind: "skip_to_next_track" }).handled;
+    expect(window_message_texts(window_events)).toEqual([]);
+    expect(player_read_count).toBe(1);
+    expect(timeout_delays).toEqual([]);
+  });
+
+  it("previous_failure_goes_to_the_requesting_window", async () => {
+    const fake_client = create_spotify_web_api_client_with_player([false]);
+    fake_client.spotify_web_api_client.send_request = async () => {
+      throw new Error("Timeout");
+    };
+    const { owner, send_request, window_events } = create_owner_with_fakes({
+      create_spotify_web_api_client: () => fake_client.spotify_web_api_client,
+    });
+    await owner.start();
+    await send_request("shelf_popup", { request_kind: "skip_to_previous_track" }).handled;
+    expect(window_events.filter((window_event) => window_event.event_name === SHELF_WINDOW_MESSAGE_EVENT)).toEqual([
+      {
+        window_label: "shelf_popup",
+        event_name: SHELF_WINDOW_MESSAGE_EVENT,
+        payload: { message_text: "Spotify could not skip to the previous track: Timeout" },
+      },
+    ]);
+  });
+
+  it("next_and_previous_without_an_account_do_nothing", async () => {
+    let sent_request_count = 0;
+    const { owner, send_request, window_events, timeout_delays } = create_owner_with_fakes({
+      start_access_token_session_from_keychain: async () => null,
+      create_spotify_web_api_client: () => ({
+        get_json: async <ResponseBody>() => ({}) as ResponseBody,
+        get_json_or_null: async () => null,
+        send_request: async () => {
+          sent_request_count += 1;
+          return new Response(null, { status: 204 });
+        },
+      }),
+    });
+    await owner.start();
+    await send_request("shelf_edge", { request_kind: "skip_to_next_track" }).handled;
+    await send_request("shelf_edge", { request_kind: "skip_to_previous_track" }).handled;
+    expect(sent_request_count).toBe(0);
+    expect(window_message_texts(window_events)).toEqual([]);
+    expect(timeout_delays).toEqual([]);
+  });
+
+  it("next_and_previous_in_demo_mode_send_the_demo_notice", async () => {
+    const { owner, send_request, window_events } = create_owner_with_fakes({}, { demo_mode_enabled: true });
+    await owner.start();
+    await send_request("shelf_edge", { request_kind: "skip_to_next_track" }).handled;
+    await send_request("shelf_popup", { request_kind: "skip_to_previous_track" }).handled;
+    const demo_notice_text = "This is the demo library. Connect Spotify in Settings to play your own albums.";
+    expect(window_message_texts(window_events)).toEqual([demo_notice_text, demo_notice_text]);
+  });
+
   it("pause_and_resume_in_demo_mode_send_the_demo_notice", async () => {
     const { owner, send_request, window_events } = create_owner_with_fakes({}, { demo_mode_enabled: true });
     await owner.start();

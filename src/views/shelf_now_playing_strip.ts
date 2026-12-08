@@ -91,22 +91,61 @@ const HEART_SVG = `
     <path d="M12 20.6 10.6 19.3C5.4 14.6 2 11.5 2 7.7 2 4.6 4.4 2.2 7.5 2.2c1.7 0 3.4.8 4.5 2.1 1.1-1.3 2.8-2.1 4.5-2.1 3.1 0 5.5 2.4 5.5 5.5 0 3.8-3.4 6.9-8.6 11.6Z"/>
   </svg>`;
 
+/**
+ * The requests that the previous, play-pause and next buttons send.
+ * Play-pause pauses a playing track and resumes a paused one.
+ */
+export type ShelfNowPlayingPlaybackControlRequestKind =
+  | "skip_to_previous_track"
+  | "pause_playback"
+  | "resume_playback"
+  | "skip_to_next_track";
+
+const PREVIOUS_TRACK_SVG = `
+  <svg viewBox="0 0 24 24" aria-hidden="true">
+    <rect x="5" y="5" width="2.4" height="14" rx="1"/>
+    <path d="M19 5.6v12.8a.8.8 0 0 1-1.25.66L9.2 12.66a.8.8 0 0 1 0-1.32l8.55-6.4A.8.8 0 0 1 19 5.6Z"/>
+  </svg>`;
+
+const NEXT_TRACK_SVG = `
+  <svg viewBox="0 0 24 24" aria-hidden="true">
+    <rect x="16.6" y="5" width="2.4" height="14" rx="1"/>
+    <path d="M5 5.6v12.8a.8.8 0 0 0 1.25.66l8.55-6.4a.8.8 0 0 0 0-1.32L6.25 4.94A.8.8 0 0 0 5 5.6Z"/>
+  </svg>`;
+
+/** Play-pause holds both marks. The strip's paused class shows the play mark, and otherwise the pause mark shows. */
+const PLAY_AND_PAUSE_SVGS = `
+  <svg class="shelf_now_playing_strip_play_mark" viewBox="0 0 24 24" aria-hidden="true">
+    <path d="M7 4.6v14.8a1 1 0 0 0 1.52.85l11.6-7.4a1 1 0 0 0 0-1.7L8.52 3.75A1 1 0 0 0 7 4.6Z"/>
+  </svg>
+  <svg class="shelf_now_playing_strip_pause_mark" viewBox="0 0 24 24" aria-hidden="true">
+    <rect x="5.5" y="4.5" width="4.4" height="15" rx="1.2"/>
+    <rect x="14.1" y="4.5" width="4.4" height="15" rx="1.2"/>
+  </svg>`;
+
 export interface ShelfNowPlayingStripOptions {
   /** Adds the track to Liked Songs or removes it. Rejects with the message to show when Spotify refuses. */
   on_track_like_change: (spotify_track_uri: string, track_in_liked_songs: boolean) => Promise<void>;
   /** Receives the message of a refused like or unlike. */
   on_track_like_change_refused: (error_message: string) => void;
+  /** Sends the request of a click on the previous, play-pause or next button. */
+  on_playback_control_click: (playback_control_request_kind: ShelfNowPlayingPlaybackControlRequestKind) => void;
 }
 
 /** The heart grows and settles back over this time when a click likes the track. */
 const HEART_LIKE_POP_DURATION_MS = 240;
 
+/** A playback button shrinks and settles back over this time when a click reaches it. */
+const PLAYBACK_CONTROL_PRESS_DURATION_MS = 180;
+
 /**
  * The now-playing strip: an HTML layer over the bottom third of the settled open cover. It shows the track name,
- * the artists, a heart with the Liked Songs state, and a progress bar with the elapsed time and the duration.
+ * the artists, a heart with the Liked Songs state, a progress bar, and the previous, play-pause and next buttons
+ * between the elapsed time and the duration.
  *
  * The strip takes no pointer input, so a click or a tap on it reaches the shelf canvas as one on the open album.
- * Only the heart takes clicks. A click on it likes or unlikes the track, and the heart changes at once.
+ * Only the heart and the three playback buttons take clicks. A click on the heart likes or unlikes the track,
+ * and the heart changes at once. Play-pause shows the play state of the last broadcast.
  * A Web Animations API transform moves the progress bar, and a timer changes the elapsed time once a second.
  * Neither makes the shelf renderer draw.
  */
@@ -116,6 +155,7 @@ export class ShelfNowPlayingStrip {
   private readonly track_name_text_element = document.createElement("span");
   private readonly track_artists_element = document.createElement("div");
   private readonly heart_button = document.createElement("button");
+  private readonly play_pause_button: HTMLButtonElement;
   private readonly progress_fill_element = document.createElement("div");
   private readonly elapsed_time_element = document.createElement("span");
   private readonly duration_element = document.createElement("span");
@@ -155,17 +195,30 @@ export class ShelfNowPlayingStrip {
     this.progress_fill_element.className = "shelf_now_playing_strip_progress_fill";
     progress_bar.appendChild(this.progress_fill_element);
 
-    const times = document.createElement("div");
-    times.className = "shelf_now_playing_strip_times";
-    const elapsed_group = document.createElement("span");
-    elapsed_group.className = "shelf_now_playing_strip_elapsed";
-    const pause_mark = document.createElement("span");
-    pause_mark.className = "shelf_now_playing_strip_pause_mark";
-    pause_mark.setAttribute("aria-label", "Paused");
-    elapsed_group.append(pause_mark, this.elapsed_time_element);
-    times.append(elapsed_group, this.duration_element);
+    const playback_row = document.createElement("div");
+    playback_row.className = "shelf_now_playing_strip_playback_row";
+    this.elapsed_time_element.className = "shelf_now_playing_strip_elapsed_time";
+    this.duration_element.className = "shelf_now_playing_strip_duration";
+    const playback_controls = document.createElement("div");
+    playback_controls.className = "shelf_now_playing_strip_playback_controls";
+    const previous_track_button = this.create_playback_control_button(
+      PREVIOUS_TRACK_SVG,
+      "Previous track",
+      () => "skip_to_previous_track",
+    );
+    this.play_pause_button = this.create_playback_control_button(PLAY_AND_PAUSE_SVGS, "Pause", () =>
+      this.strip_state?.is_playing ? "pause_playback" : "resume_playback",
+    );
+    this.play_pause_button.classList.add("shelf_now_playing_strip_play_pause");
+    const next_track_button = this.create_playback_control_button(
+      NEXT_TRACK_SVG,
+      "Next track",
+      () => "skip_to_next_track",
+    );
+    playback_controls.append(previous_track_button, this.play_pause_button, next_track_button);
+    playback_row.append(this.elapsed_time_element, playback_controls, this.duration_element);
 
-    this.strip_element.append(heading_row, progress_bar, times);
+    this.strip_element.append(heading_row, progress_bar, playback_row);
     host_element.appendChild(this.strip_element);
   }
 
@@ -212,6 +265,9 @@ export class ShelfNowPlayingStrip {
     this.track_artists_element.textContent = strip_state.track_artist_names;
     this.duration_element.textContent = format_album_track_duration(strip_state.track_duration_ms);
     this.show_track_in_liked_songs(strip_state);
+    const play_pause_label = strip_state.is_playing ? "Pause" : "Play";
+    this.play_pause_button.title = play_pause_label;
+    this.play_pause_button.setAttribute("aria-label", play_pause_label);
     // The name scroll starts again only for a new name or size, so a poll does not jump it back to its start.
     const track_name_key = `${strip_state.track_name}\n${settled_open_album.cover_size}`;
     if (track_name_key !== this.shown_track_name_key) {
@@ -280,6 +336,41 @@ export class ShelfNowPlayingStrip {
         );
       },
     );
+  }
+
+  /**
+   * A button that sends the request `choose_request_kind` gives at the click, and shrinks for a moment.
+   * A `click` listener, because an Edge tap reaches the button only as `HTMLElement.click()`, which has no pressed state.
+   */
+  private create_playback_control_button(
+    button_svg: string,
+    button_label: string,
+    choose_request_kind: () => ShelfNowPlayingPlaybackControlRequestKind,
+  ): HTMLButtonElement {
+    const playback_control_button = document.createElement("button");
+    playback_control_button.type = "button";
+    playback_control_button.className = "shelf_now_playing_strip_playback_control";
+    playback_control_button.innerHTML = button_svg;
+    playback_control_button.title = button_label;
+    playback_control_button.setAttribute("aria-label", button_label);
+    playback_control_button.addEventListener("click", () => {
+      if (!this.strip_state) {
+        return;
+      }
+      this.play_playback_control_press(playback_control_button);
+      this.strip_options.on_playback_control_click(choose_request_kind());
+    });
+    return playback_control_button;
+  }
+
+  private play_playback_control_press(playback_control_button: HTMLButtonElement): void {
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      return;
+    }
+    playback_control_button.animate([{ transform: "scale(0.82)" }, { transform: "scale(1)" }], {
+      duration: PLAYBACK_CONTROL_PRESS_DURATION_MS,
+      easing: "ease-out",
+    });
   }
 
   /** Shows the heart of the strip state that the strip has now, which can differ from the one at the click. */

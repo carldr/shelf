@@ -11,6 +11,8 @@ import {
   is_spotify_playback_command_refused,
   pause_spotify_playback,
   resume_spotify_playback,
+  skip_spotify_playback_to_next_track,
+  skip_spotify_playback_to_previous_track,
 } from "../spotify/spotify_album_playback";
 import {
   check_spotify_library_contains_uris,
@@ -125,14 +127,16 @@ const NOW_PLAYING_POLL_AFTER_CHANGE_DELAY_MS = 1_000;
 /** A poll that the pointer on the tray icon starts serves a showing within this time, and blocks another such poll. */
 const HOVER_NOW_PLAYING_POLL_REUSE_MS = 2_500;
 
-/** A play, pause or resume that the owner sends to Spotify. */
-type SpotifyPlaybackCommandKind = "play_album" | "pause" | "resume";
+/** A play, pause, resume or skip that the owner sends to Spotify. */
+type SpotifyPlaybackCommandKind = "play_album" | "pause" | "resume" | "next_track" | "previous_track";
 
 /** Names the command in a playback error message. */
 const FAILED_ACTION_TEXT_BY_SPOTIFY_PLAYBACK_COMMAND_KIND: Record<SpotifyPlaybackCommandKind, string> = {
   play_album: "play the album",
   pause: "pause",
   resume: "resume",
+  next_track: "skip to the next track",
+  previous_track: "skip to the previous track",
 };
 
 const DEMO_PLAYBACK_NOTICE_TEXT = "This is the demo library. Connect Spotify in Settings to play your own albums.";
@@ -273,6 +277,14 @@ export class ShelfAppStateOwner {
       case "resume_playback":
         return this.send_spotify_playback_command(request.window_label, "resume", (connected_spotify_account) =>
           this.resume_or_play_current_track_again(connected_spotify_account),
+        );
+      case "skip_to_next_track":
+        return this.send_spotify_playback_command(request.window_label, "next_track", (connected_spotify_account) =>
+          skip_spotify_playback_to_next_track(connected_spotify_account.spotify_web_api_client),
+        );
+      case "skip_to_previous_track":
+        return this.send_spotify_playback_command(request.window_label, "previous_track", (connected_spotify_account) =>
+          skip_spotify_playback_to_previous_track(connected_spotify_account.spotify_web_api_client),
         );
       case "load_album_tracks":
         return this.read_remaining_album_tracks(request.spotify_album_id, request.start_offset);
@@ -526,9 +538,9 @@ export class ShelfAppStateOwner {
   }
 
   /**
-   * Sends a play, pause or resume to Spotify, and polls 1 s later.
+   * Sends a play, pause, resume or skip to Spotify, and polls 1 s later.
    * A playback error and the demo notice go to the window that asked.
-   * When Spotify refuses a pause or a resume, the window's state was old, so the owner polls at once and sends no message.
+   * When Spotify refuses a pause, a resume or a skip, the window's state was old, so the owner polls at once and sends no message.
    */
   private async send_spotify_playback_command(
     window_label: ShelfWindowLabel,

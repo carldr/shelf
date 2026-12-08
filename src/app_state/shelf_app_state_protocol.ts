@@ -45,7 +45,7 @@ export interface ShelfNowPlayingState {
   now_playing_track_in_liked_songs: boolean | null;
   /**
    * The last paused track. It stays after the Spotify player is gone, for example after Spotify quits,
-   * so that a click on its album resumes it. A track that plays clears it.
+   * so that play-pause on the strip resumes it. A track that plays clears it.
    * It is not the current track: the follow rule does not use it.
    */
   resumable_paused_track: ShelfResumablePausedTrack | null;
@@ -105,7 +105,9 @@ export type ShelfAppStateRequestBody =
   | { request_kind: "like_track"; spotify_track_uri: string }
   | { request_kind: "unlike_track"; spotify_track_uri: string }
   | { request_kind: "pause_playback" }
-  | { request_kind: "resume_playback" };
+  | { request_kind: "resume_playback" }
+  | { request_kind: "skip_to_next_track" }
+  | { request_kind: "skip_to_previous_track" };
 
 export type ShelfAppStateRequest = { request_id: string; window_label: ShelfWindowLabel } & ShelfAppStateRequestBody;
 

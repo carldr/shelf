@@ -71,12 +71,18 @@ The shelf shows the now-playing strip only while the shelf follows and the curre
 - **Size:** the bottom third of the cover: about 235 px on the Edge and about 210 px in the popup. The type is large enough to read across a desk. The exact layout is the designer's call.
 - **Track name:** one line. A name wider than the strip scrolls sideways in a loop, with a pause at each end.
 - **Artists:** one line, separated by commas, cut with an ellipsis.
-- **Progress bar:** the elapsed time and the duration. It moves smoothly between polls. While the track is paused, the bar stands still and the strip shows a pause mark.
+- **Progress bar:** the elapsed time and the duration. It moves smoothly between polls. While the track is paused, the bar stands still and play-pause shows ▶.
 - **Heart:** filled when the track is in the user's Liked Songs, empty when not. A tap toggles it at once, then sends the change to Spotify. If Spotify refuses the change, the heart shows its state from before the tap, and the shelf shows the error message.
 
-### Tap on the playing album
+### Playback buttons, and a tap on the playing album
 
-- A tap on the cover of the playing album, outside the heart, pauses playback. A tap on the paused current album plays it again from the same place.
+This section replaces the first design, in which a tap on the playing album paused it. (User's decision, 2026-12-08.)
+
+- **Buttons:** the strip shows previous track ⏮, play-pause and next track ⏭ between the elapsed time and the duration. Each button is a touch target of at least 44 px, in the strip's label colour.
+- **Previous and next** send `POST /me/player/previous` and `POST /me/player/next`.
+- **Play-pause** shows ⏸ while the track plays and ▶ while it is paused. It sends `PUT /me/player/pause`, or `PUT /me/player/play` with no body. When the resume answers 404, Shelf plays the album of the resumable paused track from that track and position, which starts Spotify.
+- Each button polls now-playing 1 s after its command. A tap on a button keeps the shelf following.
+- A tap on the cover of the current album, playing or paused, or of the resumable paused album, does nothing. It never starts the album again.
 - Taps on other albums play them from track 1, as now.
 
 ### Decisions after review (2026-12-08)

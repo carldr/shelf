@@ -59,7 +59,7 @@ export class ShelfWindowAppState {
   now_playing_track: SpotifyNowPlayingTrack | null = null;
   /** Whether the current track is in Liked Songs. Null while unknown, or without a track. */
   now_playing_track_in_liked_songs: boolean | null = null;
-  /** The last paused track, kept after the Spotify player is gone. A click on its album resumes it. */
+  /** The last paused track, kept after the Spotify player is gone. A click on its album does nothing. */
   resumable_paused_track: ShelfResumablePausedTrack | null = null;
   /**
    * The strip state of an album that a click just played, before the poll reads the player.

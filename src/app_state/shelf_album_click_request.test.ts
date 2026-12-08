@@ -52,29 +52,22 @@ function resumable_paused_track(spotify_album_id: string): ShelfResumablePausedT
 }
 
 describe("choose_album_click_request", () => {
-  it("click_on_the_playing_album_pauses", () => {
-    expect(choose_album_click_request(album("a1"), track("a1", true), null)).toEqual({ request_kind: "pause_playback" });
+  it("click_on_the_playing_album_does_nothing", () => {
+    expect(choose_album_click_request(album("a1"), track("a1", true), null)).toBeNull();
   });
 
-  it("click_on_the_paused_current_album_resumes", () => {
-    expect(choose_album_click_request(album("a1"), track("a1", false), null)).toEqual({ request_kind: "resume_playback" });
+  it("click_on_the_paused_current_album_does_nothing", () => {
+    expect(choose_album_click_request(album("a1"), track("a1", false), null)).toBeNull();
+  });
+
+  it("click_on_the_album_of_the_resumable_paused_track_does_nothing_without_a_current_track", () => {
+    expect(choose_album_click_request(album("a1"), null, resumable_paused_track("a1"))).toBeNull();
   });
 
   it("click_on_another_album_plays_it", () => {
-    expect(choose_album_click_request(album("a2"), track("a1", true), null)).toEqual({
-      request_kind: "play_album",
-      spotify_album_id: "a2",
-    });
-    expect(choose_album_click_request(album("a2"), null, null)).toEqual({ request_kind: "play_album", spotify_album_id: "a2" });
-  });
-
-  it("click_on_the_album_of_the_resumable_paused_track_resumes_without_a_current_track", () => {
-    expect(choose_album_click_request(album("a1"), null, resumable_paused_track("a1"))).toEqual({
-      request_kind: "resume_playback",
-    });
-    expect(choose_album_click_request(album("a2"), null, resumable_paused_track("a1"))).toEqual({
-      request_kind: "play_album",
-      spotify_album_id: "a2",
-    });
+    const play_album_a2 = { request_kind: "play_album", spotify_album_id: "a2" };
+    expect(choose_album_click_request(album("a2"), track("a1", true), null)).toEqual(play_album_a2);
+    expect(choose_album_click_request(album("a2"), null, null)).toEqual(play_album_a2);
+    expect(choose_album_click_request(album("a2"), null, resumable_paused_track("a1"))).toEqual(play_album_a2);
   });
 });

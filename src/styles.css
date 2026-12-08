@@ -837,13 +837,14 @@ html.shelf_edge_page {
  * The now-playing strip covers the bottom third of the settled open cover, like a printed band on the case.
  * It takes the album's spine colour and label colour, as the back of the album does.
  * Every size is a share of the cover size, so the type reads across a desk on the Edge and in the popup.
- * Only the heart takes clicks: a click elsewhere on the strip reaches the shelf canvas as one on the open album.
+ * Only the heart and the playback buttons take clicks: a click elsewhere on the strip reaches the shelf canvas.
  */
 .shelf_now_playing_strip {
   --now_playing_strip_track_name_font_size: calc(var(--now_playing_strip_cover_size) * 0.066);
   --now_playing_strip_track_artists_font_size: calc(var(--now_playing_strip_cover_size) * 0.04);
   --now_playing_strip_time_font_size: calc(var(--now_playing_strip_cover_size) * 0.03);
   --now_playing_strip_heart_size: calc(var(--now_playing_strip_cover_size) * 0.072);
+  --now_playing_strip_playback_control_size: max(44px, calc(var(--now_playing_strip_cover_size) * 0.088));
   position: absolute;
   z-index: 1;
   display: flex;
@@ -961,33 +962,78 @@ html.shelf_edge_page {
   transform-origin: left center;
 }
 
-.shelf_now_playing_strip_times {
-  display: flex;
-  justify-content: space-between;
-  margin-top: calc(var(--now_playing_strip_cover_size) * 0.014);
+/* The elapsed time and the duration sit at the ends of the bar, with previous, play-pause and next between them. */
+.shelf_now_playing_strip_playback_row {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: center;
+  margin-top: calc(var(--now_playing_strip_cover_size) * 0.006);
   font-size: var(--now_playing_strip_time_font_size);
   font-weight: 500;
   font-variant-numeric: tabular-nums;
   line-height: 1.2;
+}
+
+.shelf_now_playing_strip_elapsed_time,
+.shelf_now_playing_strip_duration {
   opacity: 0.8;
 }
 
-.shelf_now_playing_strip_elapsed {
+.shelf_now_playing_strip_duration {
+  justify-self: end;
+}
+
+.shelf_now_playing_strip_playback_controls {
   display: flex;
   align-items: center;
-  gap: 0.4em;
+  gap: calc(var(--now_playing_strip_cover_size) * 0.016);
 }
 
-/* Two bars before the elapsed time, shown only while the track is paused. The bar then dims. */
-.shelf_now_playing_strip_pause_mark {
-  display: none;
-  width: 0.24em;
-  height: 0.78em;
-  border-left: 0.22em solid currentColor;
-  border-right: 0.22em solid currentColor;
+/* Each button is a touch target of at least 44 px. Only the mark shows, in the label colour. */
+.shelf_now_playing_strip_playback_control {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: var(--now_playing_strip_playback_control_size);
+  height: var(--now_playing_strip_playback_control_size);
+  padding: 0;
+  border: none;
+  border-radius: 50%;
+  background: none;
+  color: inherit;
+  pointer-events: auto;
 }
 
+.shelf_now_playing_strip_playback_control:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: -2px;
+}
+
+.shelf_now_playing_strip_playback_control svg {
+  width: calc(var(--now_playing_strip_cover_size) * 0.05);
+  height: calc(var(--now_playing_strip_cover_size) * 0.05);
+  fill: currentColor;
+  pointer-events: none;
+  transition: transform 90ms ease-out;
+}
+
+/* Play-pause is the main control, so its mark is larger. */
+.shelf_now_playing_strip_play_pause svg {
+  width: calc(var(--now_playing_strip_cover_size) * 0.064);
+  height: calc(var(--now_playing_strip_cover_size) * 0.064);
+}
+
+.shelf_now_playing_strip_playback_control:active svg {
+  transform: scale(0.86);
+}
+
+/* Play-pause shows the pause mark while the track plays, and the play mark while it is paused. */
+.shelf_now_playing_strip_play_mark,
 .shelf_now_playing_strip_paused .shelf_now_playing_strip_pause_mark {
+  display: none;
+}
+
+.shelf_now_playing_strip_paused .shelf_now_playing_strip_play_mark {
   display: block;
 }
 

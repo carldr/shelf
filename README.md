@@ -18,7 +18,7 @@ The idea comes from the Spine Music wall display.
 - macOS 11 or later. The code builds on Windows and Linux, but only macOS is tested.
 - Rust 1.90 or later, and the Xcode Command Line Tools.
 - Node.js 22.12 or later, and pnpm.
-- A Spotify account. Playing, pausing and resuming albums from Shelf needs Spotify Premium; browsing the shelf does not.
+- A Spotify account. Playing, pausing, resuming and skipping tracks from Shelf needs Spotify Premium; browsing the shelf does not.
 
 You can try Shelf without a Spotify account: click **Try the demo** on the first screen.
 The demo shows 240 made-up albums with generated covers.
@@ -96,13 +96,15 @@ Shelf appears as an icon in the menu bar, not in the Dock.
 | Click the tray icon | Opens or closes the shelf. |
 | Scroll or swipe sideways | Moves along the shelf. It settles with one album in the middle. While an album is open, the album in the middle opens. |
 | Click a spine, or scroll down over it | Brings that album to the middle and opens it. |
-| Click the open album | Plays it in Spotify. Click it again while it plays: it pauses. Click it again while it is paused: it resumes from the same place. If Spotify quit while it was paused, Shelf starts Spotify and plays the same track from the same place. |
+| Click the open album | Plays it in Spotify from its first track. A click on the album that plays or is paused does nothing. |
 | Put CD away | Closes the open album, so the shelf shows only spines. |
 | Click ↻ on the open album, or scroll down over it | Turns the album round to show its track list. |
 | Scroll up over the open album | Puts it away. |
 | Scroll up over the back of the album | Turns it back to its cover. Over a track list that scrolls, it scrolls the list instead. |
 | Click a track | Plays the album from that track in Spotify. |
 | Click the heart on the now-playing strip | Adds the track to your Liked Songs, or removes it. |
+| Click ⏮ or ⏭ on the now-playing strip | Skips to the previous or the next track. |
+| Click ⏸ or ▶ on the now-playing strip | Pauses the track, or resumes it from the same place. If Spotify quit while it was paused, ▶ starts Spotify and plays the same track from the same place. |
 | Click the small cover on the back | Turns the album back to its cover. |
 | Click another spine, or scroll sideways, while an album shows its back | Puts that album back at once, then opens the clicked spine or scrolls the shelf. |
 | Esc, or click elsewhere | Closes the shelf. |
@@ -117,17 +119,19 @@ While the shelf is open, it follows what Spotify plays: when a track of another 
 A pause, or a pause and a resume of the same album, does not move the shelf.
 A scroll, a drag, a swipe, a click on a spine, Put CD away or a sort change starts browsing: the shelf stays where you put it.
 30 seconds after the last of these, the shelf goes back to the current album, playing or paused, and follows again.
-A click on the open album, on a track or on the heart does not start browsing. The shelf follows the album that you play.
+A click on the open album, on a track, on the heart or on a playback button does not start browsing. The shelf follows the album that you play.
 
 While the shelf follows, the bottom third of the current album's cover shows the now-playing strip.
-The strip shows the track name, the artists, a progress bar with the elapsed time and the length, and a heart.
+The strip shows the track name, the artists, a heart, a progress bar, and the elapsed time and the length.
+Between the two times are three buttons: previous track ⏮, play-pause, and next track ⏭.
+Play-pause shows ⏸ while the track plays and ▶ while it is paused. The strip changes within about a second of a click.
 A filled heart means that the track is in your Liked Songs.
 A click or a tap on the heart adds the track to your Liked Songs or removes it, and the heart changes at once.
 If Spotify refuses the change, the heart changes back and the shelf shows the reason.
 A sign-in from before Shelf could like tracks shows "Reconnect Spotify in Settings to like tracks." Connect Spotify again in Settings.
-A track name too long for the strip scrolls sideways and back. While the track is paused, the bar stops and a pause mark shows.
+A track name too long for the strip scrolls sideways and back. While the track is paused, the bar stops and dims.
 The strip hides while you browse and while the album shows its track list.
-A click on the strip outside the heart acts as a click on the album.
+A click on the strip outside its buttons acts as a click on the album, so it does nothing.
 
 ### On a XENEON EDGE
 
@@ -136,9 +140,9 @@ The Edge shelf keeps its own position. It has no toolbar, so the CDs use the ful
 A mouse click on the Edge shelf works as on the popup, and the app you type in keeps the keyboard.
 The Edge shelf follows what Spotify plays by the same rule as the popup shelf.
 A tap on a spine, a drag, a flick, a swipe, or a tap or swipe on the settings icon or in the settings panel starts browsing.
-A tap on the open album, on a track or on the heart does not. When the Edge shelf goes back to the current album, it also closes the settings panel.
+A tap on the open album, on a track, on the heart or on a playback button does not. When the Edge shelf goes back to the current album, it also closes the settings panel.
 While the Edge shelf follows, it shows the now-playing strip on the current album's cover, as the popup shelf does.
-A tap on the strip outside the heart acts as a tap on the album.
+A tap on the strip outside its buttons acts as a tap on the album, so it does nothing.
 Without a connected Spotify account and without demo mode, the Edge shows "Connect Spotify in Shelf's menu bar window."
 
 The settings icon at the top right of the Edge shelf opens the settings panel from the right.
@@ -206,7 +210,7 @@ src/                                   TypeScript frontend
     spotify_pkce_auth.ts               PKCE sign-in and token requests
     spotify_access_token_session.ts    Access token in memory, background refresh
     spotify_web_api_client.ts          Web API requests, 401 refresh, 429 and 5xx retry
-    spotify_album_playback.ts          Device choice, play, pause and resume
+    spotify_album_playback.ts          Device choice, play, pause, resume and skip
     spotify_library_items.ts           Liked Songs checks and changes through /me/library
     spotify_now_playing_poller.ts      GET /me/player while the shelf is open
   library/
@@ -232,7 +236,7 @@ src/                                   TypeScript frontend
   views/
     shelf_view.ts                      Shelf, with a toolbar in the popup or a settings panel on the XENEON EDGE
     shelf_edge_settings_panel.ts       The XENEON EDGE shelf's settings icon and panel
-    shelf_now_playing_strip.ts         The track, artists, progress and heart over the bottom of the open cover
+    shelf_now_playing_strip.ts         The track, artists, progress, heart and playback buttons over the open cover
     spotify_connection_view.ts         First-run screen and Settings
   demo/                                Generated demo library, covers and track lists
 src-tauri/src/                         Rust
