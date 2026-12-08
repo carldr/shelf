@@ -118,6 +118,13 @@ A scroll, a drag, a swipe, a click on a spine, Put CD away or a sort change star
 30 seconds after the last of these, the shelf goes back to the current album, playing or paused, and follows again.
 A click on the open album or on a track does not start browsing. The shelf follows the album that you play.
 
+While the shelf follows, the bottom third of the current album's cover shows the now-playing strip.
+The strip shows the track name, the artists, a progress bar with the elapsed time and the length, and a heart.
+A filled heart means that the track is in your Liked Songs.
+A track name too long for the strip scrolls sideways and back. While the track is paused, the bar stops and a pause mark shows.
+The strip hides while you browse and while the album shows its track list.
+A click on the strip outside the heart acts as a click on the album.
+
 ### On a XENEON EDGE
 
 While a Corsair XENEON EDGE is attached, Shelf also shows a second shelf on it, full screen and above the macOS menu bar.
@@ -126,6 +133,8 @@ A mouse click on the Edge shelf works as on the popup, and the app you type in k
 The Edge shelf follows what Spotify plays by the same rule as the popup shelf.
 A tap on a spine, a drag, a flick, a swipe, or a tap or swipe on the settings icon or in the settings panel starts browsing.
 A tap on the open album or on a track does not. When the Edge shelf goes back to the current album, it also closes the settings panel.
+While the Edge shelf follows, it shows the now-playing strip on the current album's cover, as the popup shelf does.
+A tap on the strip outside the heart acts as a tap on the album.
 Without a connected Spotify account and without demo mode, the Edge shows "Connect Spotify in Shelf's menu bar window."
 
 The settings icon at the top right of the Edge shelf opens the settings panel from the right.
@@ -207,6 +216,7 @@ src/                                   TypeScript frontend
     shelf_layout.ts                    Spine and cover positions, scrolling, hit testing
     shelf_renderer.ts                  PixiJS drawing of the jewel cases
     shelf_album_spin_layer.ts          The open album turned round in 3D HTML, with its track list
+    overflowing_text_scroll_animation.ts  Scrolls a name too long for its space sideways and back
     album_back_track_list_layout.ts    Track row height for 15, 18 and more tracks
     shelf_spine_label.ts               Spine label fitting and contrast
     shelf_cover_texture_cache.ts       Full cover textures, most recent first
@@ -218,6 +228,7 @@ src/                                   TypeScript frontend
   views/
     shelf_view.ts                      Shelf, with a toolbar in the popup or a settings panel on the XENEON EDGE
     shelf_edge_settings_panel.ts       The XENEON EDGE shelf's settings icon and panel
+    shelf_now_playing_strip.ts         The track, artists, progress and heart over the bottom of the open cover
     spotify_connection_view.ts         First-run screen and Settings
   demo/                                Generated demo library, covers and track lists
 src-tauri/src/                         Rust

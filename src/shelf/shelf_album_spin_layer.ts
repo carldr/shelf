@@ -1,6 +1,7 @@
 import { format_album_track_duration, type AlbumTrack, type AlbumTracksLoad } from "../library/album_tracks";
 import type { SavedAlbum } from "../library/saved_album";
 import { compute_album_back_track_row_layout } from "./album_back_track_list_layout";
+import { start_overflowing_text_scroll_animation } from "./overflowing_text_scroll_animation";
 import { JEWEL_CASE_BACK_COLOUR, JEWEL_CASE_CAP_HEIGHT_RATIO, type SettledOpenAlbum } from "./shelf_renderer";
 import { choose_spine_label_colour, parse_hex_colour } from "./shelf_spine_label";
 import type { VerticalScrollGestureGate } from "./vertical_scroll_gesture_gate";
@@ -11,16 +12,8 @@ const ALBUM_SPIN_DURATION_MS = 400;
 const SPIN_BUTTON_INSET = 8;
 /** The thumbnail on the back, as a share of the cover size. It matches `--album_back_thumbnail_size` in styles.css. */
 const ALBUM_BACK_THUMBNAIL_SIZE_TO_COVER_SIZE_RATIO = 0.13;
-const FALLBACK_SPINE_COLOUR = "#808080";
-/** A long album name scrolls at this speed to show its end, and back. */
-const ALBUM_NAME_SCROLL_SPEED_PX_PER_S = 30;
-/** The album name rests at its start this long between scrolls, and this long before the first one. */
-const ALBUM_NAME_REST_AT_START_MS = 3_000;
-const ALBUM_NAME_FIRST_SCROLL_DELAY_MS = 1_000;
-/** The album name rests at its end this long before it scrolls back. */
-const ALBUM_NAME_REST_AT_END_MS = 1_000;
-/** An end of the album name with text hidden past it fades out over this width. */
-const ALBUM_NAME_FADE_WIDTH = "1.25em";
+/** The spine colour of an album without a sampled cover colour. The now-playing strip uses it too. */
+export const FALLBACK_SPINE_COLOUR = "#808080";
 
 export interface ShelfAlbumSpinLayerOptions {
   host_element: HTMLElement;
@@ -336,64 +329,13 @@ export class ShelfAlbumSpinLayer {
     this.spin_box = spin_box;
   }
 
-  /**
-   * Scrolls an album name too long for the back to show its end, rests, and scrolls back, then repeats.
-   * Each end fades out while text is hidden past it. The animation ends with the stage.
-   */
+  /** Scrolls an album name too long for the back to show its end, and back. The animation ends with the stage. */
   private start_album_name_scroll(): void {
     const album_name = this.spin_stage?.querySelector<HTMLElement>(".shelf_album_back_album_name");
     const album_name_text = album_name?.querySelector<HTMLElement>(".shelf_album_back_album_name_text");
-    if (!album_name || !album_name_text) {
-      return;
+    if (album_name && album_name_text) {
+      start_overflowing_text_scroll_animation(album_name_text, album_name);
     }
-    const overflow_width = album_name.scrollWidth - album_name.clientWidth;
-    if (overflow_width <= 0) {
-      return;
-    }
-    album_name.classList.add("shelf_album_back_album_name_scrolling");
-    const scroll_duration_ms = (overflow_width / ALBUM_NAME_SCROLL_SPEED_PX_PER_S) * 1000;
-    const cycle_duration_ms = ALBUM_NAME_REST_AT_START_MS + 2 * scroll_duration_ms + ALBUM_NAME_REST_AT_END_MS;
-    const scroll_start_offset = ALBUM_NAME_REST_AT_START_MS / cycle_duration_ms;
-    const scroll_end_offset = (ALBUM_NAME_REST_AT_START_MS + scroll_duration_ms) / cycle_duration_ms;
-    const scroll_back_offset =
-      (ALBUM_NAME_REST_AT_START_MS + scroll_duration_ms + ALBUM_NAME_REST_AT_END_MS) / cycle_duration_ms;
-    const timing: KeyframeAnimationOptions = {
-      duration: cycle_duration_ms,
-      iterations: Infinity,
-      // A negative delay shortens the first rest at the start.
-      delay: ALBUM_NAME_FIRST_SCROLL_DELAY_MS - ALBUM_NAME_REST_AT_START_MS,
-    };
-    const at_start = "translateX(0)";
-    const at_end = `translateX(${-overflow_width}px)`;
-    album_name_text.animate(
-      [
-        { transform: at_start, offset: 0 },
-        { transform: at_start, offset: scroll_start_offset, easing: "ease-in-out" },
-        { transform: at_end, offset: scroll_end_offset },
-        { transform: at_end, offset: scroll_back_offset, easing: "ease-in-out" },
-        { transform: at_start, offset: 1 },
-      ],
-      timing,
-    );
-    // At the start only the right end fades; at the end only the left end fades.
-    const fades_at_start = {
-      "--album_back_album_name_left_fade": "0px",
-      "--album_back_album_name_right_fade": ALBUM_NAME_FADE_WIDTH,
-    };
-    const fades_at_end = {
-      "--album_back_album_name_left_fade": ALBUM_NAME_FADE_WIDTH,
-      "--album_back_album_name_right_fade": "0px",
-    };
-    album_name.animate(
-      [
-        { ...fades_at_start, offset: 0 },
-        { ...fades_at_start, offset: scroll_start_offset, easing: "ease-in-out" },
-        { ...fades_at_end, offset: scroll_end_offset },
-        { ...fades_at_end, offset: scroll_back_offset, easing: "ease-in-out" },
-        { ...fades_at_start, offset: 1 },
-      ],
-      timing,
-    );
   }
 
   /** Lists the stored tracks at once, then adds the remaining tracks below them when Spotify returns them. */

@@ -41,7 +41,10 @@ let spotify_settings_requested = false;
 let shelf_popup_visible = false;
 
 /** While the popup shows, moves its shelf to the album Spotify plays, and back to it after the user stops browsing. */
-const shelf_popup_now_playing_follow_controller = create_shelf_window_now_playing_follow_controller(() => shelf_view);
+const shelf_popup_now_playing_follow_controller = create_shelf_window_now_playing_follow_controller(
+  () => shelf_view,
+  (following) => shelf_window_app_state.show_now_playing_strip_in_shelf_view(following),
+);
 
 document.addEventListener("keydown", (keyboard_event) => {
   if (keyboard_event.key === "Escape") {
@@ -116,6 +119,7 @@ async function show_library_view(): Promise<void> {
   shelf_popup_visibility_reporter.set_shelf_view_shown(shown_shelf_popup_view === "shelf_view");
   shelf_view.resume();
   shelf_window_app_state.show_library_in_shelf_view(shelf_view);
+  shelf_window_app_state.show_now_playing_strip_in_shelf_view(shelf_popup_now_playing_follow_controller.is_following());
 }
 
 function create_popup_shelf_view(library_state: ShelfLibraryState): Promise<ShelfView> {
@@ -133,6 +137,10 @@ function create_popup_shelf_view(library_state: ShelfLibraryState): Promise<Shel
       on_browse_interaction: () => shelf_popup_now_playing_follow_controller.note_browse_interaction(),
       on_album_play_requested: (saved_album) =>
         shelf_popup_now_playing_follow_controller.start_following(saved_album.spotify_album_id),
+      show_provisional_now_playing_strip: (saved_album) => {
+        shelf_window_app_state.show_provisional_now_playing_strip(saved_album);
+        shelf_window_app_state.show_now_playing_strip_in_shelf_view(shelf_popup_now_playing_follow_controller.is_following());
+      },
       get_now_playing_track: () => shelf_window_app_state.now_playing_track,
       get_resumable_paused_track: () => shelf_window_app_state.resumable_paused_track,
     }),
@@ -190,6 +198,7 @@ function apply_now_playing_track(now_playing_track: SpotifyNowPlayingTrack | nul
   } else {
     shelf_view?.show_now_playing_album_at_once(now_playing_track?.spotify_album_id ?? null);
   }
+  shelf_window_app_state.show_now_playing_strip_in_shelf_view(shelf_popup_now_playing_follow_controller.is_following());
 }
 
 /**

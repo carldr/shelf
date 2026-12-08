@@ -59,9 +59,13 @@ export function quit_shelf(): void {
   void invoke("quit_shelf_command");
 }
 
-/** A follow controller that moves the window's shelf view, with the real clock and timers. */
+/**
+ * A follow controller that moves the window's shelf view, with the real clock and timers.
+ * `on_following_change` receives each change between following and browsing.
+ */
 export function create_shelf_window_now_playing_follow_controller(
   get_shelf_view: () => ShelfView | null,
+  on_following_change: (following: boolean) => void,
 ): ShelfNowPlayingFollowController {
   return new ShelfNowPlayingFollowController({
     now_ms: Date.now,
@@ -70,6 +74,7 @@ export function create_shelf_window_now_playing_follow_controller(
     bring_album_to_middle_and_open: (spotify_album_id) =>
       void get_shelf_view()?.bring_album_to_middle_and_open(spotify_album_id),
     close_edge_settings_panel: () => get_shelf_view()?.close_edge_settings_panel(),
+    on_following_change,
   });
 }
 
@@ -101,6 +106,11 @@ export interface ShelfWindowShelfViewOptionsParameters {
    * A click that pauses or resumes the current album is not a play request.
    */
   on_album_play_requested: (saved_album: SavedAlbum) => void;
+  /**
+   * Receives the album of a click that plays it from its first track, after `on_album_play_requested`.
+   * The window shows the now-playing strip for that track at once.
+   */
+  show_provisional_now_playing_strip: (saved_album: SavedAlbum) => void;
   /** The current track, playing or paused, as the window last received it. A click on its album pauses or resumes it. */
   get_now_playing_track: () => SpotifyNowPlayingTrack | null;
   /** The last paused track, as the window last received it. Without a current track, a click on its album resumes it. */
@@ -129,6 +139,7 @@ export function create_shelf_window_shelf_view_options(parameters: ShelfWindowSh
       // A pause or a resume keeps the shelf following the current album, so only a play changes what it follows.
       if (album_click_request.request_kind === "play_album") {
         parameters.on_album_play_requested(saved_album);
+        parameters.show_provisional_now_playing_strip(saved_album);
       }
       send_request(album_click_request);
     },

@@ -48,6 +48,7 @@ async function click_album_a1(
 ) {
   const sent_requests: ShelfAppStateRequest[] = [];
   const play_requested_album_ids: string[] = [];
+  const provisional_strip_album_ids: string[] = [];
   let browse_interaction_count = 0;
   const shelf_app_state_request_client = new ShelfAppStateRequestClient(
     "shelf_edge",
@@ -67,6 +68,7 @@ async function click_album_a1(
       browse_interaction_count += 1;
     },
     on_album_play_requested: (saved_album) => play_requested_album_ids.push(saved_album.spotify_album_id),
+    show_provisional_now_playing_strip: (saved_album) => provisional_strip_album_ids.push(saved_album.spotify_album_id),
     get_now_playing_track: () => now_playing_track,
     get_resumable_paused_track: () => resumable_paused_track,
   });
@@ -77,6 +79,7 @@ async function click_album_a1(
   return {
     sent_request_kinds: sent_requests.map((request) => request.request_kind),
     play_requested_album_ids,
+    provisional_strip_album_ids,
     browse_interaction_count,
   };
 }
@@ -87,21 +90,24 @@ describe("create_shelf_window_shelf_view_options", () => {
     expect(pause_click).toEqual({
       sent_request_kinds: ["pause_playback"],
       play_requested_album_ids: [],
+      provisional_strip_album_ids: [],
       browse_interaction_count: 0,
     });
     const resume_click = await click_album_a1(create_now_playing_track_of_album_a1(false), null);
     expect(resume_click).toEqual({
       sent_request_kinds: ["resume_playback"],
       play_requested_album_ids: [],
+      provisional_strip_album_ids: [],
       browse_interaction_count: 0,
     });
   });
 
-  it("click_that_plays_is_a_play_request", async () => {
+  it("click_that_plays_is_a_play_request_and_shows_a_provisional_strip", async () => {
     const play_click = await click_album_a1(null, null);
     expect(play_click).toEqual({
       sent_request_kinds: ["play_album"],
       play_requested_album_ids: ["a1"],
+      provisional_strip_album_ids: ["a1"],
       browse_interaction_count: 0,
     });
   });

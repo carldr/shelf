@@ -684,40 +684,6 @@ html.shelf_edge_page {
   font-weight: 700;
 }
 
-/*
- * A long album name loses its ellipsis while it scrolls, so its end can come into view.
- * Each end fades out over a width that the scroll animation sets, while text is hidden past it.
- * The widths are registered as lengths so that they animate smoothly.
- */
-@property --album_back_album_name_left_fade {
-  syntax: "<length>";
-  inherits: false;
-  initial-value: 0px;
-}
-
-@property --album_back_album_name_right_fade {
-  syntax: "<length>";
-  inherits: false;
-  initial-value: 0px;
-}
-
-.shelf_album_back_album_name_scrolling {
-  --album_back_album_name_fade_mask: linear-gradient(
-    to right,
-    transparent,
-    #000 var(--album_back_album_name_left_fade),
-    #000 calc(100% - var(--album_back_album_name_right_fade)),
-    transparent
-  );
-  text-overflow: clip;
-  -webkit-mask-image: var(--album_back_album_name_fade_mask);
-  mask-image: var(--album_back_album_name_fade_mask);
-}
-
-.shelf_album_back_album_name_scrolling .shelf_album_back_album_name_text {
-  display: inline-block;
-}
-
 .shelf_album_back_artist {
   font-size: var(--album_back_artist_font_size);
   opacity: 0.85;
@@ -831,4 +797,195 @@ html.shelf_edge_page {
   vertical-align: -0.04em;
   background: var(--album_spin_label_colour);
   clip-path: polygon(0 0, 100% 50%, 0 100%);
+}
+
+/*
+ * Text that scrolls in its clip loses its ellipsis, so its end can come into view.
+ * Each end of the clip fades out over a width that the scroll animation sets, while text is hidden past it.
+ * The widths are registered as lengths so that they animate smoothly.
+ */
+@property --overflowing_text_left_fade {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+
+@property --overflowing_text_right_fade {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+
+.overflowing_text_scrolling {
+  --overflowing_text_fade_mask: linear-gradient(
+    to right,
+    transparent,
+    #000 var(--overflowing_text_left_fade),
+    #000 calc(100% - var(--overflowing_text_right_fade)),
+    transparent
+  );
+  text-overflow: clip;
+  -webkit-mask-image: var(--overflowing_text_fade_mask);
+  mask-image: var(--overflowing_text_fade_mask);
+}
+
+.overflowing_text_scrolling > * {
+  display: inline-block;
+}
+
+/*
+ * The now-playing strip covers the bottom third of the settled open cover, like a printed band on the case.
+ * It takes the album's spine colour and label colour, as the back of the album does.
+ * Every size is a share of the cover size, so the type reads across a desk on the Edge and in the popup.
+ * Only the heart takes clicks: a click elsewhere on the strip reaches the shelf canvas as one on the open album.
+ */
+.shelf_now_playing_strip {
+  --now_playing_strip_track_name_font_size: calc(var(--now_playing_strip_cover_size) * 0.066);
+  --now_playing_strip_track_artists_font_size: calc(var(--now_playing_strip_cover_size) * 0.04);
+  --now_playing_strip_time_font_size: calc(var(--now_playing_strip_cover_size) * 0.03);
+  --now_playing_strip_heart_size: calc(var(--now_playing_strip_cover_size) * 0.072);
+  position: absolute;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  box-sizing: border-box;
+  padding: 0 calc(var(--now_playing_strip_cover_size) * 0.055);
+  background: var(--now_playing_strip_spine_colour);
+  box-shadow: 0 -1px 0 color-mix(in srgb, var(--now_playing_strip_label_colour) 14%, transparent);
+  color: var(--now_playing_strip_label_colour);
+  font-family: -apple-system, BlinkMacSystemFont, "Helvetica Neue", sans-serif;
+  pointer-events: none;
+  animation: shelf_now_playing_strip_appear 180ms ease-out;
+}
+
+.shelf_now_playing_strip[hidden] {
+  display: none;
+}
+
+@keyframes shelf_now_playing_strip_appear {
+  from {
+    opacity: 0;
+  }
+}
+
+.shelf_now_playing_strip_heading_row {
+  display: flex;
+  align-items: center;
+  gap: calc(var(--now_playing_strip_cover_size) * 0.03);
+}
+
+.shelf_now_playing_strip_titles {
+  flex: 1;
+  min-width: 0;
+}
+
+.shelf_now_playing_strip_track_name,
+.shelf_now_playing_strip_track_artists {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.shelf_now_playing_strip_track_name {
+  font-size: var(--now_playing_strip_track_name_font_size);
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  line-height: 1.2;
+}
+
+.shelf_now_playing_strip_track_artists {
+  margin-top: calc(var(--now_playing_strip_cover_size) * 0.004);
+  font-size: var(--now_playing_strip_track_artists_font_size);
+  font-weight: 500;
+  line-height: 1.25;
+  opacity: 0.8;
+}
+
+/* The heart is a touch target as tall as the track name and the artists together. Task 5 connects its click. */
+.shelf_now_playing_strip_heart {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: calc(var(--now_playing_strip_heart_size) * 1.5);
+  height: calc(var(--now_playing_strip_heart_size) * 1.5);
+  margin-right: calc(var(--now_playing_strip_heart_size) * -0.25);
+  padding: 0;
+  border: none;
+  border-radius: 50%;
+  background: none;
+  color: inherit;
+  pointer-events: auto;
+}
+
+.shelf_now_playing_strip_heart_unknown {
+  visibility: hidden;
+}
+
+/* A tap reaches the page as a click on the element under the finger, and only HTML elements take it. */
+.shelf_now_playing_strip_heart svg {
+  width: var(--now_playing_strip_heart_size);
+  height: var(--now_playing_strip_heart_size);
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  pointer-events: none;
+}
+
+.shelf_now_playing_strip_heart_liked svg {
+  fill: currentColor;
+}
+
+.shelf_now_playing_strip_progress_bar {
+  height: max(4px, calc(var(--now_playing_strip_cover_size) * 0.008));
+  margin-top: calc(var(--now_playing_strip_cover_size) * 0.032);
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--now_playing_strip_label_colour) 22%, transparent);
+  overflow: hidden;
+}
+
+.shelf_now_playing_strip_progress_fill {
+  height: 100%;
+  background: currentColor;
+  transform-origin: left center;
+}
+
+.shelf_now_playing_strip_times {
+  display: flex;
+  justify-content: space-between;
+  margin-top: calc(var(--now_playing_strip_cover_size) * 0.014);
+  font-size: var(--now_playing_strip_time_font_size);
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.2;
+  opacity: 0.8;
+}
+
+.shelf_now_playing_strip_elapsed {
+  display: flex;
+  align-items: center;
+  gap: 0.4em;
+}
+
+/* Two bars before the elapsed time, shown only while the track is paused. The bar then dims. */
+.shelf_now_playing_strip_pause_mark {
+  display: none;
+  width: 0.24em;
+  height: 0.78em;
+  border-left: 0.22em solid currentColor;
+  border-right: 0.22em solid currentColor;
+}
+
+.shelf_now_playing_strip_paused .shelf_now_playing_strip_pause_mark {
+  display: block;
+}
+
+.shelf_now_playing_strip_paused .shelf_now_playing_strip_progress_fill {
+  opacity: 0.55;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .shelf_now_playing_strip {
+    animation: none;
+  }
 }

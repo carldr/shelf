@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
+import type { SavedAlbum } from "../library/saved_album";
 import type { SavedAlbumSortOrder } from "../library/saved_album_sort_order";
 import type { SpotifyNowPlayingTrack } from "../spotify/spotify_now_playing_poller";
+import type { ShelfNowPlayingStripState } from "../views/shelf_now_playing_strip";
 import type { ShelfView } from "../views/shelf_view";
 import type { ShelfLibraryState } from "./shelf_app_state_protocol";
 import { ShelfAppStateRequestClient } from "./shelf_app_state_request_client";
@@ -31,6 +33,8 @@ function create_shelf_window_app_state_with_fakes(
 ) {
   let shown_view = initial_shown_view;
   const calls: string[] = [];
+  /** The track name of each strip state that the shelf view shows. */
+  const strip_track_names: string[] = [];
   const fake_shelf_view = {
     show_albums: () => calls.push("show_albums"),
     show_sort_order: (saved_album_sort_order: SavedAlbumSortOrder) =>
@@ -41,6 +45,12 @@ function create_shelf_window_app_state_with_fakes(
     set_now_playing_track: (spotify_track_id: string | null) => calls.push(`set_now_playing_track ${spotify_track_id}`),
     show_now_playing_album_at_once: (spotify_album_id: string | null) =>
       calls.push(`show_now_playing_album_at_once ${spotify_album_id}`),
+    show_now_playing_strip: (strip_state: ShelfNowPlayingStripState | null) => {
+      calls.push(`show_now_playing_strip ${strip_state?.track_name ?? null}`);
+      if (strip_state) {
+        strip_track_names.push(strip_state.track_name);
+      }
+    },
   } as unknown as ShelfView;
   const view_hooks: ShelfWindowViewHooks = {
     is_any_view_shown: () => shown_view !== null,
@@ -64,27 +74,32 @@ function create_shelf_window_app_state_with_fakes(
   return {
     shelf_window_app_state: new ShelfWindowAppState(shelf_app_state_request_client, view_hooks),
     calls,
+    strip_track_names,
     fake_shelf_view,
     /** Shows the shelf view, as a window does when it has created it. */
     show_shelf_view: () => (shown_view = "shelf_view"),
   };
 }
 
-function create_now_playing_track(is_playing: boolean): SpotifyNowPlayingTrack {
+function create_now_playing_track(
+  is_playing: boolean,
+  spotify_album_id = "album_1",
+  spotify_track_id = "track_1",
+): SpotifyNowPlayingTrack {
   return {
-    spotify_album_id: "album_1",
-    spotify_track_id: "track_1",
-    spotify_track_uri: "spotify:track:track_1",
-    track_name: "Track 1",
+    spotify_album_id,
+    spotify_track_id,
+    spotify_track_uri: `spotify:track:${spotify_track_id}`,
+    track_name: `Track ${spotify_track_id}`,
     track_artist_names: "Artist",
     track_duration_ms: 200_000,
     track_progress_ms: 0,
     track_progress_read_at_ms: 0,
     is_playing,
     spotify_player_album: {
-      id: "album_1",
-      uri: "spotify:album:album_1",
-      name: "Album 1",
+      id: spotify_album_id,
+      uri: `spotify:album:${spotify_album_id}`,
+      name: `Album ${spotify_album_id}`,
       release_date: "2001",
       artists: [{ name: "Artist" }],
       images: [],
@@ -94,6 +109,28 @@ function create_now_playing_track(is_playing: boolean): SpotifyNowPlayingTrack {
 }
 
 const playing_track = create_now_playing_track(true);
+
+function create_saved_album_with_first_track(spotify_album_id: string, first_track_name: string): SavedAlbum {
+  return {
+    spotify_album_id,
+    spotify_album_uri: `spotify:album:${spotify_album_id}`,
+    album_name: `Album ${spotify_album_id}`,
+    artist_names: "Artist",
+    release_year: 2001,
+    added_at: "2026-01-01T00:00:00Z",
+    cover_image_url: null,
+    cover_dominant_colour: null,
+    album_tracks: [
+      {
+        spotify_track_id: "first",
+        spotify_track_uri: "spotify:track:first",
+        track_name: first_track_name,
+        duration_ms: 180_000,
+      },
+    ],
+    album_track_count: 1,
+  };
+}
 
 describe("ShelfWindowAppState", () => {
   it("first_library_state_shows_the_view_for_the_state", () => {
@@ -221,5 +258,33 @@ describe("ShelfWindowAppState", () => {
     shelf_window_app_state.shelf_library_state = create_library_state(true);
     shelf_window_app_state.show_library_in_shelf_view(fake_shelf_view);
     expect(calls).not.toContain("show_now_playing_album_at_once album_1");
+  });
+
+  it("strip_is_null_while_browsing", () => {
+    const { shelf_window_app_state, calls } = create_shelf_window_app_state_with_fakes("shelf_view");
+    shelf_window_app_state.now_playing_track = playing_track;
+    shelf_window_app_state.show_now_playing_strip_in_shelf_view(false);
+    expect(calls).toEqual(["show_now_playing_strip null"]);
+  });
+
+  it("strip_while_following_shows_the_current_track_and_its_liked_state", () => {
+    const { shelf_window_app_state, calls } = create_shelf_window_app_state_with_fakes("shelf_view");
+    shelf_window_app_state.now_playing_track = playing_track;
+    shelf_window_app_state.show_now_playing_strip_in_shelf_view(true);
+    expect(calls).toEqual(["show_now_playing_strip Track track_1"]);
+  });
+
+  it("provisional_strip_holds_until_the_next_now_playing_broadcast", () => {
+    const { shelf_window_app_state, strip_track_names } = create_shelf_window_app_state_with_fakes("shelf_view");
+    shelf_window_app_state.now_playing_track = playing_track;
+    shelf_window_app_state.show_provisional_now_playing_strip(create_saved_album_with_first_track("album_2", "First"));
+    shelf_window_app_state.show_now_playing_strip_in_shelf_view(true);
+    shelf_window_app_state.apply_shelf_now_playing_state({
+      now_playing_track: create_now_playing_track(true, "album_2", "t9"),
+      now_playing_track_in_liked_songs: null,
+      resumable_paused_track: null,
+    });
+    shelf_window_app_state.show_now_playing_strip_in_shelf_view(true);
+    expect(strip_track_names).toEqual(["First", "Track t9"]);
   });
 });

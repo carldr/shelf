@@ -69,7 +69,10 @@ let shelf_view_creation: Promise<ShelfView> | null = null;
 let shown_shelf_edge_view: "shelf_view" | "connect_spotify_message" | null = null;
 
 /** Moves the Edge shelf to the album Spotify plays, and back to it after the user stops browsing. */
-const shelf_edge_now_playing_follow_controller = create_shelf_window_now_playing_follow_controller(() => shelf_view);
+const shelf_edge_now_playing_follow_controller = create_shelf_window_now_playing_follow_controller(
+  () => shelf_view,
+  (following) => shelf_window_app_state.show_now_playing_strip_in_shelf_view(following),
+);
 
 function is_shelf_edge_visible(): boolean {
   return xeneon_edge_display_state.xeneon_edge_display_attached && !xeneon_edge_display_state.xeneon_edge_display_asleep;
@@ -285,6 +288,7 @@ async function show_shelf_view(): Promise<void> {
     shelf_view.pause();
   }
   shelf_window_app_state.show_library_in_shelf_view(shelf_view);
+  shelf_window_app_state.show_now_playing_strip_in_shelf_view(shelf_edge_now_playing_follow_controller.is_following());
 }
 
 function create_shelf_edge_shelf_view(library_state: ShelfLibraryState): Promise<ShelfView> {
@@ -300,6 +304,10 @@ function create_shelf_edge_shelf_view(library_state: ShelfLibraryState): Promise
         on_browse_interaction: () => shelf_edge_now_playing_follow_controller.note_browse_interaction(),
         on_album_play_requested: (saved_album) =>
           shelf_edge_now_playing_follow_controller.start_following(saved_album.spotify_album_id),
+        show_provisional_now_playing_strip: (saved_album) => {
+          shelf_window_app_state.show_provisional_now_playing_strip(saved_album);
+          shelf_window_app_state.show_now_playing_strip_in_shelf_view(shelf_edge_now_playing_follow_controller.is_following());
+        },
         get_now_playing_track: () => shelf_window_app_state.now_playing_track,
         get_resumable_paused_track: () => shelf_window_app_state.resumable_paused_track,
       }),
@@ -349,8 +357,10 @@ const shelf_window_app_state = new ShelfWindowAppState(shelf_app_state_request_c
   get_shelf_view: () => shelf_view,
   show_view_for_current_state,
   // When a new album starts to play, the Edge shelf scrolls to it, unless the user browses the shelf.
-  apply_now_playing_track: (now_playing_track) =>
-    shelf_edge_now_playing_follow_controller.apply_now_playing_track(now_playing_track),
+  apply_now_playing_track: (now_playing_track) => {
+    shelf_edge_now_playing_follow_controller.apply_now_playing_track(now_playing_track);
+    shelf_window_app_state.show_now_playing_strip_in_shelf_view(shelf_edge_now_playing_follow_controller.is_following());
+  },
   after_album_list_reset: () =>
     open_current_album_in_following_shelf_view(
       shelf_view,

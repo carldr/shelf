@@ -1,7 +1,13 @@
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 import { resolve_album_covers_directory_path } from "../library/album_cover_cache";
+import type { SavedAlbum } from "../library/saved_album";
 import type { SpotifyNowPlayingTrack } from "../spotify/spotify_now_playing_poller";
+import {
+  build_now_playing_strip_state,
+  build_provisional_now_playing_strip_state,
+  type ShelfNowPlayingStripState,
+} from "../views/shelf_now_playing_strip";
 import type { ShelfView } from "../views/shelf_view";
 import {
   SHELF_ACCOUNT_STATE_CHANGED_EVENT,
@@ -55,6 +61,11 @@ export class ShelfWindowAppState {
   now_playing_track_in_liked_songs: boolean | null = null;
   /** The last paused track, kept after the Spotify player is gone. A click on its album resumes it. */
   resumable_paused_track: ShelfResumablePausedTrack | null = null;
+  /**
+   * The strip state of an album that a click just played, before the poll reads the player.
+   * The next now-playing broadcast replaces it.
+   */
+  private provisional_now_playing_strip_state: ShelfNowPlayingStripState | null = null;
   /** The last shelf view that `show_library_in_shelf_view` got. A different one is new. */
   private known_shelf_view: ShelfView | null = null;
   /** The new shelf view has not yet shown albums, so it has not yet opened the now-playing album. */
@@ -138,11 +149,33 @@ export class ShelfWindowAppState {
     this.now_playing_track = now_playing_state.now_playing_track;
     this.now_playing_track_in_liked_songs = now_playing_state.now_playing_track_in_liked_songs;
     this.resumable_paused_track = now_playing_state.resumable_paused_track;
+    this.provisional_now_playing_strip_state = null;
     const shelf_view = this.view_hooks.get_shelf_view();
     if (shelf_view) {
       this.set_green_bars(shelf_view);
     }
     this.view_hooks.apply_now_playing_track(this.now_playing_track);
+  }
+
+  /**
+   * Shows the now-playing strip in the shelf view while the shelf follows, and hides it while the user browses.
+   * A provisional strip state from a click that played an album wins until the next now-playing broadcast.
+   */
+  show_now_playing_strip_in_shelf_view(following: boolean): void {
+    const strip_state = following
+      ? (this.provisional_now_playing_strip_state ??
+        build_now_playing_strip_state(this.now_playing_track, this.now_playing_track_in_liked_songs))
+      : null;
+    this.view_hooks.get_shelf_view()?.show_now_playing_strip(strip_state);
+  }
+
+  /**
+   * Keeps the first stored track of `saved_album` at 0:00 as the strip state, so the strip shows at once
+   * after a click plays the album. An album without stored tracks keeps the current strip state.
+   * Call `show_now_playing_strip_in_shelf_view` after it.
+   */
+  show_provisional_now_playing_strip(saved_album: SavedAlbum): void {
+    this.provisional_now_playing_strip_state = build_provisional_now_playing_strip_state(saved_album, Date.now());
   }
 
   private set_green_bars(shelf_view: ShelfView): void {

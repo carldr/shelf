@@ -10,6 +10,7 @@ import {
   type ShelfEdgeHorizontalDragTarget,
   type ShelfEdgeSettingsPanel,
 } from "./shelf_edge_settings_panel";
+import { ShelfNowPlayingStrip, type ShelfNowPlayingStripState } from "./shelf_now_playing_strip";
 
 /**
  * The controls of a shelf view. The popup has a toolbar above the shelf.
@@ -50,6 +51,11 @@ export interface ShelfView {
   set_now_playing_album(spotify_album_id: string | null): void;
   /** Marks the playing track on the back of a turned album. Null clears the mark. */
   set_now_playing_track(spotify_track_id: string | null): void;
+  /**
+   * Shows the now-playing strip over the open cover while its album is the settled open album and shows its cover.
+   * Null hides the strip, for example while the user browses. While the shelf hides, the view keeps the state for later.
+   */
+  show_now_playing_strip(strip_state: ShelfNowPlayingStripState | null): void;
   /** Puts the album in the middle, open. Returns false if it is not in the library. */
   jump_to_album(spotify_album_id: string): boolean;
   /**
@@ -196,6 +202,8 @@ export async function create_shelf_view(container: HTMLElement, options: ShelfVi
   const sync_progress_element = container.querySelector<HTMLElement>(".shelf_view_sync_progress")!;
   let sync_in_progress = false;
   let window_shown = true;
+  /** The last strip state the window gave. The strip shows it again when the shelf shows again. */
+  let now_playing_strip_state: ShelfNowPlayingStripState | null = null;
 
   const canvas_host_element = container.querySelector<HTMLElement>(".shelf_view_canvas_host")!;
   const shelf_edge_settings_panel: ShelfEdgeSettingsPanel | null =
@@ -264,8 +272,10 @@ export async function create_shelf_view(container: HTMLElement, options: ShelfVi
     on_spinning_album_change: (spinning_album) => {
       shelf_renderer.set_hidden_album(spinning_album?.spotify_album_id ?? null);
       shelf_renderer.set_shelf_input_locked(spinning_album !== null);
+      now_playing_strip.set_album_turned(spinning_album !== null);
     },
   });
+  const now_playing_strip = new ShelfNowPlayingStrip(canvas_host_element);
 
   const shelf_frame_timings: ShelfFrameTiming[] = [];
   let cover_load_count = 0;
@@ -285,7 +295,10 @@ export async function create_shelf_view(container: HTMLElement, options: ShelfVi
         popup_toolbar_elements.put_cd_away_button.disabled = !centre_album_open;
       }
     },
-    on_settled_open_album_change: (settled_open_album) => album_spin_layer.set_settled_open_album(settled_open_album),
+    on_settled_open_album_change: (settled_open_album) => {
+      album_spin_layer.set_settled_open_album(settled_open_album);
+      now_playing_strip.set_settled_open_album(settled_open_album);
+    },
     // A click or sideways scroll on the shelf puts a turned album back at once, and then goes ahead as usual.
     on_shelf_input_while_locked: () => album_spin_layer.put_album_back_at_once(),
     on_vertical_scroll_over_album: handle_vertical_scroll_over_album,
@@ -347,6 +360,12 @@ export async function create_shelf_view(container: HTMLElement, options: ShelfVi
     },
     set_now_playing_album: (spotify_album_id) => shelf_renderer.set_now_playing_album(spotify_album_id),
     set_now_playing_track: (spotify_track_id) => album_spin_layer.set_now_playing_track(spotify_track_id),
+    show_now_playing_strip(strip_state) {
+      now_playing_strip_state = strip_state;
+      if (window_shown) {
+        now_playing_strip.show_strip_state(strip_state);
+      }
+    },
     jump_to_album(spotify_album_id) {
       album_spin_layer.put_album_back_at_once();
       return shelf_renderer.jump_to_album(spotify_album_id);
@@ -436,10 +455,12 @@ export async function create_shelf_view(container: HTMLElement, options: ShelfVi
       window_shown = false;
       // The album always shows its cover when the shelf opens again.
       album_spin_layer.put_album_back_at_once();
+      now_playing_strip.hide();
       shelf_renderer.pause();
     },
     resume() {
       window_shown = true;
+      now_playing_strip.show_strip_state(now_playing_strip_state);
       if (!sync_in_progress) {
         shelf_renderer.resume();
       }
