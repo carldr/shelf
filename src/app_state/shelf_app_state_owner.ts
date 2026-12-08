@@ -150,6 +150,22 @@ function describe_error(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
+/** The resumable paused track for `now_playing_track` at `track_progress_ms`. */
+function build_resumable_paused_track(
+  now_playing_track: SpotifyNowPlayingTrack,
+  track_progress_ms: number,
+): ShelfResumablePausedTrack {
+  return {
+    spotify_album_id: now_playing_track.spotify_album_id,
+    spotify_album_uri: now_playing_track.spotify_player_album.uri,
+    spotify_track_uri: now_playing_track.spotify_track_uri,
+    track_name: now_playing_track.track_name,
+    track_artist_names: now_playing_track.track_artist_names,
+    track_duration_ms: now_playing_track.track_duration_ms,
+    track_progress_ms,
+  };
+}
+
 /**
  * Owns the app state in the hidden `shelf_app_state` window: settings, the one Spotify token session,
  * the library, sync, track reads, playback and the now-playing poller.
@@ -715,15 +731,10 @@ export class ShelfAppStateOwner {
     if (!now_playing_track) {
       return connected_spotify_account.resumable_paused_track;
     }
-    return {
-      spotify_album_id: now_playing_track.spotify_album_id,
-      spotify_album_uri: now_playing_track.spotify_player_album.uri,
-      spotify_track_uri: now_playing_track.spotify_track_uri,
-      track_name: now_playing_track.track_name,
-      track_artist_names: now_playing_track.track_artist_names,
-      track_duration_ms: now_playing_track.track_duration_ms,
-      track_progress_ms: compute_now_playing_track_progress_ms(now_playing_track, this.owner_dependencies.now_ms()),
-    };
+    return build_resumable_paused_track(
+      now_playing_track,
+      compute_now_playing_track_progress_ms(now_playing_track, this.owner_dependencies.now_ms()),
+    );
   }
 
   /** Syncs the library. A request during a sync runs one more sync when the current one ends, so that it sees later changes. */
@@ -824,15 +835,7 @@ export class ShelfAppStateOwner {
     }
     connected_spotify_account.resumable_paused_track = now_playing_track.is_playing
       ? null
-      : {
-          spotify_album_id: now_playing_track.spotify_album_id,
-          spotify_album_uri: now_playing_track.spotify_player_album.uri,
-          spotify_track_uri: now_playing_track.spotify_track_uri,
-          track_name: now_playing_track.track_name,
-          track_artist_names: now_playing_track.track_artist_names,
-          track_duration_ms: now_playing_track.track_duration_ms,
-          track_progress_ms: now_playing_track.track_progress_ms,
-        };
+      : build_resumable_paused_track(now_playing_track, now_playing_track.track_progress_ms);
   }
 
   /** Asks Spotify whether the current track is in Liked Songs, and broadcasts a changed answer while that track is current. */
