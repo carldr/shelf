@@ -61,10 +61,10 @@ The shelf shows the now-playing strip only while the shelf follows and the curre
 │            cover             │  two thirds
 │                              │
 ├──────────────────────────────┤
-│ Track name that is long sc…  │
-│ Artist, Artist          ♥    │  one third
-│ ━━━━━━━━━━━━━○──────  1:42   │
-│                       3:58   │
+│ Track name that is long… ♥   │
+│ Artist, Artist               │  one third
+│ ━━━━━━━━━━━━━━━──────────    │
+│ 1:42     ⏮  ⏸  ⏭      3:58   │
 └──────────────────────────────┘
 ```
 
@@ -88,7 +88,7 @@ This section replaces the first design, in which a tap on the playing album paus
 
 ### Decisions after review (2026-12-08)
 
-- **What starts browsing.** A scroll, a drag, a swipe, or a tap on a spine starts browsing. A tap on the heart, a tap that pauses or resumes the playing album, and a tap on an open album that plays it keep the shelf following. After a tap that plays an album, the shelf follows that album. (User's decision.)
+- **What starts browsing.** A scroll, a drag, a swipe, or a tap on a spine starts browsing. A tap on the heart, a tap on a playback button, and a tap on an open album that plays it keep the shelf following. After a tap that plays an album, the shelf follows that album. (User's decision.)
 - **The strip appears at once on a tap that plays an album.** It shows the album's first track at 0:00, and the poll 1 s later corrects it. (Designer's call.)
 - **The liked state follows Spotify.** While the strip shows, every 5 s poll also checks whether the track is in Liked Songs, so a like made in another app reaches the heart within 5 s. (User approved.)
 - **Resume without a device.** When a resume fails because Spotify has no active device, Shelf starts Spotify on this Mac and plays the same track from the same position, as play does now. (User approved.)

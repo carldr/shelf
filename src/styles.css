@@ -1014,17 +1014,12 @@ html.shelf_edge_page {
   height: calc(var(--now_playing_strip_cover_size) * 0.05);
   fill: currentColor;
   pointer-events: none;
-  transition: transform 90ms ease-out;
 }
 
 /* Play-pause is the main control, so its mark is larger. */
 .shelf_now_playing_strip_play_pause svg {
   width: calc(var(--now_playing_strip_cover_size) * 0.064);
   height: calc(var(--now_playing_strip_cover_size) * 0.064);
-}
-
-.shelf_now_playing_strip_playback_control:active svg {
-  transform: scale(0.86);
 }
 
 /* Play-pause shows the pause mark while the track plays, and the play mark while it is paused. */
