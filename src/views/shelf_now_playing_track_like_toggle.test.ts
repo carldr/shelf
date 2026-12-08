@@ -36,4 +36,27 @@ describe("ShelfNowPlayingTrackLikeToggle", () => {
     like_toggle.finish_change(change_number, true);
     expect(like_toggle.shown_track_in_liked_songs("spotify:track:t1", true)).toBe(true);
   });
+  it("succeeded_change_stays_until_a_broadcast_shows_it_when_the_reply_comes_first", () => {
+    const like_toggle = new ShelfNowPlayingTrackLikeToggle();
+    const change_number = like_toggle.start_change("spotify:track:t1", true);
+    like_toggle.finish_change(change_number, true);
+    expect(like_toggle.shown_track_in_liked_songs("spotify:track:t1", false)).toBe(true);
+    expect(like_toggle.shown_track_in_liked_songs("spotify:track:t1", true)).toBe(true);
+    // The change ended with that broadcast, so an unlike in another app reaches the heart.
+    expect(like_toggle.shown_track_in_liked_songs("spotify:track:t1", false)).toBe(false);
+  });
+  it("succeeded_change_ends_at_the_reply_when_the_broadcast_comes_first", () => {
+    const like_toggle = new ShelfNowPlayingTrackLikeToggle();
+    const change_number = like_toggle.start_change("spotify:track:t1", true);
+    expect(like_toggle.shown_track_in_liked_songs("spotify:track:t1", true)).toBe(true);
+    like_toggle.finish_change(change_number, true);
+    expect(like_toggle.shown_track_in_liked_songs("spotify:track:t1", true)).toBe(true);
+    expect(like_toggle.shown_track_in_liked_songs("spotify:track:t1", false)).toBe(false);
+  });
+  it("track_change_ends_the_pending_change", () => {
+    const like_toggle = new ShelfNowPlayingTrackLikeToggle();
+    like_toggle.start_change("spotify:track:t1", true);
+    expect(like_toggle.shown_track_in_liked_songs("spotify:track:t2", false)).toBe(false);
+    expect(like_toggle.shown_track_in_liked_songs("spotify:track:t1", false)).toBe(false);
+  });
 });

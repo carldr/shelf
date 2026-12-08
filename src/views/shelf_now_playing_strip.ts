@@ -106,8 +106,9 @@ const HEART_LIKE_POP_DURATION_MS = 240;
  * the artists, a heart with the Liked Songs state, and a progress bar with the elapsed time and the duration.
  *
  * The strip takes no pointer input, so a click or a tap on it reaches the shelf canvas as one on the open album.
- * Only the heart takes clicks. A click on it likes or unlikes the track, and the heart changes at once. A Web Animations API transform moves the progress bar, and a timer changes the elapsed
- * time once a second. Neither makes the shelf renderer draw.
+ * Only the heart takes clicks. A click on it likes or unlikes the track, and the heart changes at once.
+ * A Web Animations API transform moves the progress bar, and a timer changes the elapsed time once a second.
+ * Neither makes the shelf renderer draw.
  */
 export class ShelfNowPlayingStrip {
   private readonly strip_element = document.createElement("div");
