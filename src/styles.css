@@ -287,6 +287,7 @@ html.shelf_edge_page {
 .shelf_edge_settings_panel_host {
   --shelf_edge_settings_panel_width: 380px;
   --shelf_edge_settings_control_height: 52px;
+  --shelf_edge_settings_icon_button_size: 78px;
   --shelf_edge_settings_panel_slide_duration: 220ms;
 }
 
@@ -297,8 +298,8 @@ html.shelf_edge_page {
   right: 16px;
   display: grid;
   place-items: center;
-  width: var(--shelf_edge_settings_control_height);
-  height: var(--shelf_edge_settings_control_height);
+  width: var(--shelf_edge_settings_icon_button_size);
+  height: var(--shelf_edge_settings_icon_button_size);
   padding: 0;
   border-radius: 50%;
   background: rgba(20, 20, 22, 0.72);
@@ -309,6 +310,8 @@ html.shelf_edge_page {
 
 /* A tap reaches the page as a click on the element under the finger, and only HTML elements take it. */
 .shelf_edge_settings_icon_button svg {
+  width: 36px;
+  height: 36px;
   pointer-events: none;
 }
 
@@ -844,7 +847,7 @@ html.shelf_edge_page {
   --now_playing_strip_track_artists_font_size: calc(var(--now_playing_strip_cover_size) * 0.04);
   --now_playing_strip_time_font_size: calc(var(--now_playing_strip_cover_size) * 0.03);
   --now_playing_strip_heart_size: calc(var(--now_playing_strip_cover_size) * 0.072);
-  --now_playing_strip_playback_control_size: max(44px, calc(var(--now_playing_strip_cover_size) * 0.088));
+  --now_playing_strip_playback_control_size: max(66px, calc(var(--now_playing_strip_cover_size) * 0.132));
   position: absolute;
   z-index: 1;
   display: flex;
@@ -1010,16 +1013,16 @@ html.shelf_edge_page {
 }
 
 .shelf_now_playing_strip_playback_control svg {
-  width: calc(var(--now_playing_strip_cover_size) * 0.05);
-  height: calc(var(--now_playing_strip_cover_size) * 0.05);
+  width: calc(var(--now_playing_strip_cover_size) * 0.075);
+  height: calc(var(--now_playing_strip_cover_size) * 0.075);
   fill: currentColor;
   pointer-events: none;
 }
 
 /* Play-pause is the main control, so its mark is larger. */
 .shelf_now_playing_strip_play_pause svg {
-  width: calc(var(--now_playing_strip_cover_size) * 0.064);
-  height: calc(var(--now_playing_strip_cover_size) * 0.064);
+  width: calc(var(--now_playing_strip_cover_size) * 0.096);
+  height: calc(var(--now_playing_strip_cover_size) * 0.096);
 }
 
 /* Play-pause shows the pause mark while the track plays, and the play mark while it is paused. */
