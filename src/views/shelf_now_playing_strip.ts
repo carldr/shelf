@@ -181,6 +181,12 @@ export class ShelfNowPlayingStrip {
   }
 
   show_strip_state(strip_state: ShelfNowPlayingStripState | null): void {
+    if (strip_state) {
+      this.track_like_toggle.apply_broadcast_track_in_liked_songs(
+        strip_state.spotify_track_uri,
+        strip_state.track_in_liked_songs,
+      );
+    }
     this.strip_state = strip_state;
     this.update_strip();
   }
