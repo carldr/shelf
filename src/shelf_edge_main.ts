@@ -346,14 +346,17 @@ const shelf_window_app_state = new ShelfWindowAppState(shelf_app_state_request_c
   show_view_for_current_state,
   // When a new album starts to play, the Edge shelf scrolls to it, unless the user browses the shelf.
   apply_now_playing_track: (now_playing_track) => {
-    shelf_edge_now_playing_follow_controller.apply_now_playing_track(now_playing_track);
+    shelf_edge_now_playing_follow_controller.apply_now_playing_track(
+      now_playing_track,
+      shelf_window_app_state.resumable_paused_track?.spotify_album_id ?? null,
+    );
     shelf_window_app_state.show_now_playing_strip_in_shelf_view(shelf_edge_now_playing_follow_controller.is_following());
   },
   after_album_list_reset: () =>
     open_current_album_in_following_shelf_view(
       shelf_view,
       shelf_edge_now_playing_follow_controller,
-      shelf_window_app_state.now_playing_track?.spotify_album_id ?? null,
+      shelf_window_app_state.current_or_resumable_paused_album_id,
     ),
   // The Edge shelf starts with the now-playing album open in the middle, also when it starts during a sync.
   open_now_playing_album_in_new_shelf_view: true,

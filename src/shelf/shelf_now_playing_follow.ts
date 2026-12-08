@@ -12,18 +12,22 @@ export const SHELF_RETURN_TO_NOW_PLAYING_AFTER_MS = 30_000;
  *
  * A browse interaction starts browsing, and album changes then do not move the shelf: a scroll, a drag, a swipe,
  * or a click on a spine. `SHELF_RETURN_TO_NOW_PLAYING_AFTER_MS` after the last one, the shelf returns to the
- * current album, playing or paused, and follows again. Without a current track it stays where it is, and follows again.
+ * current album, playing or paused, and follows again. Without a current track, the current album is the album of
+ * the resumable paused track. Without both, the shelf stays where it is, and follows again.
  */
 export class ShelfNowPlayingAlbumFollower {
   private last_playing_album_id: string | null = null;
-  /** The album of the current track, playing or paused, or null without a track. */
+  /** The album of the current track, playing or paused, or else of the resumable paused track, or null. */
   private current_album_id: string | null = null;
   /** The time of the last browse interaction while the user browses, or null while the shelf follows. */
   private last_interaction_ms: number | null = null;
 
-  /** Returns the album to move to when the now-playing state changes, or null when the shelf stays where it is. */
-  album_to_follow(now_playing_track: SpotifyNowPlayingTrack | null): string | null {
-    this.current_album_id = now_playing_track?.spotify_album_id ?? null;
+  /**
+   * Returns the album to move to when the now-playing state changes, or null when the shelf stays where it is.
+   * `resumable_paused_album_id` is the album of the resumable paused track, or null without one.
+   */
+  album_to_follow(now_playing_track: SpotifyNowPlayingTrack | null, resumable_paused_album_id: string | null): string | null {
+    this.current_album_id = now_playing_track?.spotify_album_id ?? resumable_paused_album_id;
     if (!now_playing_track?.is_playing) {
       return null;
     }
@@ -91,9 +95,12 @@ export class ShelfNowPlayingFollowController {
 
   constructor(private readonly dependencies: ShelfNowPlayingFollowControllerDependencies) {}
 
-  /** When a new album starts to play, the shelf brings it to the middle and opens it, unless the user browses. */
-  apply_now_playing_track(now_playing_track: SpotifyNowPlayingTrack | null): void {
-    const album_to_follow = this.follower.album_to_follow(now_playing_track);
+  /**
+   * When a new album starts to play, the shelf brings it to the middle and opens it, unless the user browses.
+   * `resumable_paused_album_id` is the album of the resumable paused track, or null without one.
+   */
+  apply_now_playing_track(now_playing_track: SpotifyNowPlayingTrack | null, resumable_paused_album_id: string | null): void {
+    const album_to_follow = this.follower.album_to_follow(now_playing_track, resumable_paused_album_id);
     if (album_to_follow !== null) {
       this.dependencies.bring_album_to_middle_and_open(album_to_follow);
     }

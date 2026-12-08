@@ -141,8 +141,9 @@ function create_popup_shelf_view(library_state: ShelfLibraryState): Promise<Shel
 /**
  * Resumes drawing and opens the album of the current track in the middle. An album outside the library is the guest album.
  * If its broadcast has not added it to the album list yet, the shelf opens it when the list holds it.
- * If no track plays, the shelf keeps its position and closes the centre album.
- * The shelf then follows the album of the current track.
+ * Without a current track, it opens the album of the resumable paused track, so that ▶ on the strip can resume it.
+ * Without both, the shelf keeps its position and closes the centre album.
+ * The shelf then follows the album that it opened.
  */
 async function show_shelf_popup_contents(): Promise<void> {
   if (!shelf_view || shelf_view_root.hidden) {
@@ -156,12 +157,14 @@ async function show_shelf_popup_contents(): Promise<void> {
   const polled_now_playing_track = await shelf_app_state_request_client.request<SpotifyNowPlayingTrack | null>({
     request_kind: "poll_now_playing",
   });
-  if (polled_now_playing_track) {
-    shelf_window_app_state.jump_shelf_view_to_album_once_listed(shelf_view, polled_now_playing_track.spotify_album_id);
+  const current_album_id =
+    polled_now_playing_track?.spotify_album_id ?? shelf_window_app_state.resumable_paused_track?.spotify_album_id ?? null;
+  if (current_album_id) {
+    shelf_window_app_state.jump_shelf_view_to_album_once_listed(shelf_view, current_album_id);
   } else {
     shelf_view.close_centre_album();
   }
-  shelf_popup_now_playing_follow_controller.start_following(polled_now_playing_track?.spotify_album_id ?? null);
+  shelf_popup_now_playing_follow_controller.start_following(current_album_id);
 }
 
 /** A change of the start-at-login setting alone does not draw the view again, so text typed in the form stays. */
@@ -188,9 +191,12 @@ function apply_shelf_account_state(account_state: ShelfAccountState): void {
  */
 function apply_now_playing_track(now_playing_track: SpotifyNowPlayingTrack | null): void {
   if (shelf_popup_visible) {
-    shelf_popup_now_playing_follow_controller.apply_now_playing_track(now_playing_track);
+    shelf_popup_now_playing_follow_controller.apply_now_playing_track(
+      now_playing_track,
+      shelf_window_app_state.resumable_paused_track?.spotify_album_id ?? null,
+    );
   } else {
-    shelf_view?.show_now_playing_album_at_once(now_playing_track?.spotify_album_id ?? null);
+    shelf_view?.show_now_playing_album_at_once(shelf_window_app_state.current_or_resumable_paused_album_id);
   }
   shelf_window_app_state.show_now_playing_strip_in_shelf_view(shelf_popup_now_playing_follow_controller.is_following());
 }
@@ -200,7 +206,7 @@ function apply_now_playing_track(now_playing_track: SpotifyNowPlayingTrack | nul
  * While the popup shows, a following shelf opens the current album again.
  */
 function open_current_album_after_album_list_reset(): void {
-  const current_album_id = shelf_window_app_state.now_playing_track?.spotify_album_id ?? null;
+  const current_album_id = shelf_window_app_state.current_or_resumable_paused_album_id;
   if (shelf_popup_visible) {
     open_current_album_in_following_shelf_view(shelf_view, shelf_popup_now_playing_follow_controller, current_album_id);
   } else {
@@ -230,7 +236,7 @@ const shelf_window_app_state = new ShelfWindowAppState(shelf_app_state_request_c
     listen("shelf_popup_hidden", () => {
       shelf_popup_visible = false;
       shelf_window_app_state.cancel_album_jump_awaiting_list();
-      const current_album_id = shelf_window_app_state.now_playing_track?.spotify_album_id ?? null;
+      const current_album_id = shelf_window_app_state.current_or_resumable_paused_album_id;
       // The hidden shelf shows the current album, so it follows again, and `start_following` cancels a pending return.
       shelf_popup_now_playing_follow_controller.start_following(current_album_id);
       // The shelf is set now as the next showing will set it, so it does not change in view when the window opens.

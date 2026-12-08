@@ -165,7 +165,7 @@ export class ShelfWindowAppState {
     if (shelf_view === this.known_shelf_view && this.new_shelf_view_awaits_first_albums) {
       this.new_shelf_view_awaits_first_albums = false;
       if (this.view_hooks.open_now_playing_album_in_new_shelf_view) {
-        shelf_view.show_now_playing_album_at_once(this.now_playing_track?.spotify_album_id ?? null);
+        shelf_view.show_now_playing_album_at_once(this.current_or_resumable_paused_album_id);
       }
     }
   }
@@ -242,6 +242,14 @@ export class ShelfWindowAppState {
     this.track_uri_before_provisional_strip = this.now_playing_track?.spotify_track_uri ?? null;
   }
 
+  /**
+   * The album of the current track, playing or paused, or else of the resumable paused track, or null without both.
+   * The shelf opens this album and returns to it, so that the strip with play-pause shows on it.
+   */
+  get current_or_resumable_paused_album_id(): string | null {
+    return this.now_playing_track?.spotify_album_id ?? this.resumable_paused_track?.spotify_album_id ?? null;
+  }
+
   /** The album of the provisional strip state, or null without one. */
   get provisional_now_playing_album_id(): string | null {
     return this.provisional_now_playing_strip_state?.spotify_album_id ?? null;
@@ -286,7 +294,7 @@ export class ShelfWindowAppState {
     if (this.album_id_awaiting_jump === null) {
       return;
     }
-    if (this.album_id_awaiting_jump !== this.now_playing_track?.spotify_album_id) {
+    if (this.album_id_awaiting_jump !== this.current_or_resumable_paused_album_id) {
       this.album_id_awaiting_jump = null;
       return;
     }

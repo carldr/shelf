@@ -270,6 +270,24 @@ describe("ShelfWindowAppState", () => {
     ]);
   });
 
+  it("new_shelf_view_without_a_current_track_opens_the_album_of_the_resumable_paused_track", () => {
+    const { shelf_window_app_state, calls, fake_shelf_view } = create_shelf_window_app_state_with_fakes(
+      "shelf_view",
+      true,
+    );
+    shelf_window_app_state.apply_shelf_now_playing_state({
+      now_playing_track: null,
+      now_playing_track_in_liked_songs: null,
+      resumable_paused_track: RESUMABLE_PAUSED_TRACK_T3_OF_ALBUM_1,
+      now_playing_guest_album: null,
+    });
+    shelf_window_app_state.shelf_sync_state = { sync_status_text: "", sync_progress_text: null };
+    shelf_window_app_state.shelf_library_state = create_library_state(true);
+    shelf_window_app_state.show_library_in_shelf_view(fake_shelf_view);
+    expect(calls).toContain("show_now_playing_album_at_once album_1");
+    expect(shelf_window_app_state.current_or_resumable_paused_album_id).toBe("album_1");
+  });
+
   it("window_without_the_hook_option_does_not_open_the_now_playing_album_in_a_new_shelf_view", () => {
     const { shelf_window_app_state, calls, fake_shelf_view } = create_shelf_window_app_state_with_fakes("shelf_view");
     shelf_window_app_state.apply_shelf_now_playing_state({ now_playing_track: playing_track, now_playing_track_in_liked_songs: null, resumable_paused_track: null, now_playing_guest_album: null });
@@ -335,6 +353,21 @@ describe("ShelfWindowAppState", () => {
       "show_albums_keeping_centre_album a,g,b",
       "jump_to_album g true",
     ]);
+  });
+
+  it("jump_to_the_album_of_the_resumable_paused_track_happens_when_the_list_holds_it", () => {
+    const { shelf_window_app_state, calls, fake_shelf_view } = create_shelf_window_app_state_with_fakes("shelf_view");
+    shelf_window_app_state.apply_shelf_library_state(create_library_state_with_albums("a", "b"));
+    shelf_window_app_state.apply_shelf_now_playing_state({
+      now_playing_track: null,
+      now_playing_track_in_liked_songs: null,
+      resumable_paused_track: RESUMABLE_PAUSED_TRACK_T3_OF_ALBUM_1,
+      now_playing_guest_album: null,
+    });
+    shelf_window_app_state.jump_shelf_view_to_album_once_listed(fake_shelf_view, "album_1");
+    calls.length = 0;
+    shelf_window_app_state.apply_shelf_library_state(create_library_state_with_albums("a", "album_1"));
+    expect(calls.filter((call) => call.startsWith("jump_to_album"))).toEqual(["jump_to_album album_1 true"]);
   });
 
   it("jump_awaiting_a_list_is_dropped_when_cancelled", () => {

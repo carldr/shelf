@@ -32,64 +32,64 @@ function track(spotify_album_id: string, is_playing = true): SpotifyNowPlayingTr
 describe("ShelfNowPlayingAlbumFollower while following", () => {
   it("new_playing_album_is_followed", () => {
     const follower = new ShelfNowPlayingAlbumFollower();
-    expect(follower.album_to_follow(track("album_1"))).toBe("album_1");
-    expect(follower.album_to_follow(track("album_2"))).toBe("album_2");
+    expect(follower.album_to_follow(track("album_1"), null)).toBe("album_1");
+    expect(follower.album_to_follow(track("album_2"), null)).toBe("album_2");
   });
 
   it("another_track_of_the_same_album_is_not_followed", () => {
     const follower = new ShelfNowPlayingAlbumFollower();
-    follower.album_to_follow(track("album_1"));
-    expect(follower.album_to_follow(track("album_1"))).toBeNull();
+    follower.album_to_follow(track("album_1"), null);
+    expect(follower.album_to_follow(track("album_1"), null)).toBeNull();
   });
 
   it("paused_new_album_is_not_followed", () => {
     const follower = new ShelfNowPlayingAlbumFollower();
-    follower.album_to_follow(track("album_1"));
-    expect(follower.album_to_follow(track("album_2", false))).toBeNull();
+    follower.album_to_follow(track("album_1"), null);
+    expect(follower.album_to_follow(track("album_2", false), null)).toBeNull();
   });
 
   it("resume_of_the_same_album_is_not_followed", () => {
     const follower = new ShelfNowPlayingAlbumFollower();
-    follower.album_to_follow(track("album_1"));
-    follower.album_to_follow(track("album_1", false));
-    follower.album_to_follow(null);
-    expect(follower.album_to_follow(track("album_1"))).toBeNull();
+    follower.album_to_follow(track("album_1"), null);
+    follower.album_to_follow(track("album_1", false), null);
+    follower.album_to_follow(null, null);
+    expect(follower.album_to_follow(track("album_1"), null)).toBeNull();
   });
 
   it("new_album_playing_after_a_pause_of_another_is_followed", () => {
     const follower = new ShelfNowPlayingAlbumFollower();
-    follower.album_to_follow(track("album_1"));
-    follower.album_to_follow(track("album_1", false));
-    expect(follower.album_to_follow(track("album_2"))).toBe("album_2");
+    follower.album_to_follow(track("album_1"), null);
+    follower.album_to_follow(track("album_1", false), null);
+    expect(follower.album_to_follow(track("album_2"), null)).toBe("album_2");
   });
 });
 
 describe("ShelfNowPlayingAlbumFollower while browsing", () => {
   it("album_change_while_browsing_is_not_followed", () => {
     const follower = new ShelfNowPlayingAlbumFollower();
-    follower.album_to_follow(track("album_1"));
+    follower.album_to_follow(track("album_1"), null);
     follower.note_interaction(1_000);
-    expect(follower.album_to_follow(track("album_2"))).toBeNull();
+    expect(follower.album_to_follow(track("album_2"), null)).toBeNull();
   });
 
   it("return_before_30_seconds_does_nothing", () => {
     const follower = new ShelfNowPlayingAlbumFollower();
-    follower.album_to_follow(track("album_1"));
+    follower.album_to_follow(track("album_1"), null);
     follower.note_interaction(1_000);
     expect(follower.album_to_return_to(1_000 + SHELF_RETURN_TO_NOW_PLAYING_AFTER_MS - 1)).toBeNull();
   });
 
   it("return_30_seconds_after_the_last_interaction_goes_to_the_current_album", () => {
     const follower = new ShelfNowPlayingAlbumFollower();
-    follower.album_to_follow(track("album_1"));
+    follower.album_to_follow(track("album_1"), null);
     follower.note_interaction(1_000);
-    follower.album_to_follow(track("album_2"));
+    follower.album_to_follow(track("album_2"), null);
     expect(follower.album_to_return_to(1_000 + SHELF_RETURN_TO_NOW_PLAYING_AFTER_MS)).toBe("album_2");
   });
 
   it("a_later_interaction_restarts_the_30_seconds", () => {
     const follower = new ShelfNowPlayingAlbumFollower();
-    follower.album_to_follow(track("album_1"));
+    follower.album_to_follow(track("album_1"), null);
     follower.note_interaction(1_000);
     follower.note_interaction(20_000);
     expect(follower.album_to_return_to(1_000 + SHELF_RETURN_TO_NOW_PLAYING_AFTER_MS)).toBeNull();
@@ -98,24 +98,39 @@ describe("ShelfNowPlayingAlbumFollower while browsing", () => {
 
   it("return_goes_to_a_paused_album", () => {
     const follower = new ShelfNowPlayingAlbumFollower();
-    follower.album_to_follow(track("album_1"));
+    follower.album_to_follow(track("album_1"), null);
     follower.note_interaction(1_000);
-    follower.album_to_follow(track("album_2", false));
+    follower.album_to_follow(track("album_2", false), null);
     expect(follower.album_to_return_to(1_000 + SHELF_RETURN_TO_NOW_PLAYING_AFTER_MS)).toBe("album_2");
   });
 
   it("return_without_a_track_stays_and_resumes_following", () => {
     const follower = new ShelfNowPlayingAlbumFollower();
-    follower.album_to_follow(track("album_1"));
+    follower.album_to_follow(track("album_1"), null);
     follower.note_interaction(1_000);
-    follower.album_to_follow(null);
+    follower.album_to_follow(null, null);
     expect(follower.album_to_return_to(1_000 + SHELF_RETURN_TO_NOW_PLAYING_AFTER_MS)).toBeNull();
-    expect(follower.album_to_follow(track("album_2"))).toBe("album_2");
+    expect(follower.album_to_follow(track("album_2"), null)).toBe("album_2");
+  });
+
+  it("return_without_a_track_goes_to_the_album_of_the_resumable_paused_track", () => {
+    const follower = new ShelfNowPlayingAlbumFollower();
+    follower.album_to_follow(track("album_1"), null);
+    follower.note_interaction(1_000);
+    follower.album_to_follow(null, "album_2");
+    expect(follower.album_to_return_to(1_000 + SHELF_RETURN_TO_NOW_PLAYING_AFTER_MS)).toBe("album_2");
+  });
+
+  it("current_track_wins_over_the_resumable_paused_track_for_the_return", () => {
+    const follower = new ShelfNowPlayingAlbumFollower();
+    follower.note_interaction(1_000);
+    follower.album_to_follow(track("album_1", false), "album_2");
+    expect(follower.album_to_return_to(1_000 + SHELF_RETURN_TO_NOW_PLAYING_AFTER_MS)).toBe("album_1");
   });
 
   it("return_happens_once", () => {
     const follower = new ShelfNowPlayingAlbumFollower();
-    follower.album_to_follow(track("album_1"));
+    follower.album_to_follow(track("album_1"), null);
     follower.note_interaction(1_000);
     expect(follower.album_to_return_to(40_000)).toBe("album_1");
     expect(follower.album_to_return_to(80_000)).toBeNull();
@@ -123,11 +138,11 @@ describe("ShelfNowPlayingAlbumFollower while browsing", () => {
 
   it("after_the_return_a_resume_of_the_returned_album_is_not_followed_again", () => {
     const follower = new ShelfNowPlayingAlbumFollower();
-    follower.album_to_follow(track("album_1"));
+    follower.album_to_follow(track("album_1"), null);
     follower.note_interaction(1_000);
-    follower.album_to_follow(track("album_2", false));
+    follower.album_to_follow(track("album_2", false), null);
     follower.album_to_return_to(40_000);
-    expect(follower.album_to_follow(track("album_2"))).toBeNull();
+    expect(follower.album_to_follow(track("album_2"), null)).toBeNull();
   });
 });
 
@@ -137,15 +152,15 @@ describe("ShelfNowPlayingAlbumFollower start_following", () => {
     follower.note_interaction(1_000);
     follower.start_following("album_1");
     expect(follower.is_following()).toBe(true);
-    expect(follower.album_to_follow(track("album_1"))).toBeNull();
-    expect(follower.album_to_follow(track("album_2"))).toBe("album_2");
+    expect(follower.album_to_follow(track("album_1"), null)).toBeNull();
+    expect(follower.album_to_follow(track("album_2"), null)).toBe("album_2");
   });
 
   it("start_following_without_an_album_follows_the_next_playing_album", () => {
     const follower = new ShelfNowPlayingAlbumFollower();
-    follower.album_to_follow(track("album_1"));
+    follower.album_to_follow(track("album_1"), null);
     follower.start_following(null);
-    expect(follower.album_to_follow(track("album_1"))).toBe("album_1");
+    expect(follower.album_to_follow(track("album_1"), null)).toBe("album_1");
   });
 
   it("browsing_after_start_following_returns_to_that_album", () => {
@@ -194,10 +209,10 @@ describe("ShelfNowPlayingFollowController", () => {
   it("browse_interaction_returns_to_the_current_album_after_30_seconds", () => {
     const { controller, fake_clock, timers, brought_album_ids, get_close_edge_settings_panel_count } =
       create_follow_controller_with_fakes();
-    controller.apply_now_playing_track(track("album_1"));
+    controller.apply_now_playing_track(track("album_1"), null);
     fake_clock.now_ms = 1_000;
     controller.note_browse_interaction();
-    controller.apply_now_playing_track(track("album_2"));
+    controller.apply_now_playing_track(track("album_2"), null);
     fake_clock.now_ms = 31_000;
     timers.at(-1)!.callback();
     expect(brought_album_ids).toEqual(["album_1", "album_2"]);
@@ -224,11 +239,23 @@ describe("ShelfNowPlayingFollowController", () => {
     expect(get_close_edge_settings_panel_count()).toBe(0);
   });
 
+  it("return_without_a_current_track_brings_the_album_of_the_resumable_paused_track", () => {
+    const { controller, fake_clock, timers, brought_album_ids, get_close_edge_settings_panel_count } =
+      create_follow_controller_with_fakes();
+    controller.apply_now_playing_track(null, "album_1");
+    fake_clock.now_ms = 1_000;
+    controller.note_browse_interaction();
+    fake_clock.now_ms = 31_000;
+    timers.at(-1)!.callback();
+    expect(brought_album_ids).toEqual(["album_1"]);
+    expect(get_close_edge_settings_panel_count()).toBe(1);
+  });
+
   it("new_album_while_browsing_brings_nothing", () => {
     const { controller, brought_album_ids } = create_follow_controller_with_fakes();
-    controller.apply_now_playing_track(track("album_1"));
+    controller.apply_now_playing_track(track("album_1"), null);
     controller.note_browse_interaction();
-    controller.apply_now_playing_track(track("album_2"));
+    controller.apply_now_playing_track(track("album_2"), null);
     expect(brought_album_ids).toEqual(["album_1"]);
   });
 
@@ -242,7 +269,7 @@ describe("ShelfNowPlayingFollowController", () => {
 
   it("following_change_is_reported_on_browse_and_on_return", () => {
     const { controller, fake_clock, timers, following_changes } = create_follow_controller_with_fakes();
-    controller.apply_now_playing_track(track("album_1"));
+    controller.apply_now_playing_track(track("album_1"), null);
     fake_clock.now_ms = 1_000;
     controller.note_browse_interaction();
     controller.note_browse_interaction();
