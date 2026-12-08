@@ -121,6 +121,18 @@ export async function resume_spotify_playback(
   await spotify_web_api_client.send_request("/me/player/play", { method: "PUT" });
 }
 
+/**
+ * Whether Spotify refused the command for a reason other than a free account,
+ * for example a pause while playback is already paused.
+ */
+export function is_spotify_playback_command_refused(playback_error: unknown): boolean {
+  return (
+    playback_error instanceof SpotifyWebApiError &&
+    playback_error.http_status === 403 &&
+    playback_error.spotify_reason !== "PREMIUM_REQUIRED"
+  );
+}
+
 /** A short message for the shelf, for the playback errors a user can act on. `failed_action_text` names what failed. */
 export function describe_spotify_playback_error(
   playback_error: unknown,
@@ -130,8 +142,11 @@ export function describe_spotify_playback_error(
     if (playback_error.spotify_reason === "NO_ACTIVE_DEVICE") {
       return "No Spotify device is available. Open Spotify and try again.";
     }
-    if (playback_error.spotify_reason === "PREMIUM_REQUIRED" || playback_error.http_status === 403) {
+    if (playback_error.spotify_reason === "PREMIUM_REQUIRED") {
       return `Shelf needs Spotify Premium to ${failed_action_text}.`;
+    }
+    if (is_spotify_playback_command_refused(playback_error)) {
+      return `Spotify refused to ${failed_action_text}.`;
     }
   }
   return `Spotify could not ${failed_action_text}: ${playback_error instanceof Error ? playback_error.message : String(playback_error)}`;

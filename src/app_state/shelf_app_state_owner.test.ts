@@ -545,6 +545,63 @@ describe("ShelfAppStateOwner", () => {
     expect(play_call_count).toBe(0);
   });
 
+  it("premium_required_names_the_action_for_play_and_pause", async () => {
+    const premium_required_error = new SpotifyWebApiError(403, "PREMIUM_REQUIRED", "Premium required");
+    const fake_client = create_spotify_web_api_client_with_player([false]);
+    fake_client.spotify_web_api_client.send_request = async () => {
+      throw premium_required_error;
+    };
+    const { owner, send_request, window_events } = create_owner_with_fakes({
+      create_spotify_web_api_client: () => fake_client.spotify_web_api_client,
+      load_saved_albums_library: async () =>
+        create_fresh_saved_albums_library([create_saved_album("album_1", "2024-01-01T00:00:00Z")]),
+      play_spotify_album: async () => {
+        throw premium_required_error;
+      },
+    });
+    await owner.start();
+    await send_request("shelf_popup", { request_kind: "play_album", spotify_album_id: "album_1" }).handled;
+    await send_request("shelf_popup", { request_kind: "pause_playback" }).handled;
+    expect(window_message_texts(window_events)).toEqual([
+      "Shelf needs Spotify Premium to play the album.",
+      "Shelf needs Spotify Premium to pause.",
+    ]);
+  });
+
+  it("pause_refused_for_another_reason_sends_no_message_and_polls_at_once", async () => {
+    const fake_client = create_spotify_web_api_client_with_player([false]);
+    fake_client.spotify_web_api_client.send_request = async () => {
+      throw new SpotifyWebApiError(403, null, "Player command failed: Restriction violated");
+    };
+    let player_read_count = 0;
+    const { get_json_or_null } = fake_client.spotify_web_api_client;
+    fake_client.spotify_web_api_client.get_json_or_null = <ResponseBody>(path: string) => {
+      player_read_count += 1;
+      return get_json_or_null<ResponseBody>(path);
+    };
+    const { owner, send_request, window_events, timeout_delays } = create_owner_with_fakes({
+      create_spotify_web_api_client: () => fake_client.spotify_web_api_client,
+    });
+    await owner.start();
+    await send_request("shelf_edge", { request_kind: "pause_playback" }).handled;
+    expect(window_message_texts(window_events)).toEqual([]);
+    expect(player_read_count).toBe(1);
+    expect(timeout_delays).toEqual([]);
+  });
+
+  it("play_refused_for_another_reason_sends_the_refused_text", async () => {
+    const { owner, send_request, window_events } = create_owner_with_fakes({
+      load_saved_albums_library: async () =>
+        create_fresh_saved_albums_library([create_saved_album("album_1", "2024-01-01T00:00:00Z")]),
+      play_spotify_album: async () => {
+        throw new SpotifyWebApiError(403, null, "Player command failed: Restriction violated");
+      },
+    });
+    await owner.start();
+    await send_request("shelf_edge", { request_kind: "play_album", spotify_album_id: "album_1" }).handled;
+    expect(window_message_texts(window_events)).toEqual(["Spotify refused to play the album."]);
+  });
+
   it("pause_and_resume_in_demo_mode_send_the_demo_notice", async () => {
     const { owner, send_request, window_events } = create_owner_with_fakes({}, { demo_mode_enabled: true });
     await owner.start();
@@ -566,6 +623,12 @@ async function settle_promises(): Promise<void> {
   for (let turn = 0; turn < 10; turn += 1) {
     await Promise.resolve();
   }
+}
+
+function window_message_texts(window_events: RecordedEvent[]): string[] {
+  return window_events
+    .filter((window_event) => window_event.event_name === SHELF_WINDOW_MESSAGE_EVENT)
+    .map((window_event) => (window_event.payload as { message_text: string }).message_text);
 }
 
 function now_playing_broadcasts(broadcast_events: RecordedEvent[]): ShelfNowPlayingState[] {

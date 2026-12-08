@@ -152,11 +152,20 @@ describe("describe_spotify_playback_error", () => {
     expect(describe_spotify_playback_error(new SpotifyWebApiError(403, "PREMIUM_REQUIRED", ""))).toBe(
       "Shelf needs Spotify Premium to play the album.",
     );
-    expect(describe_spotify_playback_error(new SpotifyWebApiError(403, null, ""), "pause")).toBe(
+    expect(describe_spotify_playback_error(new SpotifyWebApiError(403, "PREMIUM_REQUIRED", ""), "pause")).toBe(
       "Shelf needs Spotify Premium to pause.",
     );
     expect(describe_spotify_playback_error(new SpotifyWebApiError(403, "PREMIUM_REQUIRED", ""), "resume")).toBe(
       "Shelf needs Spotify Premium to resume.",
+    );
+  });
+
+  it("another_403_says_spotify_refused_the_action", () => {
+    expect(describe_spotify_playback_error(new SpotifyWebApiError(403, null, "Restriction violated"))).toBe(
+      "Spotify refused to play the album.",
+    );
+    expect(describe_spotify_playback_error(new SpotifyWebApiError(403, "UNKNOWN", ""))).toBe(
+      "Spotify refused to play the album.",
     );
   });
 });

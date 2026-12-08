@@ -8,6 +8,7 @@ import type { SavedAlbumsSyncProgress } from "../library/saved_albums_sync";
 import type { SpotifyAccessTokenSession } from "../spotify/spotify_access_token_session";
 import {
   describe_spotify_playback_error,
+  is_spotify_playback_command_refused,
   pause_spotify_playback,
   resume_spotify_playback,
 } from "../spotify/spotify_album_playback";
@@ -113,6 +114,16 @@ const NOW_PLAYING_POLL_AFTER_CHANGE_DELAY_MS = 1_000;
 
 /** A poll that the pointer on the tray icon starts serves a showing within this time, and blocks another such poll. */
 const HOVER_NOW_PLAYING_POLL_REUSE_MS = 2_500;
+
+/** A play, pause or resume that the owner sends to Spotify. */
+type SpotifyPlaybackCommandKind = "play_album" | "pause" | "resume";
+
+/** Names the command in a playback error message. */
+const FAILED_ACTION_TEXT_BY_SPOTIFY_PLAYBACK_COMMAND_KIND: Record<SpotifyPlaybackCommandKind, string> = {
+  play_album: "play the album",
+  pause: "pause",
+  resume: "resume",
+};
 
 const DEMO_PLAYBACK_NOTICE_TEXT = "This is the demo library. Connect Spotify in Settings to play your own albums.";
 const DEMO_LIBRARY_STATUS_TEXT = "Demo library. Connect Spotify in Settings to see your own albums.";
@@ -492,7 +503,7 @@ export class ShelfAppStateOwner {
     saved_album: SavedAlbum,
     start_album_track: AlbumTrack | null,
   ): Promise<void> {
-    return this.send_spotify_playback_command(window_label, "play the album", (connected_spotify_account) =>
+    return this.send_spotify_playback_command(window_label, "play_album", (connected_spotify_account) =>
       this.owner_dependencies.play_spotify_album(
         saved_album.spotify_album_uri,
         connected_spotify_account.spotify_web_api_client,
@@ -504,11 +515,12 @@ export class ShelfAppStateOwner {
 
   /**
    * Sends a play, pause or resume to Spotify, and polls 1 s later.
-   * A playback error and the demo notice go to the window that asked. `failed_action_text` names the command in the error.
+   * A playback error and the demo notice go to the window that asked.
+   * When Spotify refuses a pause or a resume, the window's state was old, so the owner polls at once and sends no message.
    */
   private async send_spotify_playback_command(
     window_label: ShelfWindowLabel,
-    failed_action_text: string,
+    spotify_playback_command_kind: SpotifyPlaybackCommandKind,
     spotify_playback_command: (connected_spotify_account: ConnectedSpotifyAccount) => Promise<void>,
   ): Promise<void> {
     if (this.app_settings.demo_mode_enabled) {
@@ -519,13 +531,23 @@ export class ShelfAppStateOwner {
     if (!connected_spotify_account) {
       return;
     }
+    const { now_playing_poller } = connected_spotify_account;
     try {
       await spotify_playback_command(connected_spotify_account);
     } catch (playback_error) {
-      this.send_window_message(window_label, describe_spotify_playback_error(playback_error, failed_action_text));
+      if (spotify_playback_command_kind !== "play_album" && is_spotify_playback_command_refused(playback_error)) {
+        void now_playing_poller.poll_now();
+        return;
+      }
+      this.send_window_message(
+        window_label,
+        describe_spotify_playback_error(
+          playback_error,
+          FAILED_ACTION_TEXT_BY_SPOTIFY_PLAYBACK_COMMAND_KIND[spotify_playback_command_kind],
+        ),
+      );
       return;
     }
-    const { now_playing_poller } = connected_spotify_account;
     this.owner_dependencies.set_timeout(() => void now_playing_poller.poll_now(), NOW_PLAYING_POLL_AFTER_CHANGE_DELAY_MS);
   }
 
