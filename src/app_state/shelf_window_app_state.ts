@@ -50,6 +50,8 @@ export class ShelfWindowAppState {
   shelf_sync_state: ShelfSyncState | null = null;
   /** The current track, playing or paused. A new shelf view gets its green bars from it. */
   now_playing_track: SpotifyNowPlayingTrack | null = null;
+  /** Whether the current track is in Liked Songs. Null while unknown, or without a track. */
+  now_playing_track_in_liked_songs: boolean | null = null;
   /** The last shelf view that `show_library_in_shelf_view` got. A different one is new. */
   private known_shelf_view: ShelfView | null = null;
   /** The new shelf view has not yet shown albums, so it has not yet opened the now-playing album. */
@@ -131,6 +133,7 @@ export class ShelfWindowAppState {
   /** The green bars mark only an album and a track that play, not paused ones. */
   apply_shelf_now_playing_state(now_playing_state: ShelfNowPlayingState): void {
     this.now_playing_track = now_playing_state.now_playing_track;
+    this.now_playing_track_in_liked_songs = now_playing_state.now_playing_track_in_liked_songs;
     const shelf_view = this.view_hooks.get_shelf_view();
     if (shelf_view) {
       this.set_green_bars(shelf_view);

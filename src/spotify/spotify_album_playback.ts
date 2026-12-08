@@ -62,6 +62,7 @@ async function fetch_spotify_playback_devices(
 
 /**
  * Starts `spotify_album_uri` from `start_spotify_track_uri`, or from its first track when that is null.
+ * Playback starts `start_position_ms` into that track.
  * Without a usable device, it starts the Spotify app, waits for this computer to appear as
  * a device, and then plays there.
  */
@@ -69,6 +70,7 @@ export async function play_spotify_album(
   spotify_album_uri: string,
   dependencies: SpotifyAlbumPlaybackDependencies,
   start_spotify_track_uri: string | null = null,
+  start_position_ms = 0,
 ): Promise<void> {
   let device_id = choose_spotify_playback_device(
     await fetch_spotify_playback_devices(dependencies.spotify_web_api_client),
@@ -96,17 +98,34 @@ export async function play_spotify_album(
     {
       method: "PUT",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(
-        start_spotify_track_uri
-          ? { context_uri: spotify_album_uri, offset: { uri: start_spotify_track_uri } }
-          : { context_uri: spotify_album_uri },
-      ),
+      body: JSON.stringify({
+        context_uri: spotify_album_uri,
+        ...(start_spotify_track_uri ? { offset: { uri: start_spotify_track_uri } } : {}),
+        ...(start_position_ms > 0 ? { position_ms: start_position_ms } : {}),
+      }),
     },
   );
 }
 
-/** A short message for the shelf, for the playback errors a user can act on. */
-export function describe_spotify_playback_error(playback_error: unknown): string {
+/** Pauses playback on the active device. */
+export async function pause_spotify_playback(
+  spotify_web_api_client: Pick<SpotifyWebApiClient, "send_request">,
+): Promise<void> {
+  await spotify_web_api_client.send_request("/me/player/pause", { method: "PUT" });
+}
+
+/** Resumes playback on the active device, from where it paused. Without a body, Spotify keeps the context and the position. */
+export async function resume_spotify_playback(
+  spotify_web_api_client: Pick<SpotifyWebApiClient, "send_request">,
+): Promise<void> {
+  await spotify_web_api_client.send_request("/me/player/play", { method: "PUT" });
+}
+
+/** A short message for the shelf, for the playback errors a user can act on. `failed_action_text` names what failed. */
+export function describe_spotify_playback_error(
+  playback_error: unknown,
+  failed_action_text = "play the album",
+): string {
   if (playback_error instanceof SpotifyWebApiError) {
     if (playback_error.spotify_reason === "NO_ACTIVE_DEVICE") {
       return "No Spotify device is available. Open Spotify and try again.";
@@ -115,5 +134,5 @@ export function describe_spotify_playback_error(playback_error: unknown): string
       return "Playing from Shelf needs Spotify Premium.";
     }
   }
-  return `Spotify could not play the album: ${playback_error instanceof Error ? playback_error.message : String(playback_error)}`;
+  return `Spotify could not ${failed_action_text}: ${playback_error instanceof Error ? playback_error.message : String(playback_error)}`;
 }

@@ -8,6 +8,12 @@ import type { SavedAlbumsSyncProgress } from "../library/saved_albums_sync";
 import type { SpotifyAccessTokenSession } from "../spotify/spotify_access_token_session";
 import { describe_spotify_playback_error } from "../spotify/spotify_album_playback";
 import {
+  check_spotify_library_contains_uris,
+  describe_spotify_library_change_error,
+  remove_spotify_library_uris,
+  save_spotify_library_uris,
+} from "../spotify/spotify_library_items";
+import {
   NOW_PLAYING_POLL_INTERVAL_MS,
   SpotifyNowPlayingPoller,
   type SpotifyNowPlayingTrack,
@@ -58,11 +64,15 @@ export interface ShelfAppStateOwnerDependencies {
     previous_saved_albums_library: SavedAlbumsLibrary | null,
     on_progress: (sync_progress: SavedAlbumsSyncProgress) => void,
   ) => Promise<SavedAlbumsLibrary>;
-  /** Plays the album from `start_spotify_track_uri`, or from its first track when that is null. */
+  /**
+   * Plays the album from `start_spotify_track_uri`, or from its first track when that is null,
+   * `start_position_ms` into that track.
+   */
   play_spotify_album: (
     spotify_album_uri: string,
     spotify_web_api_client: ShelfSpotifyWebApiClient,
     start_spotify_track_uri: string | null,
+    start_position_ms: number,
   ) => Promise<void>;
   apply_start_at_login_setting: (start_at_login: boolean) => Promise<void>;
   delete_spotify_refresh_token: () => Promise<void>;
@@ -82,6 +92,15 @@ interface ConnectedSpotifyAccount {
   spotify_display_name: string;
   now_playing_poller: SpotifyNowPlayingPoller;
 }
+
+/** Whether one track is in Liked Songs, as Spotify last answered. */
+interface SpotifyTrackLikedSongsState {
+  spotify_track_uri: string;
+  in_liked_songs: boolean;
+}
+
+/** Spotify takes a moment to report a change that Shelf requested, so the poll after it waits this long. */
+const NOW_PLAYING_POLL_AFTER_CHANGE_DELAY_MS = 1_000;
 
 /** A poll that the pointer on the tray icon starts serves a showing within this time, and blocks another such poll. */
 const HOVER_NOW_PLAYING_POLL_REUSE_MS = 2_500;
@@ -113,6 +132,8 @@ export class ShelfAppStateOwner {
   private readonly remaining_album_tracks_by_spotify_album_id = new Map<string, Promise<AlbumTrack[]>>();
   private readonly visible_shelf_windows = new Set<ShelfWindowLabel>();
   private now_playing_poll_interval_handle: ReturnType<typeof setInterval> | null = null;
+  /** The Liked Songs state of the last track that Shelf checked. It counts only while that track is current. */
+  private track_liked_songs_state: SpotifyTrackLikedSongsState | null = null;
   /** The last poll that the pointer on the tray icon started, and when. */
   private hover_now_playing_poll: {
     started_at_ms: number;
@@ -160,7 +181,8 @@ export class ShelfAppStateOwner {
     }
     const now_playing_track = now_playing_poller.poll_now();
     this.hover_now_playing_poll = { started_at_ms: this.owner_dependencies.now_ms(), now_playing_track };
-    this.broadcast_now_playing_state({ now_playing_track: await now_playing_track });
+    await now_playing_track;
+    this.broadcast_now_playing_state();
   }
 
   private async load_state_at_start(): Promise<void> {
@@ -208,6 +230,14 @@ export class ShelfAppStateOwner {
           this.find_saved_album(request.spotify_album_id),
           request.album_track,
         );
+      case "like_track":
+        return this.change_track_in_liked_songs(request.spotify_track_uri, true);
+      case "unlike_track":
+        return this.change_track_in_liked_songs(request.spotify_track_uri, false);
+      case "pause_playback":
+      case "resume_playback":
+        // No shelf window sends these yet, so the owner answers them without an effect.
+        return null;
       case "load_album_tracks":
         return this.read_remaining_album_tracks(request.spotify_album_id, request.start_offset);
       case "sync_library":
@@ -281,7 +311,15 @@ export class ShelfAppStateOwner {
   }
 
   private now_playing_state(): ShelfNowPlayingState {
-    return { now_playing_track: this.connected_spotify_account?.now_playing_poller.last_now_playing_track ?? null };
+    const now_playing_track = this.connected_spotify_account?.now_playing_poller.last_now_playing_track ?? null;
+    const track_liked_songs_state = this.track_liked_songs_state;
+    return {
+      now_playing_track,
+      now_playing_track_in_liked_songs:
+        now_playing_track && track_liked_songs_state?.spotify_track_uri === now_playing_track.spotify_track_uri
+          ? track_liked_songs_state.in_liked_songs
+          : null,
+    };
   }
 
   private account_state(): ShelfAccountState {
@@ -300,7 +338,7 @@ export class ShelfAppStateOwner {
       return;
     }
     this.broadcast_sync_state();
-    this.broadcast_now_playing_state(this.now_playing_state());
+    this.broadcast_now_playing_state();
     this.broadcast_account_state();
     this.broadcast_library_state();
   }
@@ -313,8 +351,8 @@ export class ShelfAppStateOwner {
     this.broadcast_state_event(SHELF_SYNC_STATE_CHANGED_EVENT, this.sync_state());
   }
 
-  private broadcast_now_playing_state(now_playing_state: ShelfNowPlayingState): void {
-    this.broadcast_state_event(SHELF_NOW_PLAYING_CHANGED_EVENT, now_playing_state);
+  private broadcast_now_playing_state(): void {
+    this.broadcast_state_event(SHELF_NOW_PLAYING_CHANGED_EVENT, this.now_playing_state());
   }
 
   private broadcast_account_state(): void {
@@ -355,8 +393,10 @@ export class ShelfAppStateOwner {
       access_token_session,
       spotify_web_api_client,
       spotify_display_name: spotify_current_user.display_name ?? spotify_current_user.id,
-      now_playing_poller: new SpotifyNowPlayingPoller(spotify_web_api_client, (now_playing_track) =>
-        this.broadcast_now_playing_state({ now_playing_track }),
+      now_playing_poller: new SpotifyNowPlayingPoller(
+        spotify_web_api_client,
+        () => this.handle_now_playing_track_change(),
+        () => this.owner_dependencies.now_ms(),
       ),
     };
   }
@@ -453,9 +493,9 @@ export class ShelfAppStateOwner {
         saved_album.spotify_album_uri,
         spotify_web_api_client,
         start_album_track?.spotify_track_uri ?? null,
+        0,
       );
-      // Spotify takes a moment to report the new album.
-      this.owner_dependencies.set_timeout(() => void now_playing_poller.poll_now(), 1_000);
+      this.owner_dependencies.set_timeout(() => void now_playing_poller.poll_now(), NOW_PLAYING_POLL_AFTER_CHANGE_DELAY_MS);
     } catch (playback_error) {
       this.send_window_message(window_label, describe_spotify_playback_error(playback_error));
     }
@@ -501,13 +541,95 @@ export class ShelfAppStateOwner {
     const now_playing_poll_should_run = this.visible_shelf_windows.size > 0 && this.connected_spotify_account !== null;
     if (now_playing_poll_should_run && this.now_playing_poll_interval_handle === null) {
       this.now_playing_poll_interval_handle = this.owner_dependencies.set_interval(
-        () => void this.connected_spotify_account?.now_playing_poller.poll_now(),
+        () => void this.poll_now_playing_and_check_liked_songs(),
         NOW_PLAYING_POLL_INTERVAL_MS,
       );
     } else if (!now_playing_poll_should_run && this.now_playing_poll_interval_handle !== null) {
       this.owner_dependencies.clear_interval(this.now_playing_poll_interval_handle);
       this.now_playing_poll_interval_handle = null;
     }
+  }
+
+  /**
+   * The interval poll. It also checks Liked Songs, so that a like made in another app reaches the shelves.
+   * A poll that reports a change skips the check, because the change handler checks already.
+   */
+  private async poll_now_playing_and_check_liked_songs(): Promise<void> {
+    const now_playing_poller = this.connected_spotify_account?.now_playing_poller;
+    if (!now_playing_poller) {
+      return;
+    }
+    const reported_track_before_poll = now_playing_poller.last_now_playing_track;
+    await now_playing_poller.poll_now();
+    // The poller keeps a new object for each report, so the same object means no change was reported.
+    if (now_playing_poller.last_now_playing_track === reported_track_before_poll) {
+      await this.check_now_playing_track_in_liked_songs();
+    }
+  }
+
+  /** Broadcasts the new track at once, with its Liked Songs state unknown if it is a new track, then checks that state. */
+  private handle_now_playing_track_change(): void {
+    this.broadcast_now_playing_state();
+    void this.check_now_playing_track_in_liked_songs();
+  }
+
+  /** Asks Spotify whether the current track is in Liked Songs, and broadcasts a changed answer while that track is current. */
+  private async check_now_playing_track_in_liked_songs(): Promise<void> {
+    const connected_spotify_account = this.connected_spotify_account;
+    const now_playing_track = connected_spotify_account?.now_playing_poller.last_now_playing_track;
+    if (!connected_spotify_account || !now_playing_track) {
+      return;
+    }
+    const spotify_track_uri = now_playing_track.spotify_track_uri;
+    let in_liked_songs: boolean;
+    try {
+      [in_liked_songs] = await check_spotify_library_contains_uris(connected_spotify_account.spotify_web_api_client, [
+        spotify_track_uri,
+      ]);
+    } catch (check_error) {
+      console.warn("Shelf could not check whether the track is in Liked Songs", check_error);
+      return;
+    }
+    this.apply_track_liked_songs_state({ spotify_track_uri, in_liked_songs });
+  }
+
+  /** Keeps the state and broadcasts it, if it is for the current track and differs from what the shelves have. */
+  private apply_track_liked_songs_state(track_liked_songs_state: SpotifyTrackLikedSongsState): void {
+    const current_spotify_track_uri =
+      this.connected_spotify_account?.now_playing_poller.last_now_playing_track?.spotify_track_uri;
+    if (track_liked_songs_state.spotify_track_uri !== current_spotify_track_uri) {
+      return;
+    }
+    const previous_in_liked_songs = this.now_playing_state().now_playing_track_in_liked_songs;
+    this.track_liked_songs_state = track_liked_songs_state;
+    if (previous_in_liked_songs !== track_liked_songs_state.in_liked_songs) {
+      this.broadcast_now_playing_state();
+    }
+  }
+
+  /**
+   * Saves the track in Liked Songs, or removes it. When Spotify refuses, the error carries a message
+   * for the shelf, and the reply takes it to the window that asked.
+   */
+  private async change_track_in_liked_songs(spotify_track_uri: string, in_liked_songs: boolean): Promise<void> {
+    if (!this.connected_spotify_account) {
+      throw new Error("No Spotify account is connected.");
+    }
+    const { spotify_web_api_client, now_playing_poller } = this.connected_spotify_account;
+    try {
+      if (in_liked_songs) {
+        await save_spotify_library_uris(spotify_web_api_client, [spotify_track_uri]);
+      } else {
+        await remove_spotify_library_uris(spotify_web_api_client, [spotify_track_uri]);
+      }
+    } catch (library_change_error) {
+      throw new Error(describe_spotify_library_change_error(library_change_error));
+    }
+    if (spotify_track_uri === now_playing_poller.last_now_playing_track?.spotify_track_uri) {
+      this.track_liked_songs_state = { spotify_track_uri, in_liked_songs };
+      this.broadcast_now_playing_state();
+    }
+    this.owner_dependencies.set_timeout(() => void now_playing_poller.poll_now(), NOW_PLAYING_POLL_AFTER_CHANGE_DELAY_MS);
   }
 
   /** A poll that the pointer on the tray icon started just before is used, not repeated. */

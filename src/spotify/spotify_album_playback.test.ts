@@ -2,7 +2,9 @@ import { describe, expect, it } from "vitest";
 import {
   choose_spotify_playback_device,
   describe_spotify_playback_error,
+  pause_spotify_playback,
   play_spotify_album,
+  resume_spotify_playback,
   type SpotifyPlaybackDevice,
 } from "./spotify_album_playback";
 import { SpotifyWebApiError } from "./spotify_web_api_client";
@@ -99,6 +101,16 @@ describe("play_spotify_album", () => {
     ]);
   });
 
+  it("play_from_a_position_sends_position_ms", async () => {
+    const { dependencies, sent_requests } = create_playback_dependencies([[this_computer]]);
+    await play_spotify_album("spotify:album:a1", dependencies, "spotify:track:t3", 61_000);
+    expect(sent_requests[0].body).toEqual({
+      context_uri: "spotify:album:a1",
+      offset: { uri: "spotify:track:t3" },
+      position_ms: 61_000,
+    });
+  });
+
   it("gives up with NO_ACTIVE_DEVICE when Spotify never appears", async () => {
     const { dependencies } = create_playback_dependencies([]);
     await expect(play_spotify_album("spotify:album:abc", dependencies)).rejects.toMatchObject({
@@ -107,9 +119,32 @@ describe("play_spotify_album", () => {
   });
 });
 
+describe("pause_spotify_playback and resume_spotify_playback", () => {
+  it("pause_and_resume_send_put_without_a_body", async () => {
+    const sent_requests: { path: string; method: string | undefined; body: unknown }[] = [];
+    const fake_client = {
+      send_request: async (path: string, request_init: RequestInit) => {
+        sent_requests.push({ path, method: request_init.method, body: request_init.body });
+        return new Response(null, { status: 204 });
+      },
+    };
+    await pause_spotify_playback(fake_client);
+    await resume_spotify_playback(fake_client);
+    expect(sent_requests).toEqual([
+      { path: "/me/player/pause", method: "PUT", body: undefined },
+      { path: "/me/player/play", method: "PUT", body: undefined },
+    ]);
+  });
+});
+
 describe("describe_spotify_playback_error", () => {
   it("explains a missing device and a free account in plain words", () => {
     expect(describe_spotify_playback_error(new SpotifyWebApiError(404, "NO_ACTIVE_DEVICE", ""))).toMatch(/Open Spotify/);
     expect(describe_spotify_playback_error(new SpotifyWebApiError(403, "PREMIUM_REQUIRED", ""))).toMatch(/Premium/);
+  });
+
+  it("names_the_failed_action", () => {
+    expect(describe_spotify_playback_error(new Error("Timeout"))).toBe("Spotify could not play the album: Timeout");
+    expect(describe_spotify_playback_error(new Error("Timeout"), "pause")).toBe("Spotify could not pause: Timeout");
   });
 });

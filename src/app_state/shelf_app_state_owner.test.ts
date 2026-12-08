@@ -7,10 +7,12 @@ import {
 } from "../library/saved_albums_library_store";
 import type { SavedAlbumsSyncProgress } from "../library/saved_albums_sync";
 import { describe_spotify_playback_error } from "../spotify/spotify_album_playback";
+import type { SpotifyPlayerState } from "../spotify/spotify_now_playing_poller";
 import { SpotifyWebApiError } from "../spotify/spotify_web_api_client";
 import {
   SHELF_APP_STATE_REPLY_EVENT,
   SHELF_LIBRARY_CHANGED_EVENT,
+  SHELF_NOW_PLAYING_CHANGED_EVENT,
   SHELF_SYNC_STATE_CHANGED_EVENT,
   SHELF_WINDOW_MESSAGE_EVENT,
   type ShelfAppStateReply,
@@ -18,6 +20,7 @@ import {
   type ShelfAppStateRequestBody,
   type ShelfAppStateSnapshot,
   type ShelfLibraryState,
+  type ShelfNowPlayingState,
   type ShelfSyncState,
   type ShelfWindowLabel,
 } from "./shelf_app_state_protocol";
@@ -64,6 +67,8 @@ function create_owner_with_fakes(fake_overrides: Partial<ShelfAppStateOwnerDepen
   const broadcast_events: RecordedEvent[] = [];
   const window_events: RecordedEvent[] = [];
   const active_interval_handles = new Set<number>();
+  const interval_callbacks = new Map<number, () => void>();
+  const timeout_delays: number[] = [];
   let next_interval_handle = 1;
   const call_counts = { start_access_token_session_from_keychain: 0, create_spotify_web_api_client: 0 };
   const fake_access_token_session: ShelfSpotifyAccessTokenSession = {
@@ -109,15 +114,19 @@ function create_owner_with_fakes(fake_overrides: Partial<ShelfAppStateOwnerDepen
       window_events.push({ window_label, event_name, payload });
     },
     now_ms: () => NOW_MS,
-    set_interval: () => {
+    set_interval: (callback) => {
       const interval_handle = next_interval_handle++;
       active_interval_handles.add(interval_handle);
+      interval_callbacks.set(interval_handle, callback);
       return interval_handle;
     },
     clear_interval: (interval_handle) => {
       active_interval_handles.delete(interval_handle as number);
+      interval_callbacks.delete(interval_handle as number);
     },
-    set_timeout: () => {},
+    set_timeout: (_callback, delay_ms) => {
+      timeout_delays.push(delay_ms);
+    },
     ...fake_overrides,
   };
   const owner = new ShelfAppStateOwner(owner_dependencies);
@@ -132,6 +141,9 @@ function create_owner_with_fakes(fake_overrides: Partial<ShelfAppStateOwnerDepen
     broadcast_events,
     window_events,
     active_interval_handles,
+    /** Runs the callback of every active interval once, as one tick. */
+    tick_intervals: () => interval_callbacks.forEach((callback) => callback()),
+    timeout_delays,
     call_counts,
     fake_spotify_web_api_client,
   };
@@ -320,4 +332,148 @@ describe("ShelfAppStateOwner", () => {
     expect(call_counts.create_spotify_web_api_client).toBe(1);
     expect(spotify_web_api_clients_used).toEqual([fake_spotify_web_api_client, fake_spotify_web_api_client]);
   });
+
+  it("track_change_broadcasts_unknown_then_the_liked_state", async () => {
+    const { owner, send_request, broadcast_events } = create_owner_with_fakes({
+      create_spotify_web_api_client: () => create_spotify_web_api_client_with_player([true]).spotify_web_api_client,
+    });
+    await owner.start();
+    broadcast_events.length = 0;
+    await send_request("shelf_popup", { request_kind: "poll_now_playing" }).handled;
+    await settle_promises();
+    expect(now_playing_broadcasts(broadcast_events).map((state) => state.now_playing_track_in_liked_songs)).toEqual([
+      null,
+      true,
+    ]);
+  });
+
+  it("interval_poll_checks_the_liked_state_once", async () => {
+    const fake_client = create_spotify_web_api_client_with_player([false]);
+    const { owner, send_request, tick_intervals } = create_owner_with_fakes({
+      create_spotify_web_api_client: () => fake_client.spotify_web_api_client,
+    });
+    await owner.start();
+    await send_request("shelf_popup", { request_kind: "shelf_window_visibility_changed", shelf_window_visible: true })
+      .handled;
+    await send_request("shelf_popup", { request_kind: "poll_now_playing" }).handled;
+    await settle_promises();
+    fake_client.contains_request_paths.length = 0;
+    tick_intervals();
+    await settle_promises();
+    expect(fake_client.contains_request_paths).toEqual(["/me/library/contains?uris=spotify%3Atrack%3At1"]);
+  });
+
+  it("like_track_saves_the_uri_broadcasts_liked_and_polls_one_second_later", async () => {
+    const fake_client = create_spotify_web_api_client_with_player([false]);
+    const { owner, send_request, broadcast_events, timeout_delays } = create_owner_with_fakes({
+      create_spotify_web_api_client: () => fake_client.spotify_web_api_client,
+    });
+    await owner.start();
+    await send_request("shelf_popup", { request_kind: "poll_now_playing" }).handled;
+    await settle_promises();
+    await send_request("shelf_popup", { request_kind: "like_track", spotify_track_uri: "spotify:track:t1" }).handled;
+    expect(fake_client.sent_requests[0]).toMatchObject({ path: "/me/library?uris=spotify%3Atrack%3At1", method: "PUT" });
+    expect(now_playing_broadcasts(broadcast_events).at(-1)!.now_playing_track_in_liked_songs).toBe(true);
+    expect(timeout_delays).toContain(1_000);
+  });
+
+  it("unlike_track_removes_the_uri_and_broadcasts_not_liked", async () => {
+    const fake_client = create_spotify_web_api_client_with_player([true]);
+    const { owner, send_request, broadcast_events } = create_owner_with_fakes({
+      create_spotify_web_api_client: () => fake_client.spotify_web_api_client,
+    });
+    await owner.start();
+    await send_request("shelf_popup", { request_kind: "poll_now_playing" }).handled;
+    await settle_promises();
+    await send_request("shelf_popup", { request_kind: "unlike_track", spotify_track_uri: "spotify:track:t1" }).handled;
+    expect(fake_client.sent_requests[0]).toMatchObject({
+      path: "/me/library?uris=spotify%3Atrack%3At1",
+      method: "DELETE",
+    });
+    expect(now_playing_broadcasts(broadcast_events).at(-1)!.now_playing_track_in_liked_songs).toBe(false);
+  });
+
+  it("refused_like_replies_with_the_reconnect_message", async () => {
+    const fake_client = create_spotify_web_api_client_with_player([false]);
+    fake_client.spotify_web_api_client.send_request = async () => {
+      throw new SpotifyWebApiError(403, null, "Insufficient client scope");
+    };
+    const { owner, send_request, window_events } = create_owner_with_fakes({
+      create_spotify_web_api_client: () => fake_client.spotify_web_api_client,
+    });
+    await owner.start();
+    const { request_id, handled } = send_request("shelf_edge", {
+      request_kind: "like_track",
+      spotify_track_uri: "spotify:track:t1",
+    });
+    await handled;
+    const reply = window_events.find(
+      (window_event) => (window_event.payload as ShelfAppStateReply).request_id === request_id,
+    )!.payload;
+    expect(reply).toEqual({
+      request_id,
+      reply_ok: false,
+      reply_error_message: "Reconnect Spotify in Settings to like tracks.",
+    });
+  });
 });
+
+/** Lets the promises that a request or an interval tick started finish. */
+async function settle_promises(): Promise<void> {
+  for (let turn = 0; turn < 10; turn += 1) {
+    await Promise.resolve();
+  }
+}
+
+function now_playing_broadcasts(broadcast_events: RecordedEvent[]): ShelfNowPlayingState[] {
+  return broadcast_events
+    .filter((broadcast_event) => broadcast_event.event_name === SHELF_NOW_PLAYING_CHANGED_EVENT)
+    .map((broadcast_event) => broadcast_event.payload as ShelfNowPlayingState);
+}
+
+/** GET /me/player always plays track t1 of album a1 at 0:00. */
+const PLAYER_STATE_WITH_TRACK_T1: SpotifyPlayerState = {
+  is_playing: true,
+  progress_ms: 0,
+  item: {
+    type: "track",
+    id: "t1",
+    uri: "spotify:track:t1",
+    name: "Track t1",
+    duration_ms: 200_000,
+    artists: [{ name: "Artist" }],
+    album: {
+      id: "a1",
+      uri: "spotify:album:a1",
+      name: "Album a1",
+      release_date: "2001",
+      artists: [{ name: "Artist" }],
+      images: [],
+      total_tracks: 10,
+    },
+  },
+};
+
+/**
+ * A Web API client whose player plays track t1, and whose GET /me/library/contains answers `contains_answers`.
+ * It records the contains paths and every `send_request`.
+ */
+function create_spotify_web_api_client_with_player(contains_answers: boolean[]) {
+  const contains_request_paths: string[] = [];
+  const sent_requests: { path: string; method: string | undefined }[] = [];
+  const spotify_web_api_client: ShelfSpotifyWebApiClient = {
+    get_json: async <ResponseBody>(path: string) => {
+      if (path.startsWith("/me/library/contains")) {
+        contains_request_paths.push(path);
+        return contains_answers as ResponseBody;
+      }
+      return { id: "user_1", display_name: "User One" } as ResponseBody;
+    },
+    get_json_or_null: async <ResponseBody>() => PLAYER_STATE_WITH_TRACK_T1 as ResponseBody,
+    send_request: async (path, request_init) => {
+      sent_requests.push({ path, method: request_init.method });
+      return new Response(null, { status: 200 });
+    },
+  };
+  return { spotify_web_api_client, contains_request_paths, sent_requests };
+}

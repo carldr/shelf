@@ -33,6 +33,8 @@ export interface ShelfSyncState {
 export interface ShelfNowPlayingState {
   /** The current track, playing or paused. A view marks the album only when `is_playing` is true. */
   now_playing_track: SpotifyNowPlayingTrack | null;
+  /** Whether the current track is in the user's Liked Songs. Null while unknown, or without a track. */
+  now_playing_track_in_liked_songs: boolean | null;
 }
 
 export interface ShelfAccountState {
@@ -69,7 +71,10 @@ export interface ShelfWindowMessage {
   message_text: string;
 }
 
-/** `load_album_tracks` replies with the tracks from `start_offset` on. */
+/**
+ * `load_album_tracks` replies with the tracks from `start_offset` on.
+ * `like_track` and `unlike_track` reply with an error message when Spotify refuses the change.
+ */
 export type ShelfAppStateRequestBody =
   | { request_kind: "get_state_snapshot" }
   | { request_kind: "play_album"; spotify_album_id: string }
@@ -82,7 +87,11 @@ export type ShelfAppStateRequestBody =
   | { request_kind: "try_demo" }
   | { request_kind: "change_start_at_login"; start_at_login: boolean }
   | { request_kind: "shelf_window_visibility_changed"; shelf_window_visible: boolean }
-  | { request_kind: "poll_now_playing" };
+  | { request_kind: "poll_now_playing" }
+  | { request_kind: "like_track"; spotify_track_uri: string }
+  | { request_kind: "unlike_track"; spotify_track_uri: string }
+  | { request_kind: "pause_playback" }
+  | { request_kind: "resume_playback" };
 
 export type ShelfAppStateRequest = { request_id: string; window_label: ShelfWindowLabel } & ShelfAppStateRequestBody;
 

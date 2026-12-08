@@ -3,22 +3,58 @@ import type { SpotifyWebApiClient } from "./spotify_web_api_client";
 /** Spotify has no push channel for player state, so Shelf asks this often while a shelf window is visible. */
 export const NOW_PLAYING_POLL_INTERVAL_MS = 5_000;
 
+/**
+ * A read progress that differs by more than this from the progress computed from the last report is a seek.
+ * The poller then reports the track again.
+ */
+export const NOW_PLAYING_PROGRESS_DRIFT_TOLERANCE_MS = 2_000;
+
+/** The album of the current track, as GET /me/player gives it. */
+export interface SpotifyPlayerAlbum {
+  id: string;
+  uri: string;
+  name: string;
+  release_date: string;
+  artists: { name: string }[];
+  images: { url: string; width: number | null; height: number | null }[];
+  total_tracks: number;
+}
+
 /** GET /me/player, reduced to the fields Shelf reads. */
 export interface SpotifyPlayerState {
   is_playing: boolean;
-  item: { type: string; id?: string; album?: { id: string } } | null;
+  progress_ms: number | null;
+  item: {
+    type: string;
+    id?: string;
+    uri?: string;
+    name?: string;
+    duration_ms?: number;
+    artists?: { name: string }[];
+    album?: SpotifyPlayerAlbum;
+  } | null;
 }
 
-/** The current track and its album, and whether it plays or is paused. */
+/** The current track and its album, whether it plays or is paused, and its progress when Shelf read it. */
 export interface SpotifyNowPlayingTrack {
   spotify_album_id: string;
   spotify_track_id: string;
+  spotify_track_uri: string;
+  track_name: string;
+  /** The track's artist names, separated by ", ". */
+  track_artist_names: string;
+  track_duration_ms: number;
+  track_progress_ms: number;
+  /** The time of the read that gave `track_progress_ms`, from `Date.now()`. */
+  track_progress_read_at_ms: number;
   is_playing: boolean;
+  spotify_player_album: SpotifyPlayerAlbum;
 }
 
-/** The album of the current track, playing or paused. Null for no player or a podcast episode. */
+/** The current track, playing or paused, read at `read_at_ms`. Null for no player or a podcast episode. */
 export function read_now_playing_spotify_track(
   spotify_player_state: SpotifyPlayerState | null,
+  read_at_ms: number,
 ): SpotifyNowPlayingTrack | null {
   const player_item = spotify_player_state?.item;
   if (!spotify_player_state || player_item?.type !== "track" || !player_item.album?.id || !player_item.id) {
@@ -27,35 +63,79 @@ export function read_now_playing_spotify_track(
   return {
     spotify_album_id: player_item.album.id,
     spotify_track_id: player_item.id,
+    spotify_track_uri: player_item.uri ?? `spotify:track:${player_item.id}`,
+    track_name: player_item.name ?? "",
+    track_artist_names: (player_item.artists ?? []).map((track_artist) => track_artist.name).join(", "),
+    track_duration_ms: player_item.duration_ms ?? 0,
+    track_progress_ms: spotify_player_state.progress_ms ?? 0,
+    track_progress_read_at_ms: read_at_ms,
     is_playing: spotify_player_state.is_playing,
+    spotify_player_album: player_item.album,
   };
 }
 
-/** Polls GET /me/player on each `poll_now`, and reports when the track, its album or the play state changes. */
+/** The progress at `now_ms`: the read progress while paused, else the read progress plus the time since the read, at most the duration. */
+export function compute_now_playing_track_progress_ms(
+  now_playing_track: Pick<
+    SpotifyNowPlayingTrack,
+    "is_playing" | "track_progress_ms" | "track_progress_read_at_ms" | "track_duration_ms"
+  >,
+  now_ms: number,
+): number {
+  if (!now_playing_track.is_playing) {
+    return now_playing_track.track_progress_ms;
+  }
+  return Math.min(
+    now_playing_track.track_progress_ms + (now_ms - now_playing_track.track_progress_read_at_ms),
+    now_playing_track.track_duration_ms,
+  );
+}
+
+/** True when `polled_track` differs from `reported_track` in more than the progress that the time since the report explains. */
+function is_now_playing_track_change(
+  reported_track: SpotifyNowPlayingTrack | null,
+  polled_track: SpotifyNowPlayingTrack | null,
+): boolean {
+  if (!reported_track || !polled_track) {
+    return reported_track !== polled_track;
+  }
+  const expected_progress_ms = compute_now_playing_track_progress_ms(
+    reported_track,
+    polled_track.track_progress_read_at_ms,
+  );
+  return (
+    polled_track.spotify_album_id !== reported_track.spotify_album_id ||
+    polled_track.spotify_track_id !== reported_track.spotify_track_id ||
+    polled_track.is_playing !== reported_track.is_playing ||
+    Math.abs(polled_track.track_progress_ms - expected_progress_ms) > NOW_PLAYING_PROGRESS_DRIFT_TOLERANCE_MS
+  );
+}
+
+/**
+ * Polls GET /me/player on each `poll_now`. It reports when the track, its album or the play state changes,
+ * or when the progress jumps, as after a seek in another app.
+ */
 export class SpotifyNowPlayingPoller {
+  /** The last reported track. Undefined before the first successful poll. */
   private now_playing_track: SpotifyNowPlayingTrack | null | undefined;
 
   constructor(
     private readonly spotify_web_api_client: Pick<SpotifyWebApiClient, "get_json_or_null">,
     private readonly on_now_playing_track_change: (now_playing_track: SpotifyNowPlayingTrack | null) => void,
+    private readonly now_ms: () => number,
   ) {}
 
-  /** The result of the last successful poll, or null before the first one. */
+  /** The last reported track, or null before the first successful poll. */
   get last_now_playing_track(): SpotifyNowPlayingTrack | null {
     return this.now_playing_track ?? null;
   }
 
-  /** Returns the album of the current track, or null; reports it if it changed since the last poll. */
+  /** Returns the current track, or null; reports it if it changed since the last report. */
   async poll_now(): Promise<SpotifyNowPlayingTrack | null> {
     try {
       const spotify_player_state = await this.spotify_web_api_client.get_json_or_null<SpotifyPlayerState>("/me/player");
-      const now_playing_track = read_now_playing_spotify_track(spotify_player_state);
-      if (
-        this.now_playing_track === undefined ||
-        now_playing_track?.spotify_album_id !== this.now_playing_track?.spotify_album_id ||
-        now_playing_track?.spotify_track_id !== this.now_playing_track?.spotify_track_id ||
-        now_playing_track?.is_playing !== this.now_playing_track?.is_playing
-      ) {
+      const now_playing_track = read_now_playing_spotify_track(spotify_player_state, this.now_ms());
+      if (this.now_playing_track === undefined || is_now_playing_track_change(this.now_playing_track, now_playing_track)) {
         this.now_playing_track = now_playing_track;
         this.on_now_playing_track_change(now_playing_track);
       }

@@ -70,7 +70,30 @@ function create_shelf_window_app_state_with_fakes(
   };
 }
 
-const playing_track: SpotifyNowPlayingTrack = { spotify_album_id: "album_1", spotify_track_id: "track_1", is_playing: true };
+function create_now_playing_track(is_playing: boolean): SpotifyNowPlayingTrack {
+  return {
+    spotify_album_id: "album_1",
+    spotify_track_id: "track_1",
+    spotify_track_uri: "spotify:track:track_1",
+    track_name: "Track 1",
+    track_artist_names: "Artist",
+    track_duration_ms: 200_000,
+    track_progress_ms: 0,
+    track_progress_read_at_ms: 0,
+    is_playing,
+    spotify_player_album: {
+      id: "album_1",
+      uri: "spotify:album:album_1",
+      name: "Album 1",
+      release_date: "2001",
+      artists: [{ name: "Artist" }],
+      images: [],
+      total_tracks: 10,
+    },
+  };
+}
+
+const playing_track = create_now_playing_track(true);
 
 describe("ShelfWindowAppState", () => {
   it("first_library_state_shows_the_view_for_the_state", () => {
@@ -122,15 +145,26 @@ describe("ShelfWindowAppState", () => {
 
   it("green_bars_mark_only_a_playing_track_and_the_window_hook_gets_every_track", () => {
     const { shelf_window_app_state, calls } = create_shelf_window_app_state_with_fakes("shelf_view");
-    const paused_track: SpotifyNowPlayingTrack = { spotify_album_id: "album_1", spotify_track_id: "track_1", is_playing: false };
-    shelf_window_app_state.apply_shelf_now_playing_state({ now_playing_track: paused_track });
+    shelf_window_app_state.apply_shelf_now_playing_state({
+      now_playing_track: create_now_playing_track(false),
+      now_playing_track_in_liked_songs: null,
+    });
     expect(calls).toEqual(["set_now_playing_album null", "set_now_playing_track null", "apply_now_playing_track album_1"]);
+  });
+
+  it("now_playing_state_keeps_whether_the_track_is_in_liked_songs", () => {
+    const { shelf_window_app_state } = create_shelf_window_app_state_with_fakes("shelf_view");
+    shelf_window_app_state.apply_shelf_now_playing_state({
+      now_playing_track: playing_track,
+      now_playing_track_in_liked_songs: true,
+    });
+    expect(shelf_window_app_state.now_playing_track_in_liked_songs).toBe(true);
   });
 
   it("new_shelf_view_gets_the_green_bars_of_a_track_that_played_before_it_existed", () => {
     const { shelf_window_app_state, calls, fake_shelf_view, show_shelf_view } =
       create_shelf_window_app_state_with_fakes(null);
-    shelf_window_app_state.apply_shelf_now_playing_state({ now_playing_track: playing_track });
+    shelf_window_app_state.apply_shelf_now_playing_state({ now_playing_track: playing_track, now_playing_track_in_liked_songs: null });
     shelf_window_app_state.shelf_sync_state = { sync_status_text: "", sync_progress_text: null };
     shelf_window_app_state.shelf_library_state = create_library_state(true);
     show_shelf_view();
@@ -161,7 +195,7 @@ describe("ShelfWindowAppState", () => {
       "shelf_view",
       true,
     );
-    shelf_window_app_state.apply_shelf_now_playing_state({ now_playing_track: playing_track });
+    shelf_window_app_state.apply_shelf_now_playing_state({ now_playing_track: playing_track, now_playing_track_in_liked_songs: null });
     shelf_window_app_state.shelf_sync_state = { sync_status_text: "", sync_progress_text: "Syncing" };
     shelf_window_app_state.shelf_library_state = create_library_state(true);
     shelf_window_app_state.show_library_in_shelf_view(fake_shelf_view);
@@ -180,7 +214,7 @@ describe("ShelfWindowAppState", () => {
 
   it("window_without_the_hook_option_does_not_open_the_now_playing_album_in_a_new_shelf_view", () => {
     const { shelf_window_app_state, calls, fake_shelf_view } = create_shelf_window_app_state_with_fakes("shelf_view");
-    shelf_window_app_state.apply_shelf_now_playing_state({ now_playing_track: playing_track });
+    shelf_window_app_state.apply_shelf_now_playing_state({ now_playing_track: playing_track, now_playing_track_in_liked_songs: null });
     shelf_window_app_state.shelf_sync_state = { sync_status_text: "", sync_progress_text: null };
     shelf_window_app_state.shelf_library_state = create_library_state(true);
     shelf_window_app_state.show_library_in_shelf_view(fake_shelf_view);

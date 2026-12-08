@@ -7,7 +7,26 @@ import {
 import type { SpotifyNowPlayingTrack } from "../spotify/spotify_now_playing_poller";
 
 function track(spotify_album_id: string, is_playing = true): SpotifyNowPlayingTrack {
-  return { spotify_album_id, spotify_track_id: `${spotify_album_id}_track`, is_playing };
+  return {
+    spotify_album_id,
+    spotify_track_id: `${spotify_album_id}_track`,
+    spotify_track_uri: `spotify:track:${spotify_album_id}_track`,
+    track_name: `Track of ${spotify_album_id}`,
+    track_artist_names: "Artist",
+    track_duration_ms: 200_000,
+    track_progress_ms: 0,
+    track_progress_read_at_ms: 0,
+    is_playing,
+    spotify_player_album: {
+      id: spotify_album_id,
+      uri: `spotify:album:${spotify_album_id}`,
+      name: `Album ${spotify_album_id}`,
+      release_date: "2001",
+      artists: [{ name: "Artist" }],
+      images: [],
+      total_tracks: 10,
+    },
+  };
 }
 
 describe("ShelfNowPlayingAlbumFollower while following", () => {

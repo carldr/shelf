@@ -3,7 +3,12 @@ import { invoke } from "@tauri-apps/api/core";
 /** Must match OAUTH_LOOPBACK_CALLBACK_PORT and the path in oauth_loopback_callback_server.rs. */
 export const SPOTIFY_REDIRECT_URI = "http://127.0.0.1:43821/callback";
 
-const SPOTIFY_SCOPES = ["user-library-read", "user-read-playback-state", "user-modify-playback-state"];
+const SPOTIFY_SCOPES = [
+  "user-library-read",
+  "user-library-modify",
+  "user-read-playback-state",
+  "user-modify-playback-state",
+];
 const SPOTIFY_AUTHORIZE_URL = "https://accounts.spotify.com/authorize";
 const SPOTIFY_TOKEN_URL = "https://accounts.spotify.com/api/token";
 

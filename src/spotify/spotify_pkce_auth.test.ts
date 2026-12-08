@@ -24,7 +24,7 @@ describe("generate_pkce_code_verifier", () => {
 });
 
 describe("build_spotify_authorize_url", () => {
-  it("asks for a PKCE code with the redirect URI and the three scopes", () => {
+  it("asks for a PKCE code with the redirect URI and the four scopes", () => {
     const authorize_url = new URL(
       build_spotify_authorize_url({ spotify_client_id: "client123", code_challenge: "challenge456", state: "state789" }),
     );
@@ -36,8 +36,15 @@ describe("build_spotify_authorize_url", () => {
       code_challenge_method: "S256",
       code_challenge: "challenge456",
       state: "state789",
-      scope: "user-library-read user-read-playback-state user-modify-playback-state",
+      scope: "user-library-read user-library-modify user-read-playback-state user-modify-playback-state",
     });
+  });
+
+  it("authorize_url_asks_for_user_library_modify", () => {
+    const request = { spotify_client_id: "client123", code_challenge: "challenge456", state: "state789" };
+    expect(new URL(build_spotify_authorize_url(request)).searchParams.get("scope")!.split(" ")).toContain(
+      "user-library-modify",
+    );
   });
 });
 

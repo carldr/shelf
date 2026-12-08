@@ -25,7 +25,7 @@ const shelf_app_state_owner = new ShelfAppStateOwner({
   create_spotify_web_api_client: (access_token_session) => new SpotifyWebApiClient(access_token_session),
   load_saved_albums_library,
   sync_saved_albums_library,
-  play_spotify_album: async (spotify_album_uri, spotify_web_api_client, start_spotify_track_uri) =>
+  play_spotify_album: async (spotify_album_uri, spotify_web_api_client, start_spotify_track_uri, start_position_ms) =>
     play_spotify_album(
       spotify_album_uri,
       {
@@ -37,6 +37,7 @@ const shelf_app_state_owner = new ShelfAppStateOwner({
         wait_milliseconds: (milliseconds) => new Promise((resolve) => setTimeout(resolve, milliseconds)),
       },
       start_spotify_track_uri,
+      start_position_ms,
     ),
   apply_start_at_login_setting,
   delete_spotify_refresh_token: () => invoke("delete_spotify_refresh_token"),
