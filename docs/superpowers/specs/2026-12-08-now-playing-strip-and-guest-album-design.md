@@ -3,14 +3,14 @@
 ## Intent
 
 Both shelves, the popup and the XENEON EDGE, should show what Spotify plays, even when the album is not in the user's library.
-While a shelf follows the playing album, the album's cover shows the track, its progress, a heart to like or unlike it, and playback buttons.
+While the playing album is open in the middle of a shelf, the album's cover shows the track, its progress, a heart to like or unlike it, and playback buttons.
 The user decided every behaviour in this document on 2026-12-07 and 2026-12-08, except where a line says "designer's call".
 
 ## Goals
 
 - Both shelves behave the same way. The follow rule that the Edge shelf has now applies to the popup too.
 - When the playing album is not in the library, a guest CD for that album appears in the middle of the album list, and the shelf scrolls to it.
-- While a shelf follows, the bottom third of the playing album's cover shows the now-playing strip: track name, artists, a progress bar, a heart, and the playback buttons.
+- While the playing album is open in the middle, the bottom third of its cover shows the now-playing strip: track name, artists, a progress bar, a heart, and the playback buttons.
 - A long track name scrolls sideways.
 - A tap on the heart likes or unlikes the track in Spotify.
 - The strip's buttons skip to the previous track, pause or play, and skip to the next track. A tap on the current album does nothing. A tap on any other album plays it, as now.
@@ -18,7 +18,6 @@ The user decided every behaviour in this document on 2026-12-07 and 2026-12-08, 
 ## Non-goals
 
 - Adding a guest album to the library.
-- A strip while the user browses.
 - Volume or seek controls.
 
 ## Anti-goals
@@ -53,7 +52,7 @@ The Edge shelf had this rule before this feature. `src/shelf/shelf_now_playing_f
 
 ### The now-playing strip
 
-The shelf shows the now-playing strip only while the shelf follows and the strip's album is open in the middle and settled. The strip's album is the current album, or else the album of the resumable paused track. The strip hides while the shelf scrolls, and when the album turns to its back.
+The shelf shows the now-playing strip when the strip's album is open in the middle and settled, while the shelf follows and while the user browses. The strip's album is the current album, or else the album of the resumable paused track. The strip hides while the shelf scrolls, and when the album turns to its back.
 
 ```
 ┌──────────────────────────────┐
@@ -93,6 +92,7 @@ This section replaces the first design, in which a tap on the playing album paus
 - **The liked state follows Spotify.** While the strip shows, every 5 s poll also checks whether the track is in Liked Songs, so a like made in another app reaches the heart within 5 s. (User approved.)
 - **Resume without a device.** When a resume fails because Spotify has no active device, Shelf starts Spotify on this Mac and plays the same track from the same position, as play does now. (User approved.)
 - **An album saved since the last sync.** When a guest appears, `shelf_app_state` checks with `GET /me/library/contains` whether the user saved the album. If the user did, the guest shows without the "not in library" mark, and a library sync starts, which puts the album in its place. (User approved.)
+- **The strip shows while the user browses.** The strip shows on its album whenever that album is the settled open album, while the shelf follows and while the user browses. Browsing still stops the shelf from moving by itself, and the shelf still returns to the current album 30 s after the last browse interaction. Only the strip's visibility changed. (User's decision, 2026-12-08.)
 - **The guest joins at once.** The guest CD joins the list as soon as its track starts, with a neutral insert and spine. Its cover and spine colour fade in when the cover cache has them. So a following shelf can scroll to the guest at once. (Designer's call.)
 
 ## Constraints
@@ -138,7 +138,7 @@ This section replaces the first design, in which a tap on the playing album paus
 
 - `src/shelf/shelf_edge_now_playing_follow.ts` becomes `src/shelf/shelf_now_playing_follow.ts`, with `ShelfNowPlayingAlbumFollower` and `ShelfNowPlayingFollowController`. Both entries use `ShelfNowPlayingFollowController`, which holds the return timer. The popup's show handler starts following.
 - `ShelfWindowAppState` inserts the guest record into the sorted list at `floor(album_count / 2)` before it calls `show_albums`, and removes it when the broadcast has none.
-- `ShelfView` gains `show_now_playing_strip(now_playing_strip_state | null)`. The window passes null while browsing. The view shows the strip only over the settled open album of the strip state, while that album shows its cover.
+- `ShelfView` gains `show_now_playing_strip(now_playing_strip_state | null)`. The window passes the strip state while the shelf follows and while the user browses. The view shows the strip only over the settled open album of the strip state, while that album shows its cover.
 - The strip is a new view file, `src/views/shelf_now_playing_strip.ts`, mounted over the canvas like the spin layer. `frontend-design` sets the strip's look.
 - The canvas click path: a click on the open album does nothing when that album is the album of the current track, of the resumable paused track, or of the provisional strip. Other albums keep `play_album`. The strip's buttons send `skip_to_previous_track`, `pause_playback` or `resume_playback`, and `skip_to_next_track`.
 

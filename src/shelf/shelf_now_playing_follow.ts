@@ -81,8 +81,6 @@ export interface ShelfNowPlayingFollowControllerDependencies {
   bring_album_to_middle_and_open: (spotify_album_id: string) => void;
   /** Closes the Edge settings panel. The popup has no such panel, so there it does nothing. */
   close_edge_settings_panel: () => void;
-  /** Receives the new value of `is_following()` each time it changes. */
-  on_following_change: (following: boolean) => void;
 }
 
 /**
@@ -108,22 +106,18 @@ export class ShelfNowPlayingFollowController {
 
   /** Starts browsing, and restarts the wait before the shelf returns to the current album. */
   note_browse_interaction(): void {
-    const was_following = this.follower.is_following();
     this.follower.note_interaction(this.dependencies.now_ms());
     this.clear_return_to_now_playing_timer();
     this.return_to_now_playing_timer = this.dependencies.set_timeout(
       () => this.return_to_now_playing_album(),
       SHELF_RETURN_TO_NOW_PLAYING_AFTER_MS,
     );
-    this.report_following_change(was_following);
   }
 
   /** Ends browsing at the album the shelf shows now, and cancels a pending return. */
   start_following(spotify_album_id: string | null): void {
-    const was_following = this.follower.is_following();
     this.clear_return_to_now_playing_timer();
     this.follower.start_following(spotify_album_id);
-    this.report_following_change(was_following);
   }
 
   is_following(): boolean {
@@ -133,19 +127,10 @@ export class ShelfNowPlayingFollowController {
   /** Closes the Edge settings panel and brings the current album to the middle, playing or paused. */
   private return_to_now_playing_album(): void {
     this.return_to_now_playing_timer = undefined;
-    const was_following = this.follower.is_following();
     const album_to_return_to = this.follower.album_to_return_to(this.dependencies.now_ms());
     if (album_to_return_to !== null) {
       this.dependencies.close_edge_settings_panel();
       this.dependencies.bring_album_to_middle_and_open(album_to_return_to);
-    }
-    this.report_following_change(was_following);
-  }
-
-  private report_following_change(was_following: boolean): void {
-    const following = this.follower.is_following();
-    if (following !== was_following) {
-      this.dependencies.on_following_change(following);
     }
   }
 

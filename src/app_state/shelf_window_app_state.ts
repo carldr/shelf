@@ -97,8 +97,6 @@ export class ShelfWindowAppState {
    * track, such as its Liked Songs answer, comes from before the play, so it keeps the provisional strip state.
    */
   private track_uri_before_provisional_strip: string | null = null;
-  /** The `following` of the last `show_now_playing_strip_in_shelf_view`, so a dropped provisional state can show again. */
-  private shelf_view_follows_now_playing = false;
   /**
    * The album that the shelf view jumps to once a shown album list holds it. Tauri does not keep the order of a reply
    * and a broadcast, so the popup can get a polled guest track before the broadcast that adds the guest to the list.
@@ -218,17 +216,16 @@ export class ShelfWindowAppState {
   }
 
   /**
-   * Shows the now-playing strip in the shelf view while the shelf follows, and hides it while the user browses.
+   * Gives the now-playing strip state to the shelf view. The view shows the strip only on the settled open album
+   * of that state, while the shelf follows and while the user browses.
    * A provisional strip state from a click that played an album wins until the next now-playing broadcast.
    * Without a current track, the strip shows the resumable paused track, so that play-pause can resume it.
    */
-  show_now_playing_strip_in_shelf_view(following: boolean): void {
-    this.shelf_view_follows_now_playing = following;
-    const strip_state = following
-      ? (this.provisional_now_playing_strip_state ??
-        build_now_playing_strip_state(this.now_playing_track, this.now_playing_track_in_liked_songs) ??
-        build_resumable_paused_track_strip_state(this.resumable_paused_track))
-      : null;
+  show_now_playing_strip_in_shelf_view(): void {
+    const strip_state =
+      this.provisional_now_playing_strip_state ??
+      build_now_playing_strip_state(this.now_playing_track, this.now_playing_track_in_liked_songs) ??
+      build_resumable_paused_track_strip_state(this.resumable_paused_track);
     this.view_hooks.get_shelf_view()?.show_now_playing_strip(strip_state);
   }
 
@@ -263,7 +260,7 @@ export class ShelfWindowAppState {
     this.view_hooks.get_shelf_view()?.show_message(window_message.message_text);
     if (this.provisional_now_playing_strip_state) {
       this.provisional_now_playing_strip_state = null;
-      this.show_now_playing_strip_in_shelf_view(this.shelf_view_follows_now_playing);
+      this.show_now_playing_strip_in_shelf_view();
     }
   }
 

@@ -68,7 +68,7 @@ export interface ShelfView {
   set_now_playing_track(spotify_track_id: string | null): void;
   /**
    * Shows the now-playing strip over the open cover while its album is the settled open album and shows its cover.
-   * Null hides the strip, for example while the user browses. While the shelf hides, the view keeps the state for later.
+   * Null hides the strip, for example when no track plays and no paused track can resume. While the shelf hides, the view keeps the state for later.
    */
   show_now_playing_strip(strip_state: ShelfNowPlayingStripState | null): void;
   /** Puts the album in the middle, open. Returns false if it is not in the album list. */

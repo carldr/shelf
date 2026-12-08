@@ -282,7 +282,7 @@ async function show_shelf_view(): Promise<void> {
     shelf_view.pause();
   }
   shelf_window_app_state.show_library_in_shelf_view(shelf_view);
-  shelf_window_app_state.show_now_playing_strip_in_shelf_view(shelf_edge_now_playing_follow_controller.is_following());
+  shelf_window_app_state.show_now_playing_strip_in_shelf_view();
 }
 
 function create_shelf_edge_shelf_view(library_state: ShelfLibraryState): Promise<ShelfView> {
@@ -350,7 +350,7 @@ const shelf_window_app_state = new ShelfWindowAppState(shelf_app_state_request_c
       now_playing_track,
       shelf_window_app_state.resumable_paused_track?.spotify_album_id ?? null,
     );
-    shelf_window_app_state.show_now_playing_strip_in_shelf_view(shelf_edge_now_playing_follow_controller.is_following());
+    shelf_window_app_state.show_now_playing_strip_in_shelf_view();
   },
   after_album_list_reset: () =>
     open_current_album_in_following_shelf_view(
@@ -399,9 +399,6 @@ const shelf_window_app_state = new ShelfWindowAppState(shelf_app_state_request_c
 }, Date.now);
 
 /** Moves the Edge shelf to the album Spotify plays, and back to it after the user stops browsing. */
-const shelf_edge_now_playing_follow_controller = create_shelf_window_now_playing_follow_controller(
-  () => shelf_view,
-  shelf_window_app_state,
-);
+const shelf_edge_now_playing_follow_controller = create_shelf_window_now_playing_follow_controller(() => shelf_view);
 
 void shelf_window_app_state.start();

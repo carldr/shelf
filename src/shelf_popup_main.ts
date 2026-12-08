@@ -113,7 +113,7 @@ async function show_library_view(): Promise<void> {
   shelf_popup_visibility_reporter.set_shelf_view_shown(shown_shelf_popup_view === "shelf_view");
   shelf_view.resume();
   shelf_window_app_state.show_library_in_shelf_view(shelf_view);
-  shelf_window_app_state.show_now_playing_strip_in_shelf_view(shelf_popup_now_playing_follow_controller.is_following());
+  shelf_window_app_state.show_now_playing_strip_in_shelf_view();
 }
 
 function create_popup_shelf_view(library_state: ShelfLibraryState): Promise<ShelfView> {
@@ -198,7 +198,7 @@ function apply_now_playing_track(now_playing_track: SpotifyNowPlayingTrack | nul
   } else {
     shelf_view?.show_now_playing_album_at_once(shelf_window_app_state.current_or_resumable_paused_album_id);
   }
-  shelf_window_app_state.show_now_playing_strip_in_shelf_view(shelf_popup_now_playing_follow_controller.is_following());
+  shelf_window_app_state.show_now_playing_strip_in_shelf_view();
 }
 
 /**
@@ -248,9 +248,6 @@ const shelf_window_app_state = new ShelfWindowAppState(shelf_app_state_request_c
 }, Date.now);
 
 /** While the popup shows, moves its shelf to the album Spotify plays, and back to it after the user stops browsing. */
-const shelf_popup_now_playing_follow_controller = create_shelf_window_now_playing_follow_controller(
-  () => shelf_view,
-  shelf_window_app_state,
-);
+const shelf_popup_now_playing_follow_controller = create_shelf_window_now_playing_follow_controller(() => shelf_view);
 
 void shelf_window_app_state.start();

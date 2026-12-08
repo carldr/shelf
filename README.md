@@ -127,7 +127,8 @@ A yellow "+" sticker on its spine and cover shows that the album is not in your 
 If Spotify quits while a track of that album is paused, the CD stays, so that ▶ can resume the track.
 If you saved the album in Spotify after the last sync, the CD has no sticker, and Shelf syncs the library to put the album in its place.
 
-While the shelf follows, the bottom third of the current album's cover shows the now-playing strip.
+While the current album is open in the middle, the bottom third of its cover shows the now-playing strip.
+The strip shows while the shelf follows and while you browse.
 The strip shows the track name, the artists, a heart, a progress bar, and the elapsed time and the length.
 Between the two times are three buttons: previous track ⏮, play-pause, and next track ⏭.
 Play-pause shows ⏸ while the track plays and ▶ while it is paused. The strip changes within about a second of a click.
@@ -137,7 +138,7 @@ A click or a tap on the heart adds the track to your Liked Songs or removes it, 
 If Spotify refuses the change, the heart changes back and the shelf shows the reason.
 A sign-in from before Shelf could like tracks shows "Reconnect Spotify in Settings to like tracks." Connect Spotify again in Settings.
 A track name too long for the strip scrolls sideways and back. While the track is paused, the bar stops and dims.
-The strip hides while you browse and while the album shows its track list.
+The strip hides while the shelf scrolls, while another album is open, and while the album shows its track list.
 A click on the strip outside its buttons acts as a click on the album, so it does nothing.
 
 ### On a XENEON EDGE
@@ -148,7 +149,7 @@ A mouse click on the Edge shelf works as on the popup, and the app you type in k
 The Edge shelf follows what Spotify plays by the same rule as the popup shelf.
 A tap on a spine, a drag, a flick, a swipe, or a tap or swipe on the settings icon or in the settings panel starts browsing.
 A tap on the open album, on a track, on the heart or on a playback button does not. When the Edge shelf goes back to the current album, it also closes the settings panel.
-While the Edge shelf follows, it shows the now-playing strip on the current album's cover, as the popup shelf does.
+The Edge shelf shows the now-playing strip on the current album's cover, as the popup shelf does.
 A tap on the strip outside its buttons acts as a tap on the album, so it does nothing.
 Without a connected Spotify account and without demo mode, the Edge shows "Connect Spotify in Shelf's menu bar window."
 

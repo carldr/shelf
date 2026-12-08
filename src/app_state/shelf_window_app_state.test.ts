@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { convert_spotify_player_album_to_guest_album } from "../library/guest_album";
 import type { SavedAlbum } from "../library/saved_album";
 import type { SavedAlbumSortOrder } from "../library/saved_album_sort_order";
+import { ShelfNowPlayingFollowController } from "../shelf/shelf_now_playing_follow";
 import type { SpotifyNowPlayingTrack } from "../spotify/spotify_now_playing_poller";
 import type { ShelfNowPlayingStripState } from "../views/shelf_now_playing_strip";
 import type { ShelfView } from "../views/shelf_view";
@@ -390,17 +391,26 @@ describe("ShelfWindowAppState", () => {
     expect(calls.filter((call) => call.startsWith("jump_to_album"))).toEqual([]);
   });
 
-  it("strip_is_null_while_browsing", () => {
+  it("strip_shows_the_current_track", () => {
     const { shelf_window_app_state, calls } = create_shelf_window_app_state_with_fakes("shelf_view");
     shelf_window_app_state.now_playing_track = playing_track;
-    shelf_window_app_state.show_now_playing_strip_in_shelf_view(false);
-    expect(calls).toEqual(["show_now_playing_strip null"]);
+    shelf_window_app_state.show_now_playing_strip_in_shelf_view();
+    expect(calls).toEqual(["show_now_playing_strip Track track_1"]);
   });
 
-  it("strip_while_following_shows_the_current_track_and_its_liked_state", () => {
+  it("strip_shows_the_current_track_while_the_user_browses", () => {
     const { shelf_window_app_state, calls } = create_shelf_window_app_state_with_fakes("shelf_view");
+    const now_playing_follow_controller = new ShelfNowPlayingFollowController({
+      now_ms: () => FAKE_NOW_MS,
+      set_timeout: () => 0 as unknown as ReturnType<typeof setTimeout>,
+      clear_timeout: () => {},
+      bring_album_to_middle_and_open: () => {},
+      close_edge_settings_panel: () => {},
+    });
+    now_playing_follow_controller.note_browse_interaction();
     shelf_window_app_state.now_playing_track = playing_track;
-    shelf_window_app_state.show_now_playing_strip_in_shelf_view(true);
+    shelf_window_app_state.show_now_playing_strip_in_shelf_view();
+    expect(now_playing_follow_controller.is_following()).toBe(false);
     expect(calls).toEqual(["show_now_playing_strip Track track_1"]);
   });
 
@@ -408,14 +418,14 @@ describe("ShelfWindowAppState", () => {
     const { shelf_window_app_state, calls } = create_shelf_window_app_state_with_fakes("shelf_view");
     shelf_window_app_state.now_playing_track = playing_track;
     shelf_window_app_state.show_provisional_now_playing_strip(create_saved_album_with_first_track("album_2", "First"));
-    shelf_window_app_state.show_now_playing_strip_in_shelf_view(true);
+    shelf_window_app_state.show_now_playing_strip_in_shelf_view();
     shelf_window_app_state.apply_shelf_now_playing_state({
       now_playing_track: create_now_playing_track(true, "album_2", "t9"),
       now_playing_track_in_liked_songs: null,
       resumable_paused_track: null,
       now_playing_guest_album: null,
     });
-    shelf_window_app_state.show_now_playing_strip_in_shelf_view(true);
+    shelf_window_app_state.show_now_playing_strip_in_shelf_view();
     expect(calls.filter((call) => call.startsWith("show_now_playing_strip"))).toEqual([
       "show_now_playing_strip First",
       "show_now_playing_strip Track t9",
@@ -427,7 +437,7 @@ describe("ShelfWindowAppState", () => {
     const shown_strip_states: (ShelfNowPlayingStripState | null)[] = [];
     fake_shelf_view.show_now_playing_strip = (strip_state) => shown_strip_states.push(strip_state);
     shelf_window_app_state.show_provisional_now_playing_strip(create_saved_album_with_first_track("album_2", "First"));
-    shelf_window_app_state.show_now_playing_strip_in_shelf_view(true);
+    shelf_window_app_state.show_now_playing_strip_in_shelf_view();
     expect(shown_strip_states[0]?.track_progress_read_at_ms).toBe(FAKE_NOW_MS);
   });
 
@@ -435,14 +445,14 @@ describe("ShelfWindowAppState", () => {
     const { shelf_window_app_state, calls } = create_shelf_window_app_state_with_fakes("shelf_view");
     shelf_window_app_state.now_playing_track = playing_track;
     shelf_window_app_state.show_provisional_now_playing_strip(create_saved_album_with_first_track("album_2", "First"));
-    shelf_window_app_state.show_now_playing_strip_in_shelf_view(true);
+    shelf_window_app_state.show_now_playing_strip_in_shelf_view();
     shelf_window_app_state.apply_shelf_now_playing_state({
       now_playing_track: playing_track,
       now_playing_track_in_liked_songs: true,
       resumable_paused_track: null,
       now_playing_guest_album: null,
     });
-    shelf_window_app_state.show_now_playing_strip_in_shelf_view(true);
+    shelf_window_app_state.show_now_playing_strip_in_shelf_view();
     expect(calls.filter((call) => call.startsWith("show_now_playing_strip"))).toEqual([
       "show_now_playing_strip First",
       "show_now_playing_strip First",
@@ -459,8 +469,7 @@ describe("ShelfWindowAppState", () => {
       resumable_paused_track: RESUMABLE_PAUSED_TRACK_T3_OF_ALBUM_1,
       now_playing_guest_album: null,
     });
-    shelf_window_app_state.show_now_playing_strip_in_shelf_view(true);
-    shelf_window_app_state.show_now_playing_strip_in_shelf_view(false);
+    shelf_window_app_state.show_now_playing_strip_in_shelf_view();
     expect(shown_strip_states).toEqual([
       {
         spotify_album_id: "album_1",
@@ -473,7 +482,6 @@ describe("ShelfWindowAppState", () => {
         is_playing: false,
         track_in_liked_songs: null,
       },
-      null,
     ]);
   });
 
@@ -485,14 +493,14 @@ describe("ShelfWindowAppState", () => {
       resumable_paused_track: RESUMABLE_PAUSED_TRACK_T3_OF_ALBUM_1,
       now_playing_guest_album: null,
     });
-    shelf_window_app_state.show_now_playing_strip_in_shelf_view(true);
+    shelf_window_app_state.show_now_playing_strip_in_shelf_view();
     shelf_window_app_state.apply_shelf_now_playing_state({
       now_playing_track: create_now_playing_track(true, "album_2", "t9"),
       now_playing_track_in_liked_songs: null,
       resumable_paused_track: null,
       now_playing_guest_album: null,
     });
-    shelf_window_app_state.show_now_playing_strip_in_shelf_view(true);
+    shelf_window_app_state.show_now_playing_strip_in_shelf_view();
     expect(calls.filter((call) => call.startsWith("show_now_playing_strip"))).toEqual([
       "show_now_playing_strip Track t3",
       "show_now_playing_strip Track t9",
@@ -503,7 +511,7 @@ describe("ShelfWindowAppState", () => {
     const { shelf_window_app_state, calls } = create_shelf_window_app_state_with_fakes("shelf_view");
     shelf_window_app_state.now_playing_track = playing_track;
     shelf_window_app_state.show_provisional_now_playing_strip(create_saved_album_with_first_track("album_2", "First"));
-    shelf_window_app_state.show_now_playing_strip_in_shelf_view(true);
+    shelf_window_app_state.show_now_playing_strip_in_shelf_view();
     shelf_window_app_state.apply_shelf_window_message({ message_text: "Spotify could not play the album." });
     expect(calls.filter((call) => call.startsWith("show_now_playing_strip") || call.startsWith("show_message"))).toEqual([
       "show_now_playing_strip First",

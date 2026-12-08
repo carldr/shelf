@@ -177,7 +177,6 @@ function create_follow_controller_with_fakes() {
   const fake_clock = { now_ms: 0 };
   const timers: { callback: () => void; delay_ms: number; cleared: boolean }[] = [];
   const brought_album_ids: string[] = [];
-  const following_changes: boolean[] = [];
   let close_edge_settings_panel_count = 0;
   const controller = new ShelfNowPlayingFollowController({
     now_ms: () => fake_clock.now_ms,
@@ -193,14 +192,12 @@ function create_follow_controller_with_fakes() {
     },
     bring_album_to_middle_and_open: (spotify_album_id) => brought_album_ids.push(spotify_album_id),
     close_edge_settings_panel: () => (close_edge_settings_panel_count += 1),
-    on_following_change: (following) => following_changes.push(following),
   });
   return {
     controller,
     fake_clock,
     timers,
     brought_album_ids,
-    following_changes,
     get_close_edge_settings_panel_count: () => close_edge_settings_panel_count,
   };
 }
@@ -265,24 +262,5 @@ describe("ShelfNowPlayingFollowController", () => {
     controller.start_following("album_1");
     expect(timers[0].cleared).toBe(true);
     expect(controller.is_following()).toBe(true);
-  });
-
-  it("following_change_is_reported_on_browse_and_on_return", () => {
-    const { controller, fake_clock, timers, following_changes } = create_follow_controller_with_fakes();
-    controller.apply_now_playing_track(track("album_1"), null);
-    fake_clock.now_ms = 1_000;
-    controller.note_browse_interaction();
-    controller.note_browse_interaction();
-    fake_clock.now_ms = 31_000;
-    timers.at(-1)!.callback();
-    expect(following_changes).toEqual([false, true]);
-  });
-
-  it("start_following_reports_a_change_only_while_browsing", () => {
-    const { controller, following_changes } = create_follow_controller_with_fakes();
-    controller.start_following("album_1");
-    controller.note_browse_interaction();
-    controller.start_following("album_1");
-    expect(following_changes).toEqual([false, true]);
   });
 });

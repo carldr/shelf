@@ -51,7 +51,7 @@ function create_recording_shelf_view_options(
   const recorded_calls = {
     play_requested_album_ids: [] as string[],
     provisional_strip_album_ids: [] as string[],
-    shown_strip_following_values: [] as boolean[],
+    shown_strip_count: 0,
     browse_interaction_count: 0,
   };
   const shelf_app_state_request_client = new ShelfAppStateRequestClient(
@@ -77,11 +77,12 @@ function create_recording_shelf_view_options(
       provisional_now_playing_album_id,
       show_provisional_now_playing_strip: (saved_album) =>
         recorded_calls.provisional_strip_album_ids.push(saved_album.spotify_album_id),
-      show_now_playing_strip_in_shelf_view: (following) => recorded_calls.shown_strip_following_values.push(following),
+      show_now_playing_strip_in_shelf_view: () => {
+        recorded_calls.shown_strip_count += 1;
+      },
     },
     now_playing_follow_controller: {
       start_following: (spotify_album_id) => recorded_calls.play_requested_album_ids.push(spotify_album_id!),
-      is_following: () => true,
     },
   });
   /** The request kinds sent so far, and the calls. The request client waits for its reply listener before it sends. */
@@ -112,7 +113,7 @@ const NO_REQUEST_AND_NO_CALL = {
   sent_request_kinds: [],
   play_requested_album_ids: [],
   provisional_strip_album_ids: [],
-  shown_strip_following_values: [],
+  shown_strip_count: 0,
   browse_interaction_count: 0,
 };
 
@@ -132,7 +133,7 @@ describe("create_shelf_window_shelf_view_options", () => {
       sent_request_kinds: ["play_album"],
       play_requested_album_ids: ["a1"],
       provisional_strip_album_ids: ["a1"],
-      shown_strip_following_values: [true],
+      shown_strip_count: 1,
       browse_interaction_count: 0,
     });
   });

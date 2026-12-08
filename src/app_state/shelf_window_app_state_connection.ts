@@ -59,13 +59,9 @@ export function quit_shelf(): void {
   void invoke("quit_shelf_command");
 }
 
-/**
- * A follow controller that moves the window's shelf view, with the real clock and timers.
- * Each change between following and browsing shows or hides the now-playing strip.
- */
+/** A follow controller that moves the window's shelf view, with the real clock and timers. */
 export function create_shelf_window_now_playing_follow_controller(
   get_shelf_view: () => ShelfView | null,
-  shelf_window_app_state: ShelfWindowAppState,
 ): ShelfNowPlayingFollowController {
   return new ShelfNowPlayingFollowController({
     now_ms: Date.now,
@@ -74,7 +70,6 @@ export function create_shelf_window_now_playing_follow_controller(
     bring_album_to_middle_and_open: (spotify_album_id) =>
       void get_shelf_view()?.bring_album_to_middle_and_open(spotify_album_id),
     close_edge_settings_panel: () => get_shelf_view()?.close_edge_settings_panel(),
-    on_following_change: (following) => shelf_window_app_state.show_now_playing_strip_in_shelf_view(following),
   });
 }
 
@@ -117,7 +112,7 @@ export interface ShelfWindowShelfViewOptionsParameters {
    * The follow controller of the window. Each play request, from a click on the open album or on a track row,
    * makes the shelf follow the played album. A click on a strip button is not a play request.
    */
-  now_playing_follow_controller: Pick<ShelfNowPlayingFollowController, "start_following" | "is_following">;
+  now_playing_follow_controller: Pick<ShelfNowPlayingFollowController, "start_following">;
 }
 
 /** Shelf view options that send each action to `shelf_app_state`, and load covers and tracks for the current mode. */
@@ -146,7 +141,7 @@ export function create_shelf_window_shelf_view_options(parameters: ShelfWindowSh
       }
       now_playing_follow_controller.start_following(saved_album.spotify_album_id);
       shelf_window_app_state.show_provisional_now_playing_strip(saved_album);
-      shelf_window_app_state.show_now_playing_strip_in_shelf_view(now_playing_follow_controller.is_following());
+      shelf_window_app_state.show_now_playing_strip_in_shelf_view();
       send_request(album_click_request);
     },
     on_browse_interaction: parameters.on_browse_interaction,
