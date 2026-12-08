@@ -3,23 +3,23 @@
 ## Intent
 
 Both shelves, the popup and the XENEON EDGE, should show what Spotify plays, even when the album is not in the user's library.
-While a shelf follows the playing album, the album's cover shows the track, its progress, and a heart to like or unlike it.
+While a shelf follows the playing album, the album's cover shows the track, its progress, a heart to like or unlike it, and playback buttons.
 The user decided every behaviour in this document on 2026-12-07 and 2026-12-08, except where a line says "designer's call".
 
 ## Goals
 
 - Both shelves behave the same way. The follow rule that the Edge shelf has now applies to the popup too.
 - When the playing album is not in the library, a guest CD for that album appears in the middle of the album list, and the shelf scrolls to it.
-- While a shelf follows, the bottom third of the playing album's cover shows the now-playing strip: track name, artists, a progress bar, and a heart.
+- While a shelf follows, the bottom third of the playing album's cover shows the now-playing strip: track name, artists, a progress bar, a heart, and the playback buttons.
 - A long track name scrolls sideways.
 - A tap on the heart likes or unlikes the track in Spotify.
-- A tap on the playing album pauses it. The next tap plays it again. A tap on any other album plays it, as now.
+- The strip's buttons skip to the previous track, pause or play, and skip to the next track. A tap on the current album does nothing. A tap on any other album plays it, as now.
 
 ## Non-goals
 
 - Adding a guest album to the library.
 - A strip while the user browses.
-- Skip, previous, volume or seek controls.
+- Volume or seek controls.
 
 ## Anti-goals
 
@@ -31,13 +31,13 @@ The user decided every behaviour in this document on 2026-12-07 and 2026-12-08, 
 
 ### Following and browsing (both shelves)
 
-This is the rule the Edge shelf has now (`src/shelf/shelf_edge_now_playing_follow.ts`), applied to the popup as well.
+The Edge shelf had this rule before this feature. `src/shelf/shelf_now_playing_follow.ts` holds it now, and both shelves use it.
 
 - **Following:** when a track of another album starts to play, the shelf scrolls to that album and opens it. A pause, or a pause and a resume of the same album, does not move the shelf.
-- **Browsing:** a touch, click or scroll on the shelf starts browsing. Album changes do not move the shelf.
-- **Return:** 30 seconds after the last touch, click or scroll, the shelf closes the Edge settings panel, puts back a turned album, scrolls to the current album, playing or paused, and follows again. Without a current track it stays where it is and follows again.
-- **Popup opening:** opening the popup jumps to the current album, as now, and starts following.
-- **Edge start:** the Edge shelf opens the current album at start, as now, and follows.
+- **Browsing:** a browse interaction starts browsing. "Decisions after review" lists them. Album changes do not move the shelf.
+- **Return:** 30 seconds after the last browse interaction, the shelf closes the Edge settings panel, puts back a turned album, scrolls to the current album, playing or paused, and follows again. Without a current track it scrolls to the album of the resumable paused track. Without both, it stays where it is and follows again.
+- **Popup opening:** opening the popup jumps to the current album, as now, and starts following. Without a current track it jumps to the album of the resumable paused track. While the popup is hidden, its shelf moves to the same album at once.
+- **Edge start:** the Edge shelf opens the current album at start, as now, and follows. Without a current track it opens the album of the resumable paused track.
 
 ### The guest CD
 
@@ -46,14 +46,14 @@ This is the rule the Edge shelf has now (`src/shelf/shelf_edge_now_playing_follo
 - **What it shows:** a jewel case like the others. Its spine carries the album name and artist, and the colour sampled from its cover. A small mark on the case shows that the album is not in the library. The look of the mark is the designer's call.
 - **Cover:** the insert shows a neutral colour until the cover arrives. The cover then fades in, as full covers do now.
 - **Change:** when the current album becomes a library album, the guest leaves the list, and a following shelf scrolls to the library album. When the current album becomes another guest album, the new guest takes the same place, and its cover fades in over the old one.
-- **No track:** the guest leaves the list.
+- **No track:** the guest leaves the list. The guest stays while it is the album of the resumable paused track, so ▶ on its strip can resume that track. It leaves when another track plays or the resumable paused track clears.
 - **While browsing:** the guest joins or leaves the list, and the albums after it move one place, but the shelf view stays on the album it shows.
 - **The back:** a swipe down turns the guest to its track list, as for library albums. Shelf reads its tracks from Spotify.
-- **A tap** on the guest CD plays it, or pauses and plays it while the guest is the playing album, as for any album.
+- **A tap** on the guest CD does nothing while the guest is the current album or the album of the resumable paused track, as for any album. The strip's buttons pause and play it.
 
 ### The now-playing strip
 
-The shelf shows the now-playing strip only while the shelf follows and the current album is open in the middle and settled. The strip hides while the shelf scrolls, and when the album turns to its back.
+The shelf shows the now-playing strip only while the shelf follows and the strip's album is open in the middle and settled. The strip's album is the current album, or else the album of the resumable paused track. The strip hides while the shelf scrolls, and when the album turns to its back.
 
 ```
 ┌──────────────────────────────┐
@@ -81,9 +81,9 @@ This section replaces the first design, in which a tap on the playing album paus
 - **Buttons:** the strip shows previous track ⏮, play-pause and next track ⏭ between the elapsed time and the duration. Each button is a touch target of at least 44 px, in the strip's label colour.
 - **Previous and next** send `POST /me/player/previous` and `POST /me/player/next`.
 - **Play-pause** shows ⏸ while the track plays and ▶ while it is paused. It sends `PUT /me/player/pause`, or `PUT /me/player/play` with no body. When the resume answers 404, Shelf plays the album of the resumable paused track from that track and position, which starts Spotify.
-- **Without a current track,** for example after Spotify quits, the strip shows the resumable paused track, paused, with the same visibility rules. So ▶ stays available to resume it.
+- **Without a current track,** for example after Spotify quits, the strip shows the resumable paused track, paused, with the same visibility rules. The shelves open its album and return to it. So ▶ stays available to resume it.
 - Each button polls now-playing 1 s after its command. A tap on a button keeps the shelf following.
-- A tap on the cover of the current album, playing or paused, or of the resumable paused album, does nothing. It never starts the album again.
+- A tap on the cover of the current album, playing or paused, or of the resumable paused album, does nothing. It never starts the album again. A tap on an album that a tap just played does nothing too, until the poll reads the player.
 - Taps on other albums play them from track 1, as now.
 
 ### Decisions after review (2026-12-08)
@@ -100,7 +100,7 @@ This section replaces the first design, in which a tap on the playing album paus
 - **Spotify permission:** liking needs the `user-library-modify` scope. Shelf asks for `user-library-read`, `user-read-playback-state` and `user-modify-playback-state` now. Existing sign-ins lack the new scope, so the user reconnects Spotify once. Until then a tap on the heart shows "Reconnect Spotify in Settings to like tracks."
 - **Spotify endpoints:** Spotify's February 2026 migration replaced `PUT /me/tracks` and `GET /me/tracks/contains` with `PUT /me/library`, `DELETE /me/library` and `GET /me/library/contains`, which take Spotify URIs. Use the new endpoints.
 - **Player data:** `GET /me/player` returns the track's name, artists, duration and the progress at the time of the reply, and the album's id, name, artists, images, release date and total tracks. Pause is `PUT /me/player/pause`; resume is `PUT /me/player/play` with no body.
-- **Poll:** the now-playing poll runs every 5 s while a shelf shows. A like, pause or play polls once 1 s later, as play does now.
+- **Poll:** the now-playing poll runs every 5 s while a shelf shows. A like, an unlike, a pause, a resume, a skip or a play polls once 1 s later, as play does now.
 - **Renderer:** the shelf renderer draws only when something on the shelf moves. Nothing in this feature may keep it drawing.
 - **One app state:** `shelf_app_state` owns all Spotify calls. The shelf windows send requests and receive broadcasts.
 
@@ -130,23 +130,23 @@ This section replaces the first design, in which a tap on the playing album paus
   - whether the track is in Liked Songs, or unknown until checked;
   - for a guest album, a `SavedAlbum`-shaped record built from the player's album, with a guest flag and whether the user saved it in Spotify. A second broadcast adds the cached cover and the sampled colour.
 - On a track change, `shelf_app_state` checks Liked Songs with `GET /me/library/contains` and broadcasts the answer.
-- New requests: `like_track`, `unlike_track`, `pause_playback`, `resume_playback`.
+- New requests: `like_track`, `unlike_track`, `pause_playback`, `resume_playback`, `skip_to_next_track`, `skip_to_previous_track`.
 - When the current album is not in the library, `shelf_app_state` broadcasts the guest record at once, then caches the guest cover and broadcasts the record again with the cover and colour.
 - Add `user-library-modify` to the requested scopes.
 
 ### Shelf windows
 
-- `src/shelf/shelf_edge_now_playing_follow.ts` becomes `src/shelf/shelf_now_playing_follow.ts`, with `ShelfNowPlayingAlbumFollower`. Both entries use `ShelfNowPlayingAlbumFollower`. The popup's show handler starts following.
+- `src/shelf/shelf_edge_now_playing_follow.ts` becomes `src/shelf/shelf_now_playing_follow.ts`, with `ShelfNowPlayingAlbumFollower` and `ShelfNowPlayingFollowController`. Both entries use `ShelfNowPlayingFollowController`, which holds the return timer. The popup's show handler starts following.
 - `ShelfWindowAppState` inserts the guest record into the sorted list at `floor(album_count / 2)` before it calls `show_albums`, and removes it when the broadcast has none.
-- `ShelfView` gains `show_now_playing_strip(now_playing_strip_state | null)`. The window passes null while browsing, or when the current album is not the settled open album.
+- `ShelfView` gains `show_now_playing_strip(now_playing_strip_state | null)`. The window passes null while browsing. The view shows the strip only over the settled open album of the strip state, while that album shows its cover.
 - The strip is a new view file, `src/views/shelf_now_playing_strip.ts`, mounted over the canvas like the spin layer. `frontend-design` sets the strip's look.
-- The canvas click path: a click on the open album, when that album is the current album, sends `pause_playback` or `resume_playback` from the play state. Other albums keep `play_album`.
+- The canvas click path: a click on the open album does nothing when that album is the album of the current track, of the resumable paused track, or of the provisional strip. Other albums keep `play_album`. The strip's buttons send `skip_to_previous_track`, `pause_playback` or `resume_playback`, and `skip_to_next_track`.
 
 ### Order of work
 
 1. Move the follow rule to a shared module and use it in the popup.
-2. Extend the now-playing broadcast with track details, progress and Liked Songs state, and add the four requests and the scope.
-3. Pause and resume on a tap on the playing album.
+2. Extend the now-playing broadcast with track details, progress and Liked Songs state, and add the like, unlike, pause and resume requests and the scope.
+3. Pause and resume. The first design used a tap on the playing album. The strip's playback buttons, with the two skip requests, replaced it.
 4. The now-playing strip.
 5. The guest CD.
 
