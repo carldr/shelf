@@ -25,6 +25,26 @@ import {
 } from "./shelf_app_state_protocol";
 import type { ShelfAppStateRequestClient } from "./shelf_app_state_request_client";
 
+/** The strip state of the resumable paused track: paused at its position, with an unknown Liked Songs state. */
+function build_resumable_paused_track_strip_state(
+  resumable_paused_track: ShelfResumablePausedTrack | null,
+): ShelfNowPlayingStripState | null {
+  if (!resumable_paused_track) {
+    return null;
+  }
+  return {
+    spotify_album_id: resumable_paused_track.spotify_album_id,
+    spotify_track_uri: resumable_paused_track.spotify_track_uri,
+    track_name: resumable_paused_track.track_name,
+    track_artist_names: resumable_paused_track.track_artist_names,
+    track_duration_ms: resumable_paused_track.track_duration_ms,
+    track_progress_ms: resumable_paused_track.track_progress_ms,
+    track_progress_read_at_ms: 0,
+    is_playing: false,
+    track_in_liked_songs: null,
+  };
+}
+
 /** What differs between the shelf windows. `shelf_popup_main.ts` and `shelf_edge_main.ts` give it. */
 export interface ShelfWindowViewHooks {
   /** False until the window shows its first view. */
@@ -173,12 +193,14 @@ export class ShelfWindowAppState {
   /**
    * Shows the now-playing strip in the shelf view while the shelf follows, and hides it while the user browses.
    * A provisional strip state from a click that played an album wins until the next now-playing broadcast.
+   * Without a current track, the strip shows the resumable paused track, so that play-pause can resume it.
    */
   show_now_playing_strip_in_shelf_view(following: boolean): void {
     this.shelf_following = following;
     const strip_state = following
       ? (this.provisional_now_playing_strip_state ??
-        build_now_playing_strip_state(this.now_playing_track, this.now_playing_track_in_liked_songs))
+        build_now_playing_strip_state(this.now_playing_track, this.now_playing_track_in_liked_songs) ??
+        build_resumable_paused_track_strip_state(this.resumable_paused_track))
       : null;
     this.view_hooks.get_shelf_view()?.show_now_playing_strip(strip_state);
   }

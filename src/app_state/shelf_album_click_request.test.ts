@@ -47,6 +47,9 @@ function resumable_paused_track(spotify_album_id: string): ShelfResumablePausedT
     spotify_album_id,
     spotify_album_uri: `spotify:album:${spotify_album_id}`,
     spotify_track_uri: "spotify:track:t3",
+    track_name: "Track t3",
+    track_artist_names: "Artist",
+    track_duration_ms: 200_000,
     track_progress_ms: 61_000,
   };
 }

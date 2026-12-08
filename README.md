@@ -125,6 +125,7 @@ While the shelf follows, the bottom third of the current album's cover shows the
 The strip shows the track name, the artists, a heart, a progress bar, and the elapsed time and the length.
 Between the two times are three buttons: previous track ⏮, play-pause, and next track ⏭.
 Play-pause shows ⏸ while the track plays and ▶ while it is paused. The strip changes within about a second of a click.
+If Spotify quits while a track is paused, the strip keeps that track, paused, so ▶ can start it again.
 A filled heart means that the track is in your Liked Songs.
 A click or a tap on the heart adds the track to your Liked Songs or removes it, and the heart changes at once.
 If Spotify refuses the change, the heart changes back and the shelf shows the reason.

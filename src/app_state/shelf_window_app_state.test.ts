@@ -4,7 +4,7 @@ import type { SavedAlbumSortOrder } from "../library/saved_album_sort_order";
 import type { SpotifyNowPlayingTrack } from "../spotify/spotify_now_playing_poller";
 import type { ShelfNowPlayingStripState } from "../views/shelf_now_playing_strip";
 import type { ShelfView } from "../views/shelf_view";
-import type { ShelfLibraryState } from "./shelf_app_state_protocol";
+import type { ShelfLibraryState, ShelfResumablePausedTrack } from "./shelf_app_state_protocol";
 import { ShelfAppStateRequestClient } from "./shelf_app_state_request_client";
 import { ShelfWindowAppState, type ShelfWindowViewHooks } from "./shelf_window_app_state";
 
@@ -302,6 +302,53 @@ describe("ShelfWindowAppState", () => {
     ]);
   });
 
+  it("strip_without_a_current_track_shows_the_resumable_paused_track_paused", () => {
+    const { shelf_window_app_state, fake_shelf_view } = create_shelf_window_app_state_with_fakes("shelf_view");
+    const shown_strip_states: (ShelfNowPlayingStripState | null)[] = [];
+    fake_shelf_view.show_now_playing_strip = (strip_state) => shown_strip_states.push(strip_state);
+    shelf_window_app_state.apply_shelf_now_playing_state({
+      now_playing_track: null,
+      now_playing_track_in_liked_songs: null,
+      resumable_paused_track: RESUMABLE_PAUSED_TRACK_T3_OF_ALBUM_1,
+    });
+    shelf_window_app_state.show_now_playing_strip_in_shelf_view(true);
+    shelf_window_app_state.show_now_playing_strip_in_shelf_view(false);
+    expect(shown_strip_states).toEqual([
+      {
+        spotify_album_id: "album_1",
+        spotify_track_uri: "spotify:track:t3",
+        track_name: "Track t3",
+        track_artist_names: "Artist A, Artist B",
+        track_duration_ms: 240_000,
+        track_progress_ms: 61_000,
+        track_progress_read_at_ms: 0,
+        is_playing: false,
+        track_in_liked_songs: null,
+      },
+      null,
+    ]);
+  });
+
+  it("strip_of_the_resumable_paused_track_gives_way_to_a_track_that_plays", () => {
+    const { shelf_window_app_state, calls } = create_shelf_window_app_state_with_fakes("shelf_view");
+    shelf_window_app_state.apply_shelf_now_playing_state({
+      now_playing_track: null,
+      now_playing_track_in_liked_songs: null,
+      resumable_paused_track: RESUMABLE_PAUSED_TRACK_T3_OF_ALBUM_1,
+    });
+    shelf_window_app_state.show_now_playing_strip_in_shelf_view(true);
+    shelf_window_app_state.apply_shelf_now_playing_state({
+      now_playing_track: create_now_playing_track(true, "album_2", "t9"),
+      now_playing_track_in_liked_songs: null,
+      resumable_paused_track: null,
+    });
+    shelf_window_app_state.show_now_playing_strip_in_shelf_view(true);
+    expect(calls.filter((call) => call.startsWith("show_now_playing_strip"))).toEqual([
+      "show_now_playing_strip Track t3",
+      "show_now_playing_strip Track t9",
+    ]);
+  });
+
   it("window_message_drops_the_provisional_strip_because_the_play_failed", () => {
     const { shelf_window_app_state, calls } = create_shelf_window_app_state_with_fakes("shelf_view");
     shelf_window_app_state.now_playing_track = playing_track;
@@ -315,3 +362,13 @@ describe("ShelfWindowAppState", () => {
     ]);
   });
 });
+
+const RESUMABLE_PAUSED_TRACK_T3_OF_ALBUM_1: ShelfResumablePausedTrack = {
+  spotify_album_id: "album_1",
+  spotify_album_uri: "spotify:album:album_1",
+  spotify_track_uri: "spotify:track:t3",
+  track_name: "Track t3",
+  track_artist_names: "Artist A, Artist B",
+  track_duration_ms: 240_000,
+  track_progress_ms: 61_000,
+};

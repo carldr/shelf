@@ -616,6 +616,9 @@ export class ShelfAppStateOwner {
       spotify_album_id: now_playing_track.spotify_album_id,
       spotify_album_uri: now_playing_track.spotify_player_album.uri,
       spotify_track_uri: now_playing_track.spotify_track_uri,
+      track_name: now_playing_track.track_name,
+      track_artist_names: now_playing_track.track_artist_names,
+      track_duration_ms: now_playing_track.track_duration_ms,
       track_progress_ms: compute_now_playing_track_progress_ms(now_playing_track, this.owner_dependencies.now_ms()),
     };
   }
@@ -706,6 +709,9 @@ export class ShelfAppStateOwner {
           spotify_album_id: now_playing_track.spotify_album_id,
           spotify_album_uri: now_playing_track.spotify_player_album.uri,
           spotify_track_uri: now_playing_track.spotify_track_uri,
+          track_name: now_playing_track.track_name,
+          track_artist_names: now_playing_track.track_artist_names,
+          track_duration_ms: now_playing_track.track_duration_ms,
           track_progress_ms: now_playing_track.track_progress_ms,
         };
   }

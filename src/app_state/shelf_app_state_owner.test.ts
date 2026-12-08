@@ -627,6 +627,9 @@ describe("ShelfAppStateOwner", () => {
       spotify_album_id: "a1",
       spotify_album_uri: "spotify:album:a1",
       spotify_track_uri: "spotify:track:t3",
+      track_name: "Track t3",
+      track_artist_names: "Artist",
+      track_duration_ms: 200_000,
       track_progress_ms: 61_000,
     });
     await send_request("shelf_edge", { request_kind: "resume_playback" }).handled;

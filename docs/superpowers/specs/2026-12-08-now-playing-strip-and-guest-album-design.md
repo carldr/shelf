@@ -81,6 +81,7 @@ This section replaces the first design, in which a tap on the playing album paus
 - **Buttons:** the strip shows previous track ⏮, play-pause and next track ⏭ between the elapsed time and the duration. Each button is a touch target of at least 44 px, in the strip's label colour.
 - **Previous and next** send `POST /me/player/previous` and `POST /me/player/next`.
 - **Play-pause** shows ⏸ while the track plays and ▶ while it is paused. It sends `PUT /me/player/pause`, or `PUT /me/player/play` with no body. When the resume answers 404, Shelf plays the album of the resumable paused track from that track and position, which starts Spotify.
+- **Without a current track,** for example after Spotify quits, the strip shows the resumable paused track, paused, with the same visibility rules. So ▶ stays available to resume it.
 - Each button polls now-playing 1 s after its command. A tap on a button keeps the shelf following.
 - A tap on the cover of the current album, playing or paused, or of the resumable paused album, does nothing. It never starts the album again.
 - Taps on other albums play them from track 1, as now.
