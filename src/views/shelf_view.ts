@@ -31,6 +31,11 @@ export interface ShelfViewOptions {
    * and a click in the Edge settings panel or on its icon. A click that plays an album is no browse interaction.
    */
   on_browse_interaction: () => void;
+  /**
+   * Adds the now-playing track to Liked Songs or removes it, after a click on the heart. Rejects with the message
+   * to show when Spotify refuses. A click on the heart is no browse interaction.
+   */
+  on_now_playing_track_like_change: (spotify_track_uri: string, track_in_liked_songs: boolean) => Promise<void>;
   /** The album's stored tracks and a read of the rest from Spotify, or generated tracks in demo mode. */
   load_album_tracks: (saved_album: SavedAlbum) => AlbumTracksLoad;
   on_track_click: (saved_album: SavedAlbum, album_track: AlbumTrack) => void;
@@ -198,6 +203,12 @@ export async function create_shelf_view(container: HTMLElement, options: ShelfVi
 
   const message_element = container.querySelector<HTMLElement>(".shelf_view_message")!;
   let message_timer: ReturnType<typeof setTimeout> | undefined;
+  const show_message = (message_text: string) => {
+    message_element.textContent = message_text;
+    message_element.hidden = false;
+    clearTimeout(message_timer);
+    message_timer = setTimeout(() => (message_element.hidden = true), SHELF_MESSAGE_DURATION_MS);
+  };
   const sync_overlay_element = container.querySelector<HTMLElement>(".shelf_view_sync_overlay")!;
   const sync_progress_element = container.querySelector<HTMLElement>(".shelf_view_sync_progress")!;
   let sync_in_progress = false;
@@ -275,7 +286,10 @@ export async function create_shelf_view(container: HTMLElement, options: ShelfVi
       now_playing_strip.set_album_turned(spinning_album !== null);
     },
   });
-  const now_playing_strip = new ShelfNowPlayingStrip(canvas_host_element);
+  const now_playing_strip = new ShelfNowPlayingStrip(canvas_host_element, {
+    on_track_like_change: options.on_now_playing_track_like_change,
+    on_track_like_change_refused: show_message,
+  });
 
   const shelf_frame_timings: ShelfFrameTiming[] = [];
   let cover_load_count = 0;
@@ -352,12 +366,7 @@ export async function create_shelf_view(container: HTMLElement, options: ShelfVi
       }
       shelf_edge_settings_panel?.show_sort_order(saved_album_sort_order);
     },
-    show_message(message_text) {
-      message_element.textContent = message_text;
-      message_element.hidden = false;
-      clearTimeout(message_timer);
-      message_timer = setTimeout(() => (message_element.hidden = true), SHELF_MESSAGE_DURATION_MS);
-    },
+    show_message,
     set_now_playing_album: (spotify_album_id) => shelf_renderer.set_now_playing_album(spotify_album_id),
     set_now_playing_track: (spotify_track_id) => album_spin_layer.set_now_playing_track(spotify_track_id),
     show_now_playing_strip(strip_state) {

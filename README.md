@@ -102,6 +102,7 @@ Shelf appears as an icon in the menu bar, not in the Dock.
 | Scroll up over the open album | Puts it away. |
 | Scroll up over the back of the album | Turns it back to its cover. Over a track list that scrolls, it scrolls the list instead. |
 | Click a track | Plays the album from that track in Spotify. |
+| Click the heart on the now-playing strip | Adds the track to your Liked Songs, or removes it. |
 | Click the small cover on the back | Turns the album back to its cover. |
 | Click another spine, or scroll sideways, while an album shows its back | Puts that album back at once, then opens the clicked spine or scrolls the shelf. |
 | Esc, or click elsewhere | Closes the shelf. |
@@ -116,11 +117,14 @@ While the shelf is open, it follows what Spotify plays: when a track of another 
 A pause, or a pause and a resume of the same album, does not move the shelf.
 A scroll, a drag, a swipe, a click on a spine, Put CD away or a sort change starts browsing: the shelf stays where you put it.
 30 seconds after the last of these, the shelf goes back to the current album, playing or paused, and follows again.
-A click on the open album or on a track does not start browsing. The shelf follows the album that you play.
+A click on the open album, on a track or on the heart does not start browsing. The shelf follows the album that you play.
 
 While the shelf follows, the bottom third of the current album's cover shows the now-playing strip.
 The strip shows the track name, the artists, a progress bar with the elapsed time and the length, and a heart.
 A filled heart means that the track is in your Liked Songs.
+A click or a tap on the heart adds the track to your Liked Songs or removes it, and the heart changes at once.
+If Spotify refuses the change, the heart changes back and the shelf shows the reason.
+A sign-in from before Shelf could like tracks shows "Reconnect Spotify in Settings to like tracks." Connect Spotify again in Settings.
 A track name too long for the strip scrolls sideways and back. While the track is paused, the bar stops and a pause mark shows.
 The strip hides while you browse and while the album shows its track list.
 A click on the strip outside the heart acts as a click on the album.
@@ -132,7 +136,7 @@ The Edge shelf keeps its own position. It has no toolbar, so the CDs use the ful
 A mouse click on the Edge shelf works as on the popup, and the app you type in keeps the keyboard.
 The Edge shelf follows what Spotify plays by the same rule as the popup shelf.
 A tap on a spine, a drag, a flick, a swipe, or a tap or swipe on the settings icon or in the settings panel starts browsing.
-A tap on the open album or on a track does not. When the Edge shelf goes back to the current album, it also closes the settings panel.
+A tap on the open album, on a track or on the heart does not. When the Edge shelf goes back to the current album, it also closes the settings panel.
 While the Edge shelf follows, it shows the now-playing strip on the current album's cover, as the popup shelf does.
 A tap on the strip outside the heart acts as a tap on the album.
 Without a connected Spotify account and without demo mode, the Edge shows "Connect Spotify in Shelf's menu bar window."

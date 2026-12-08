@@ -902,7 +902,7 @@ html.shelf_edge_page {
   opacity: 0.8;
 }
 
-/* The heart is a touch target as tall as the track name and the artists together. Task 5 connects its click. */
+/* The heart is a touch target as tall as the track name and the artists together. A click likes or unlikes the track. */
 .shelf_now_playing_strip_heart {
   flex: none;
   display: grid;
@@ -918,6 +918,11 @@ html.shelf_edge_page {
   pointer-events: auto;
 }
 
+.shelf_now_playing_strip_heart:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: -2px;
+}
+
 .shelf_now_playing_strip_heart_unknown {
   visibility: hidden;
 }
@@ -930,10 +935,16 @@ html.shelf_edge_page {
   stroke: currentColor;
   stroke-width: 1.8;
   pointer-events: none;
+  transition: transform 90ms ease-out;
 }
 
 .shelf_now_playing_strip_heart_liked svg {
   fill: currentColor;
+}
+
+/* A mouse press shrinks the heart. An Edge tap has no pressed state, so a like plays a short pop from the strip code. */
+.shelf_now_playing_strip_heart:active svg {
+  transform: scale(0.86);
 }
 
 .shelf_now_playing_strip_progress_bar {

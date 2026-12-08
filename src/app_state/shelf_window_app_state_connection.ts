@@ -144,6 +144,12 @@ export function create_shelf_window_shelf_view_options(parameters: ShelfWindowSh
       send_request(album_click_request);
     },
     on_browse_interaction: parameters.on_browse_interaction,
+    // `request`, not `send_request`, so that a refused change rejects with the message to show.
+    on_now_playing_track_like_change: (spotify_track_uri, track_in_liked_songs) =>
+      shelf_app_state_request_client.request<void>({
+        request_kind: track_in_liked_songs ? "like_track" : "unlike_track",
+        spotify_track_uri,
+      }),
     load_album_tracks: (saved_album) =>
       load_album_tracks(saved_album, is_demo_mode_enabled(), shelf_app_state_request_client),
     on_track_click: (saved_album, album_track) => {
