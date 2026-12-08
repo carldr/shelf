@@ -54,6 +54,21 @@ describe("read_now_playing_spotify_track", () => {
     expect(now_playing_track!.spotify_player_album.total_tracks).toBe(12);
   });
 
+  it("keeps_only_the_declared_album_fields", () => {
+    const spotify_player_state = player_state_with_track("t1", "a1", 0);
+    Object.assign(spotify_player_state.item!.album!, { available_markets: ["GB"], href: "https://api.spotify.com" });
+    spotify_player_state.item!.album!.artists = [{ name: "Artist A", id: "artist_a" } as { name: string }];
+    expect(read_now_playing_spotify_track(spotify_player_state, 0)!.spotify_player_album).toEqual({
+      id: "a1",
+      uri: "spotify:album:a1",
+      name: "Album a1",
+      release_date: "2001-05-14",
+      artists: [{ name: "Artist A" }],
+      images: [{ url: "https://i.scdn.co/image/a1", width: 640, height: 640 }],
+      total_tracks: 12,
+    });
+  });
+
   it("reads_whether_the_track_plays", () => {
     expect(read_now_playing_spotify_track(player_state_with_track("t1", "a1", 0, false), 0)?.is_playing).toBe(false);
   });

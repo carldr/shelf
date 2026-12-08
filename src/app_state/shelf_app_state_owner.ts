@@ -134,6 +134,8 @@ export class ShelfAppStateOwner {
   private now_playing_poll_interval_handle: ReturnType<typeof setInterval> | null = null;
   /** The Liked Songs state of the last track that Shelf checked. It counts only while that track is current. */
   private track_liked_songs_state: SpotifyTrackLikedSongsState | null = null;
+  /** Counts the likes and unlikes that completed. A check that started before one of them drops its answer. */
+  private completed_liked_songs_change_count = 0;
   /** The last poll that the pointer on the tray icon started, and when. */
   private hover_now_playing_poll: {
     started_at_ms: number;
@@ -581,6 +583,7 @@ export class ShelfAppStateOwner {
       return;
     }
     const spotify_track_uri = now_playing_track.spotify_track_uri;
+    const completed_liked_songs_change_count_at_check_start = this.completed_liked_songs_change_count;
     let in_liked_songs: boolean;
     try {
       [in_liked_songs] = await check_spotify_library_contains_uris(connected_spotify_account.spotify_web_api_client, [
@@ -588,6 +591,10 @@ export class ShelfAppStateOwner {
       ]);
     } catch (check_error) {
       console.warn("Shelf could not check whether the track is in Liked Songs", check_error);
+      return;
+    }
+    // A like or an unlike that completed during the check is newer than the answer.
+    if (this.completed_liked_songs_change_count !== completed_liked_songs_change_count_at_check_start) {
       return;
     }
     this.apply_track_liked_songs_state({ spotify_track_uri, in_liked_songs });
@@ -625,6 +632,7 @@ export class ShelfAppStateOwner {
     } catch (library_change_error) {
       throw new Error(describe_spotify_library_change_error(library_change_error));
     }
+    this.completed_liked_songs_change_count += 1;
     if (spotify_track_uri === now_playing_poller.last_now_playing_track?.spotify_track_uri) {
       this.track_liked_songs_state = { spotify_track_uri, in_liked_songs };
       this.broadcast_now_playing_state();

@@ -45,10 +45,27 @@ export interface SpotifyNowPlayingTrack {
   track_artist_names: string;
   track_duration_ms: number;
   track_progress_ms: number;
-  /** The time of the read that gave `track_progress_ms`, from `Date.now()`. */
+  /** The time of the read that gave `track_progress_ms`, from the poller's `now_ms`. */
   track_progress_read_at_ms: number;
   is_playing: boolean;
   spotify_player_album: SpotifyPlayerAlbum;
+}
+
+/** Only the declared fields of the album, so the broadcast does not carry the rest of Spotify's album object. */
+function read_spotify_player_album(spotify_player_album: SpotifyPlayerAlbum): SpotifyPlayerAlbum {
+  return {
+    id: spotify_player_album.id,
+    uri: spotify_player_album.uri,
+    name: spotify_player_album.name,
+    release_date: spotify_player_album.release_date,
+    artists: spotify_player_album.artists.map((album_artist) => ({ name: album_artist.name })),
+    images: spotify_player_album.images.map((album_image) => ({
+      url: album_image.url,
+      width: album_image.width,
+      height: album_image.height,
+    })),
+    total_tracks: spotify_player_album.total_tracks,
+  };
 }
 
 /** The current track, playing or paused, read at `read_at_ms`. Null for no player or a podcast episode. */
@@ -70,7 +87,7 @@ export function read_now_playing_spotify_track(
     track_progress_ms: spotify_player_state.progress_ms ?? 0,
     track_progress_read_at_ms: read_at_ms,
     is_playing: spotify_player_state.is_playing,
-    spotify_player_album: player_item.album,
+    spotify_player_album: read_spotify_player_album(player_item.album),
   };
 }
 

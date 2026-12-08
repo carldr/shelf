@@ -363,6 +363,38 @@ describe("ShelfAppStateOwner", () => {
     expect(fake_client.contains_request_paths).toEqual(["/me/library/contains?uris=spotify%3Atrack%3At1"]);
   });
 
+  it("interval_poll_that_reports_a_change_checks_the_liked_state_once", async () => {
+    const fake_client = create_spotify_web_api_client_with_player([false]);
+    const { owner, send_request, tick_intervals } = create_owner_with_fakes({
+      create_spotify_web_api_client: () => fake_client.spotify_web_api_client,
+    });
+    await owner.start();
+    await send_request("shelf_popup", { request_kind: "shelf_window_visibility_changed", shelf_window_visible: true })
+      .handled;
+    tick_intervals();
+    await settle_promises();
+    expect(fake_client.contains_request_paths).toEqual(["/me/library/contains?uris=spotify%3Atrack%3At1"]);
+  });
+
+  it("check_that_started_before_a_like_does_not_overwrite_it", async () => {
+    const fake_client = create_spotify_web_api_client_with_player([false]);
+    let answer_contains: (contains_answers: boolean[]) => void = () => {};
+    const { get_json } = fake_client.spotify_web_api_client;
+    fake_client.spotify_web_api_client.get_json = <ResponseBody>(path: string) =>
+      path.startsWith("/me/library/contains")
+        ? new Promise<ResponseBody>((resolve) => (answer_contains = (answers) => resolve(answers as ResponseBody)))
+        : get_json<ResponseBody>(path);
+    const { owner, send_request, broadcast_events } = create_owner_with_fakes({
+      create_spotify_web_api_client: () => fake_client.spotify_web_api_client,
+    });
+    await owner.start();
+    await send_request("shelf_popup", { request_kind: "poll_now_playing" }).handled;
+    await send_request("shelf_popup", { request_kind: "like_track", spotify_track_uri: "spotify:track:t1" }).handled;
+    answer_contains([false]);
+    await settle_promises();
+    expect(now_playing_broadcasts(broadcast_events).at(-1)!.now_playing_track_in_liked_songs).toBe(true);
+  });
+
   it("like_track_saves_the_uri_broadcasts_liked_and_polls_one_second_later", async () => {
     const fake_client = create_spotify_web_api_client_with_player([false]);
     const { owner, send_request, broadcast_events, timeout_delays } = create_owner_with_fakes({
