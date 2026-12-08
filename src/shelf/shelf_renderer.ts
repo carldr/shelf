@@ -10,7 +10,10 @@ import {
   UPDATE_PRIORITY,
 } from "pixi.js";
 import type { SavedAlbum } from "../library/saved_album";
-import { find_album_index_in_next_album_list } from "./shelf_album_list_change";
+import {
+  carry_album_index_values_into_next_album_list,
+  compute_scroll_x_after_album_list_change,
+} from "./shelf_album_list_change";
 import { ShelfCoverTextureCache } from "./shelf_cover_texture_cache";
 import { ShelfCoverThumbnailTextures } from "./shelf_cover_thumbnail_textures";
 import { is_shelf_frame_still, type ShelfFrameMotion } from "./shelf_frame_stillness";
@@ -314,48 +317,48 @@ export class ShelfRenderer {
 
   /**
    * Replaces the album list and keeps the shelf where it is on screen, for example when the guest album joins or leaves.
-   * The centre album, the open amounts, the hidden album and the now-playing mark stay with their albums.
-   * The scroll moves by one spine for each place the centre album moves, so the centre album stays in the middle.
-   * When the centre album left the list, the album that takes its index comes to the middle.
+   * The open amounts, the hidden album and the now-playing mark stay with their albums. An album that left gives its
+   * open amount and hidden state to the album that takes its index, so a new guest in the old guest's place stays open.
+   * The scroll position and the scroll target each move by one spine for each place their middle album moves.
    */
   replace_albums_keeping_centre_album(saved_albums: readonly SavedAlbum[]): void {
     const previous_saved_albums = this.saved_albums;
-    const previous_centre_album_index = this.focused_album_index;
-    const spotify_album_id_at = (album_index: number) => previous_saved_albums[album_index]?.spotify_album_id;
-    const open_amounts_by_spotify_album_id = new Map(
-      [...this.open_amounts_by_album_index].map(([album_index, open_amount]) => [spotify_album_id_at(album_index), open_amount]),
-    );
-    const hidden_spotify_album_id = spotify_album_id_at(this.hidden_album_index);
+    const previous_open_amounts_by_album_index = new Map(this.open_amounts_by_album_index);
+    const previous_hidden_album_index = this.hidden_album_index;
     this.set_album_list(saved_albums);
-    this.open_amounts_by_album_index.clear();
-    for (const [spotify_album_id, open_amount] of open_amounts_by_spotify_album_id) {
-      const next_album_index = spotify_album_id ? this.album_indexes_by_spotify_album_id.get(spotify_album_id) : undefined;
-      if (next_album_index !== undefined) {
-        this.open_amounts_by_album_index.set(next_album_index, open_amount);
-      }
-    }
-    this.hidden_album_index = hidden_spotify_album_id
-      ? (this.album_indexes_by_spotify_album_id.get(hidden_spotify_album_id) ?? -1)
-      : -1;
-    if (previous_saved_albums.length === 0 || previous_centre_album_index === -1) {
-      // An empty shelf had no centre album, so the new list starts with its middle album in the middle, as in `set_albums`.
-      this.scroll_target_x = compute_scroll_x_centring_album(
-        Math.floor(saved_albums.length / 2),
-        this.application.screen.width,
-        this.shelf_geometry,
-      );
+    const view_width = this.application.screen.width;
+    if (previous_saved_albums.length === 0) {
+      // An empty shelf had no middle album, so the new list starts with its middle album in the middle, as in `set_albums`.
+      this.open_amounts_by_album_index.clear();
+      this.hidden_album_index = -1;
+      this.scroll_target_x = compute_scroll_x_centring_album(Math.floor(saved_albums.length / 2), view_width, this.shelf_geometry);
       this.scroll_x = this.scroll_target_x;
     } else {
-      const next_centre_album_index = find_album_index_in_next_album_list(
-        previous_saved_albums,
-        previous_centre_album_index,
-        this.album_indexes_by_spotify_album_id,
-      );
-      const scroll_shift_x = (next_centre_album_index - previous_centre_album_index) * this.shelf_geometry.spine_width;
-      this.scroll_x += scroll_shift_x;
-      this.scroll_target_x += scroll_shift_x;
-      // The same album stays in focus, so its full cover does not wait `FULL_COVER_LOAD_DELAY_MS` again.
-      this.focused_album_index = next_centre_album_index;
+      const carry_into_next_album_list = <AlbumIndexValue>(values_by_album_index: ReadonlyMap<number, AlbumIndexValue>) =>
+        carry_album_index_values_into_next_album_list(
+          previous_saved_albums,
+          values_by_album_index,
+          this.album_indexes_by_spotify_album_id,
+        );
+      this.open_amounts_by_album_index.clear();
+      for (const [album_index, open_amount] of carry_into_next_album_list(previous_open_amounts_by_album_index)) {
+        this.open_amounts_by_album_index.set(album_index, open_amount);
+      }
+      const next_hidden_album_indexes =
+        previous_hidden_album_index === -1 ? [] : [...carry_into_next_album_list(new Map([[previous_hidden_album_index, true]])).keys()];
+      this.hidden_album_index = next_hidden_album_indexes[0] ?? -1;
+      const compute_next_scroll_x = (scroll_x: number) =>
+        compute_scroll_x_after_album_list_change(
+          scroll_x,
+          previous_saved_albums,
+          this.album_indexes_by_spotify_album_id,
+          view_width,
+          this.shelf_geometry,
+        );
+      this.scroll_x = compute_next_scroll_x(this.scroll_x);
+      this.scroll_target_x = compute_next_scroll_x(this.scroll_target_x);
+      // The middle album keeps its focus, so its full cover does not wait `FULL_COVER_LOAD_DELAY_MS` again.
+      this.focused_album_index = find_closed_album_index_at(this.scroll_x + view_width / 2, saved_albums.length, this.shelf_geometry);
     }
     this.clamp_scroll_target();
     this.request_frames();

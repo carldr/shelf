@@ -1,5 +1,5 @@
 import type { AlbumTrack, AlbumTracksLoad } from "../library/album_tracks";
-import { is_guest_album } from "../library/guest_album";
+import { insert_guest_album_into_sorted_albums, is_guest_album } from "../library/guest_album";
 import type { SavedAlbum } from "../library/saved_album";
 import { SAVED_ALBUM_SORT_ORDER_LABELS, type SavedAlbumSortOrder } from "../library/saved_album_sort_order";
 import { ShelfAlbumSpinLayer } from "../shelf/shelf_album_spin_layer";
@@ -364,7 +364,7 @@ export async function create_shelf_view(container: HTMLElement, options: ShelfVi
   /** The albums the shelf draws, repeated in the stress test. Shows the count of library albums: a guest album does not count. */
   const prepare_shown_albums = (sorted_saved_albums: readonly SavedAlbum[]): readonly SavedAlbum[] => {
     const shown_albums = STRESS_TEST_ALBUM_COUNT
-      ? repeat_albums_to_count(sorted_saved_albums, STRESS_TEST_ALBUM_COUNT)
+      ? repeat_library_albums_to_count(sorted_saved_albums, STRESS_TEST_ALBUM_COUNT)
       : sorted_saved_albums;
     const library_album_count = shown_albums.filter((shown_album) => !is_guest_album(shown_album)).length;
     if (popup_toolbar_elements) {
@@ -503,6 +503,13 @@ export async function create_shelf_view(container: HTMLElement, options: ShelfVi
       }
     },
   };
+}
+
+/** Repeats the library albums to `album_count`, then puts a guest album in the middle once, so its id stays unique. */
+function repeat_library_albums_to_count(saved_albums: readonly SavedAlbum[], album_count: number): readonly SavedAlbum[] {
+  const guest_album = saved_albums.find(is_guest_album) ?? null;
+  const library_albums = saved_albums.filter((saved_album) => !is_guest_album(saved_album));
+  return insert_guest_album_into_sorted_albums(repeat_albums_to_count(library_albums, album_count), guest_album);
 }
 
 function repeat_albums_to_count(saved_albums: readonly SavedAlbum[], album_count: number): SavedAlbum[] {

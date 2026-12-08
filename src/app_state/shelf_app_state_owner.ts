@@ -464,7 +464,9 @@ export class ShelfAppStateOwner {
 
   /**
    * Sets the guest album after a change of the library, the account or demo mode, and broadcasts a changed guest.
-   * Call it before `broadcast_library_state`, so that a shelf window never holds the album both in the library and as the guest.
+   * Call it before `broadcast_library_state`. When a sync adds the playing album, the guest then leaves before the album
+   * joins the library. When a sync removes it, `insert_guest_album_into_sorted_albums` leaves the guest out
+   * until the library without the album arrives.
    */
   private update_now_playing_guest_album_and_broadcast_change(): void {
     if (this.update_now_playing_guest_album()) {

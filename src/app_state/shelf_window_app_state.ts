@@ -99,6 +99,11 @@ export class ShelfWindowAppState {
   private track_uri_before_provisional_strip: string | null = null;
   /** The `following` of the last `show_now_playing_strip_in_shelf_view`, so a dropped provisional state can show again. */
   private shelf_following = false;
+  /**
+   * The album that the shelf view jumps to once a shown album list holds it. Tauri does not keep the order of a reply
+   * and a broadcast, so the popup can get a polled guest track before the broadcast that adds the guest to the list.
+   */
+  private album_id_awaiting_jump: string | null = null;
   /** The last shelf view that `show_library_in_shelf_view` got. A different one is new. */
   private known_shelf_view: ShelfView | null = null;
   /** The new shelf view has not yet shown albums, so it has not yet opened the now-playing album. */
@@ -154,6 +159,7 @@ export class ShelfWindowAppState {
   /** The first albums in a new shelf view open the now-playing album, if the window asks for it. */
   private show_albums_in_shelf_view(shelf_view: ShelfView, library_state: ShelfLibraryState): void {
     shelf_view.show_albums(this.shown_albums(library_state));
+    this.jump_to_album_awaiting_jump(shelf_view);
     if (shelf_view === this.known_shelf_view && this.new_shelf_view_awaits_first_albums) {
       this.new_shelf_view_awaits_first_albums = false;
       if (this.view_hooks.open_now_playing_album_in_new_shelf_view) {
@@ -253,6 +259,33 @@ export class ShelfWindowAppState {
       return;
     }
     shelf_view.show_albums_keeping_centre_album(this.shown_albums(this.shelf_library_state));
+    this.jump_to_album_awaiting_jump(shelf_view);
+  }
+
+  /**
+   * Puts the album in the middle of the shelf view, open, at once. If the album list does not hold it yet,
+   * the view jumps to it when a shown list first holds it, while it is still the current album.
+   */
+  jump_shelf_view_to_album_once_listed(shelf_view: ShelfView, spotify_album_id: string): void {
+    this.album_id_awaiting_jump = shelf_view.jump_to_album(spotify_album_id) ? null : spotify_album_id;
+  }
+
+  /** Drops the album that waits for a list, for example when the user browses or the window hides. */
+  cancel_album_jump_awaiting_list(): void {
+    this.album_id_awaiting_jump = null;
+  }
+
+  private jump_to_album_awaiting_jump(shelf_view: ShelfView): void {
+    if (this.album_id_awaiting_jump === null) {
+      return;
+    }
+    if (this.album_id_awaiting_jump !== this.now_playing_track?.spotify_album_id) {
+      this.album_id_awaiting_jump = null;
+      return;
+    }
+    if (shelf_view.jump_to_album(this.album_id_awaiting_jump)) {
+      this.album_id_awaiting_jump = null;
+    }
   }
 
   private set_green_bars(shelf_view: ShelfView): void {

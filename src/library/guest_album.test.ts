@@ -71,6 +71,11 @@ describe("guest_album", () => {
     expect(insert_guest_album_into_sorted_albums(sorted_saved_albums, null)).toBe(sorted_saved_albums);
   });
 
+  it("list_that_holds_the_guest_album_returns_the_same_list", () => {
+    const sorted_saved_albums = albums("a", "g", "b");
+    expect(insert_guest_album_into_sorted_albums(sorted_saved_albums, guest("g"))).toBe(sorted_saved_albums);
+  });
+
   it("player_album_becomes_a_guest_with_its_track_count", () => {
     expect(convert_spotify_player_album_to_guest_album(player_album)).toMatchObject({
       spotify_album_id: "a1",

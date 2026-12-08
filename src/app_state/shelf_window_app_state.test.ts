@@ -39,11 +39,22 @@ function create_shelf_window_app_state_with_fakes(
 ) {
   let shown_view = initial_shown_view;
   const calls: string[] = [];
+  /** The ids of the last list the fake shelf view showed. `jump_to_album` finds only these. */
+  let shown_album_ids: string[] = [];
   const fake_shelf_view = {
-    show_albums: (sorted_saved_albums: readonly SavedAlbum[]) =>
-      calls.push(describe_album_list_call("show_albums", sorted_saved_albums)),
-    show_albums_keeping_centre_album: (sorted_saved_albums: readonly SavedAlbum[]) =>
-      calls.push(describe_album_list_call("show_albums_keeping_centre_album", sorted_saved_albums)),
+    show_albums: (sorted_saved_albums: readonly SavedAlbum[]) => {
+      shown_album_ids = sorted_saved_albums.map((saved_album) => saved_album.spotify_album_id);
+      calls.push(describe_album_list_call("show_albums", sorted_saved_albums));
+    },
+    show_albums_keeping_centre_album: (sorted_saved_albums: readonly SavedAlbum[]) => {
+      shown_album_ids = sorted_saved_albums.map((saved_album) => saved_album.spotify_album_id);
+      calls.push(describe_album_list_call("show_albums_keeping_centre_album", sorted_saved_albums));
+    },
+    jump_to_album: (spotify_album_id: string) => {
+      const album_listed = shown_album_ids.includes(spotify_album_id);
+      calls.push(`jump_to_album ${spotify_album_id} ${album_listed}`);
+      return album_listed;
+    },
     show_sort_order: (saved_album_sort_order: SavedAlbumSortOrder) =>
       calls.push(`show_sort_order ${saved_album_sort_order}`),
     show_sync_in_progress: (sync_progress_text: string | null) => calls.push(`show_sync_in_progress ${sync_progress_text}`),
@@ -308,6 +319,39 @@ describe("ShelfWindowAppState", () => {
       now_playing_guest_album: null,
     });
     expect(calls[0]).toBe("show_albums_keeping_centre_album a,b");
+  });
+
+  it("jump_to_a_guest_before_its_broadcast_happens_when_the_guest_joins_the_list", () => {
+    const { shelf_window_app_state, calls, fake_shelf_view } = create_shelf_window_app_state_with_fakes("shelf_view");
+    shelf_window_app_state.apply_shelf_library_state(create_library_state_with_albums("a", "b"));
+    calls.length = 0;
+    shelf_window_app_state.jump_shelf_view_to_album_once_listed(fake_shelf_view, "g");
+    shelf_window_app_state.apply_shelf_now_playing_state(create_now_playing_state_with_guest("g"));
+    expect(calls.filter((call) => call.startsWith("show_albums") || call.startsWith("jump_to_album"))).toEqual([
+      "jump_to_album g false",
+      "show_albums_keeping_centre_album a,g,b",
+      "jump_to_album g true",
+    ]);
+  });
+
+  it("jump_awaiting_a_list_is_dropped_when_cancelled", () => {
+    const { shelf_window_app_state, calls, fake_shelf_view } = create_shelf_window_app_state_with_fakes("shelf_view");
+    shelf_window_app_state.apply_shelf_library_state(create_library_state_with_albums("a", "b"));
+    shelf_window_app_state.jump_shelf_view_to_album_once_listed(fake_shelf_view, "g");
+    shelf_window_app_state.cancel_album_jump_awaiting_list();
+    calls.length = 0;
+    shelf_window_app_state.apply_shelf_now_playing_state(create_now_playing_state_with_guest("g"));
+    expect(calls.filter((call) => call.startsWith("jump_to_album"))).toEqual([]);
+  });
+
+  it("jump_awaiting_a_list_is_dropped_when_another_album_is_current", () => {
+    const { shelf_window_app_state, calls, fake_shelf_view } = create_shelf_window_app_state_with_fakes("shelf_view");
+    shelf_window_app_state.apply_shelf_library_state(create_library_state_with_albums("a", "b"));
+    shelf_window_app_state.jump_shelf_view_to_album_once_listed(fake_shelf_view, "g");
+    calls.length = 0;
+    shelf_window_app_state.apply_shelf_now_playing_state(create_now_playing_state_with_guest("h"));
+    shelf_window_app_state.apply_shelf_now_playing_state(create_now_playing_state_with_guest("g"));
+    expect(calls.filter((call) => call.startsWith("jump_to_album"))).toEqual([]);
   });
 
   it("strip_is_null_while_browsing", () => {

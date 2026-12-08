@@ -33,12 +33,19 @@ export function convert_spotify_player_album_to_guest_album(spotify_player_album
   };
 }
 
-/** The sorted library with the guest at index `floor(album_count / 2)`, or the same list without a guest. */
+/**
+ * The sorted library with the guest at index `floor(album_count / 2)`. Without a guest, or when the list already holds
+ * the guest's album, it returns the same list. That happens for a moment when a sync removes the playing album:
+ * the guest broadcast arrives before the library broadcast without that album.
+ */
 export function insert_guest_album_into_sorted_albums(
   sorted_saved_albums: readonly SavedAlbum[],
   guest_album: GuestAlbum | null,
 ): readonly SavedAlbum[] {
-  if (!guest_album) {
+  if (
+    !guest_album ||
+    sorted_saved_albums.some((saved_album) => saved_album.spotify_album_id === guest_album.spotify_album_id)
+  ) {
     return sorted_saved_albums;
   }
   const guest_album_index = Math.floor(sorted_saved_albums.length / 2);
