@@ -30,11 +30,25 @@ export interface ShelfSyncState {
   sync_progress_text: string | null;
 }
 
+/** The last paused track, and the position it paused at. */
+export interface ShelfResumablePausedTrack {
+  spotify_album_id: string;
+  spotify_album_uri: string;
+  spotify_track_uri: string;
+  track_progress_ms: number;
+}
+
 export interface ShelfNowPlayingState {
   /** The current track, playing or paused. A view marks the album only when `is_playing` is true. */
   now_playing_track: SpotifyNowPlayingTrack | null;
   /** Whether the current track is in the user's Liked Songs. Null while unknown, or without a track. */
   now_playing_track_in_liked_songs: boolean | null;
+  /**
+   * The last paused track. It stays after the Spotify player is gone, for example after Spotify quits,
+   * so that a click on its album resumes it. A track that plays clears it.
+   * It is not the current track: the follow rule does not use it.
+   */
+  resumable_paused_track: ShelfResumablePausedTrack | null;
 }
 
 export interface ShelfAccountState {

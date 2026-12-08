@@ -134,6 +134,7 @@ function create_popup_shelf_view(library_state: ShelfLibraryState): Promise<Shel
       on_album_play_requested: (saved_album) =>
         shelf_popup_now_playing_follow_controller.start_following(saved_album.spotify_album_id),
       get_now_playing_track: () => shelf_window_app_state.now_playing_track,
+      get_resumable_paused_track: () => shelf_window_app_state.resumable_paused_track,
     }),
   );
 }

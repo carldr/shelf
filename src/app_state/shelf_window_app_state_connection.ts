@@ -20,6 +20,7 @@ import {
   SHELF_APP_STATE_REQUEST_EVENT,
   type ShelfAppStateReply,
   type ShelfAppStateRequestBody,
+  type ShelfResumablePausedTrack,
   type ShelfWindowLabel,
 } from "./shelf_app_state_protocol";
 import { ShelfAppStateRequestClient } from "./shelf_app_state_request_client";
@@ -102,6 +103,8 @@ export interface ShelfWindowShelfViewOptionsParameters {
   on_album_play_requested: (saved_album: SavedAlbum) => void;
   /** The current track, playing or paused, as the window last received it. A click on its album pauses or resumes it. */
   get_now_playing_track: () => SpotifyNowPlayingTrack | null;
+  /** The last paused track, as the window last received it. Without a current track, a click on its album resumes it. */
+  get_resumable_paused_track: () => ShelfResumablePausedTrack | null;
 }
 
 /** Shelf view options that send each action to `shelf_app_state`, and load covers and tracks for the current mode. */
@@ -118,7 +121,11 @@ export function create_shelf_window_shelf_view_options(parameters: ShelfWindowSh
     on_open_settings: parameters.on_open_settings,
     on_quit: quit_shelf,
     on_album_click: (saved_album) => {
-      const album_click_request = choose_album_click_request(saved_album, parameters.get_now_playing_track());
+      const album_click_request = choose_album_click_request(
+        saved_album,
+        parameters.get_now_playing_track(),
+        parameters.get_resumable_paused_track(),
+      );
       // A pause or a resume keeps the shelf following the current album, so only a play changes what it follows.
       if (album_click_request.request_kind === "play_album") {
         parameters.on_album_play_requested(saved_album);

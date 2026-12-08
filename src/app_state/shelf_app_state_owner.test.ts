@@ -602,6 +602,72 @@ describe("ShelfAppStateOwner", () => {
     expect(window_message_texts(window_events)).toEqual(["Spotify refused to play the album."]);
   });
 
+  it("paused_track_stays_resumable_after_the_player_is_gone_and_resume_plays_it", async () => {
+    const fake_client = create_spotify_web_api_client_with_player([false]);
+    const player_states: (SpotifyPlayerState | null)[] = [PAUSED_PLAYER_STATE_WITH_TRACK_T3_AT_61_SECONDS, null];
+    fake_client.spotify_web_api_client.get_json_or_null = async <ResponseBody>() =>
+      (player_states.shift() ?? null) as ResponseBody;
+    fake_client.spotify_web_api_client.send_request = async () => {
+      throw new SpotifyWebApiError(404, "NO_ACTIVE_DEVICE", "Player command failed: No active device found");
+    };
+    const play_calls: { spotify_album_uri: string; start_spotify_track_uri: string | null; start_position_ms: number }[] =
+      [];
+    const { owner, send_request, broadcast_events, window_events } = create_owner_with_fakes({
+      create_spotify_web_api_client: () => fake_client.spotify_web_api_client,
+      play_spotify_album: async (spotify_album_uri, _spotify_web_api_client, start_spotify_track_uri, start_position_ms) => {
+        play_calls.push({ spotify_album_uri, start_spotify_track_uri, start_position_ms });
+      },
+    });
+    await owner.start();
+    await send_request("shelf_edge", { request_kind: "poll_now_playing" }).handled;
+    await send_request("shelf_edge", { request_kind: "poll_now_playing" }).handled;
+    const last_now_playing_state = now_playing_broadcasts(broadcast_events).at(-1)!;
+    expect(last_now_playing_state.now_playing_track).toBeNull();
+    expect(last_now_playing_state.resumable_paused_track).toEqual({
+      spotify_album_id: "a1",
+      spotify_album_uri: "spotify:album:a1",
+      spotify_track_uri: "spotify:track:t3",
+      track_progress_ms: 61_000,
+    });
+    await send_request("shelf_edge", { request_kind: "resume_playback" }).handled;
+    expect(play_calls).toEqual([
+      { spotify_album_uri: "spotify:album:a1", start_spotify_track_uri: "spotify:track:t3", start_position_ms: 61_000 },
+    ]);
+    expect(window_message_texts(window_events)).toEqual([]);
+  });
+
+  it("a_playing_track_clears_the_resumable_paused_track", async () => {
+    const fake_client = create_spotify_web_api_client_with_player([false]);
+    const player_states: SpotifyPlayerState[] = [PAUSED_PLAYER_STATE_WITH_TRACK_T3_AT_61_SECONDS, PLAYER_STATE_WITH_TRACK_T1];
+    fake_client.spotify_web_api_client.get_json_or_null = async <ResponseBody>() =>
+      (player_states.shift() ?? null) as ResponseBody;
+    const { owner, send_request, broadcast_events } = create_owner_with_fakes({
+      create_spotify_web_api_client: () => fake_client.spotify_web_api_client,
+    });
+    await owner.start();
+    await send_request("shelf_popup", { request_kind: "poll_now_playing" }).handled;
+    expect(now_playing_broadcasts(broadcast_events).at(-1)!.resumable_paused_track).not.toBeNull();
+    await send_request("shelf_popup", { request_kind: "poll_now_playing" }).handled;
+    expect(now_playing_broadcasts(broadcast_events).at(-1)!.resumable_paused_track).toBeNull();
+  });
+
+  it("refused_play_after_a_resume_without_a_device_reports_a_play_failure", async () => {
+    const fake_client = create_spotify_web_api_client_with_player([false], PAUSED_PLAYER_STATE_WITH_TRACK_T3_AT_61_SECONDS);
+    fake_client.spotify_web_api_client.send_request = async () => {
+      throw new SpotifyWebApiError(404, "NO_ACTIVE_DEVICE", "Player command failed: No active device found");
+    };
+    const { owner, send_request, window_events } = create_owner_with_fakes({
+      create_spotify_web_api_client: () => fake_client.spotify_web_api_client,
+      play_spotify_album: async () => {
+        throw new SpotifyWebApiError(403, null, "Player command failed: Restriction violated");
+      },
+    });
+    await owner.start();
+    await send_request("shelf_edge", { request_kind: "poll_now_playing" }).handled;
+    await send_request("shelf_edge", { request_kind: "resume_playback" }).handled;
+    expect(window_message_texts(window_events)).toEqual(["Spotify refused to play the album."]);
+  });
+
   it("pause_and_resume_in_demo_mode_send_the_demo_notice", async () => {
     const { owner, send_request, window_events } = create_owner_with_fakes({}, { demo_mode_enabled: true });
     await owner.start();

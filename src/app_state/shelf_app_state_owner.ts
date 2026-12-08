@@ -43,6 +43,7 @@ import {
   type ShelfAppStateSnapshot,
   type ShelfLibraryState,
   type ShelfNowPlayingState,
+  type ShelfResumablePausedTrack,
   type ShelfSyncState,
   type ShelfWindowLabel,
   type ShelfWindowMessage,
@@ -101,6 +102,15 @@ interface ConnectedSpotifyAccount {
   spotify_web_api_client: ShelfSpotifyWebApiClient;
   spotify_display_name: string;
   now_playing_poller: SpotifyNowPlayingPoller;
+  /** See `ShelfNowPlayingState.resumable_paused_track`. */
+  resumable_paused_track: ShelfResumablePausedTrack | null;
+}
+
+/** The play that a resume without an active device falls back to failed. Its error is a play error. */
+class ResumeFallbackPlayAlbumError extends Error {
+  constructor(readonly play_album_error: unknown) {
+    super(describe_error(play_album_error));
+  }
 }
 
 /** Whether one track is in Liked Songs, as Spotify last answered. */
@@ -345,6 +355,7 @@ export class ShelfAppStateOwner {
         now_playing_track && track_liked_songs_state?.spotify_track_uri === now_playing_track.spotify_track_uri
           ? track_liked_songs_state.in_liked_songs
           : null,
+      resumable_paused_track: this.connected_spotify_account?.resumable_paused_track ?? null,
     };
   }
 
@@ -424,6 +435,7 @@ export class ShelfAppStateOwner {
         () => this.handle_now_playing_track_change(),
         () => this.owner_dependencies.now_ms(),
       ),
+      resumable_paused_track: null,
     };
   }
 
@@ -534,17 +546,18 @@ export class ShelfAppStateOwner {
     const { now_playing_poller } = connected_spotify_account;
     try {
       await spotify_playback_command(connected_spotify_account);
-    } catch (playback_error) {
-      if (spotify_playback_command_kind !== "play_album" && is_spotify_playback_command_refused(playback_error)) {
+    } catch (command_error) {
+      const [failed_command_kind, playback_error] =
+        command_error instanceof ResumeFallbackPlayAlbumError
+          ? (["play_album", command_error.play_album_error] as const)
+          : ([spotify_playback_command_kind, command_error] as const);
+      if (failed_command_kind !== "play_album" && is_spotify_playback_command_refused(playback_error)) {
         void now_playing_poller.poll_now();
         return;
       }
       this.send_window_message(
         window_label,
-        describe_spotify_playback_error(
-          playback_error,
-          FAILED_ACTION_TEXT_BY_SPOTIFY_PLAYBACK_COMMAND_KIND[spotify_playback_command_kind],
-        ),
+        describe_spotify_playback_error(playback_error, FAILED_ACTION_TEXT_BY_SPOTIFY_PLAYBACK_COMMAND_KIND[failed_command_kind]),
       );
       return;
     }
@@ -552,26 +565,47 @@ export class ShelfAppStateOwner {
   }
 
   /**
-   * Resumes playback. When Spotify has no active device, for example after Spotify quit, it plays the current track
-   * again from the position it had. `play_spotify_album` then starts Spotify on this Mac.
+   * Resumes playback. When Spotify has no active device, for example after Spotify quit, it plays the current track,
+   * or else the resumable paused track, from the position it had. `play_spotify_album` then starts Spotify on this Mac.
+   * An error of that play is a play error.
    */
   private async resume_or_play_current_track_again(connected_spotify_account: ConnectedSpotifyAccount): Promise<void> {
-    const { spotify_web_api_client, now_playing_poller } = connected_spotify_account;
+    const { spotify_web_api_client } = connected_spotify_account;
     try {
       await resume_spotify_playback(spotify_web_api_client);
     } catch (resume_error) {
-      const now_playing_track = now_playing_poller.last_now_playing_track;
+      const resume_fallback_track = this.find_resume_fallback_track(connected_spotify_account);
       const no_active_device = resume_error instanceof SpotifyWebApiError && resume_error.http_status === 404;
-      if (!no_active_device || !now_playing_track) {
+      if (!no_active_device || !resume_fallback_track) {
         throw resume_error;
       }
-      await this.owner_dependencies.play_spotify_album(
-        now_playing_track.spotify_player_album.uri,
-        spotify_web_api_client,
-        now_playing_track.spotify_track_uri,
-        compute_now_playing_track_progress_ms(now_playing_track, this.owner_dependencies.now_ms()),
-      );
+      try {
+        await this.owner_dependencies.play_spotify_album(
+          resume_fallback_track.spotify_album_uri,
+          spotify_web_api_client,
+          resume_fallback_track.spotify_track_uri,
+          resume_fallback_track.track_progress_ms,
+        );
+      } catch (play_album_error) {
+        throw new ResumeFallbackPlayAlbumError(play_album_error);
+      }
     }
+  }
+
+  /** The current track at its progress now, or the resumable paused track when Spotify reports no current track. */
+  private find_resume_fallback_track(
+    connected_spotify_account: ConnectedSpotifyAccount,
+  ): ShelfResumablePausedTrack | null {
+    const now_playing_track = connected_spotify_account.now_playing_poller.last_now_playing_track;
+    if (!now_playing_track) {
+      return connected_spotify_account.resumable_paused_track;
+    }
+    return {
+      spotify_album_id: now_playing_track.spotify_album_id,
+      spotify_album_uri: now_playing_track.spotify_player_album.uri,
+      spotify_track_uri: now_playing_track.spotify_track_uri,
+      track_progress_ms: compute_now_playing_track_progress_ms(now_playing_track, this.owner_dependencies.now_ms()),
+    };
   }
 
   private async sync_library(): Promise<void> {
@@ -642,8 +676,26 @@ export class ShelfAppStateOwner {
 
   /** Broadcasts the new track at once, with its Liked Songs state unknown if it is a new track, then checks that state. */
   private handle_now_playing_track_change(): void {
+    this.update_resumable_paused_track();
     this.broadcast_now_playing_state();
     void this.check_now_playing_track_in_liked_songs();
+  }
+
+  /** Keeps a paused current track as the resumable paused track, clears it when a track plays, and keeps it without a track. */
+  private update_resumable_paused_track(): void {
+    const connected_spotify_account = this.connected_spotify_account;
+    const now_playing_track = connected_spotify_account?.now_playing_poller.last_now_playing_track;
+    if (!connected_spotify_account || !now_playing_track) {
+      return;
+    }
+    connected_spotify_account.resumable_paused_track = now_playing_track.is_playing
+      ? null
+      : {
+          spotify_album_id: now_playing_track.spotify_album_id,
+          spotify_album_uri: now_playing_track.spotify_player_album.uri,
+          spotify_track_uri: now_playing_track.spotify_track_uri,
+          track_progress_ms: now_playing_track.track_progress_ms,
+        };
   }
 
   /** Asks Spotify whether the current track is in Liked Songs, and broadcasts a changed answer while that track is current. */

@@ -13,6 +13,7 @@ import {
   type ShelfAppStateSnapshot,
   type ShelfLibraryState,
   type ShelfNowPlayingState,
+  type ShelfResumablePausedTrack,
   type ShelfSyncState,
   type ShelfWindowMessage,
 } from "./shelf_app_state_protocol";
@@ -52,6 +53,8 @@ export class ShelfWindowAppState {
   now_playing_track: SpotifyNowPlayingTrack | null = null;
   /** Whether the current track is in Liked Songs. Null while unknown, or without a track. */
   now_playing_track_in_liked_songs: boolean | null = null;
+  /** The last paused track, kept after the Spotify player is gone. A click on its album resumes it. */
+  resumable_paused_track: ShelfResumablePausedTrack | null = null;
   /** The last shelf view that `show_library_in_shelf_view` got. A different one is new. */
   private known_shelf_view: ShelfView | null = null;
   /** The new shelf view has not yet shown albums, so it has not yet opened the now-playing album. */
@@ -134,6 +137,7 @@ export class ShelfWindowAppState {
   apply_shelf_now_playing_state(now_playing_state: ShelfNowPlayingState): void {
     this.now_playing_track = now_playing_state.now_playing_track;
     this.now_playing_track_in_liked_songs = now_playing_state.now_playing_track_in_liked_songs;
+    this.resumable_paused_track = now_playing_state.resumable_paused_track;
     const shelf_view = this.view_hooks.get_shelf_view();
     if (shelf_view) {
       this.set_green_bars(shelf_view);
