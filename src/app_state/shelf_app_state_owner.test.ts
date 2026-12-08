@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { AppSettings } from "../app_settings_store";
+import type { GuestAlbum } from "../library/guest_album";
 import type { SavedAlbum } from "../library/saved_album";
 import {
   SAVED_ALBUMS_LIBRARY_FORMAT_VERSION,
@@ -104,6 +105,8 @@ function create_owner_with_fakes(fake_overrides: Partial<ShelfAppStateOwnerDepen
     },
     load_saved_albums_library: async () => create_fresh_saved_albums_library([]),
     sync_saved_albums_library: async () => create_fresh_saved_albums_library([]),
+    // The cover cache does not answer unless a test gives its own fake.
+    cache_guest_album_cover: () => new Promise<GuestAlbum>(() => {}),
     play_spotify_album: async () => {},
     apply_start_at_login_setting: async () => {},
     delete_spotify_refresh_token: async () => {},
@@ -335,6 +338,8 @@ describe("ShelfAppStateOwner", () => {
 
   it("track_change_broadcasts_unknown_then_the_liked_state", async () => {
     const { owner, send_request, broadcast_events } = create_owner_with_fakes({
+      // Album a1 is in the library, so no guest check broadcasts.
+      load_saved_albums_library: async () => create_fresh_saved_albums_library([create_saved_album("a1", "2024-01-01T00:00:00Z")]),
       create_spotify_web_api_client: () => create_spotify_web_api_client_with_player([true]).spotify_web_api_client,
     });
     await owner.start();
@@ -373,7 +378,8 @@ describe("ShelfAppStateOwner", () => {
       .handled;
     tick_intervals();
     await settle_promises();
-    expect(fake_client.contains_request_paths).toEqual(["/me/library/contains?uris=spotify%3Atrack%3At1"]);
+    const track_contains_request_paths = fake_client.contains_request_paths.filter((path) => path.includes("spotify%3Atrack%3A"));
+    expect(track_contains_request_paths).toEqual(["/me/library/contains?uris=spotify%3Atrack%3At1"]);
   });
 
   it("check_that_started_before_a_like_does_not_overwrite_it", async () => {
@@ -761,6 +767,91 @@ describe("ShelfAppStateOwner", () => {
     expect(guest_and_library_events).toEqual(["guest null", "library"]);
   });
 
+  it("guest_broadcasts_again_with_its_cached_cover", async () => {
+    const { owner, send_request, broadcast_events } = create_owner_with_fakes({
+      create_spotify_web_api_client: () =>
+        create_spotify_web_api_client_with_player([false], create_player_state_of_guest_album_with_cover(), null)
+          .spotify_web_api_client,
+      cache_guest_album_cover: async (guest_album) => ({
+        ...guest_album,
+        guest_cover_cached: true,
+        cover_dominant_colour: "#336699",
+      }),
+    });
+    await owner.start();
+    await send_request("shelf_popup", { request_kind: "poll_now_playing" }).handled;
+    await settle_promises();
+    const guest_broadcasts = now_playing_guest_album_changes(broadcast_events);
+    expect(guest_broadcasts.map((guest) => guest?.guest_cover_cached)).toEqual([false, true]);
+    expect(guest_broadcasts.at(-1)!.cover_dominant_colour).toBe("#336699");
+  });
+
+  it("guest_the_user_saved_since_the_sync_drops_the_mark_and_starts_a_sync", async () => {
+    const fake_client = create_spotify_web_api_client_with_player(
+      [false],
+      create_player_state_of_guest_album_with_cover(),
+      [true],
+    );
+    let sync_call_count = 0;
+    const { owner, send_request, broadcast_events } = create_owner_with_fakes({
+      create_spotify_web_api_client: () => fake_client.spotify_web_api_client,
+      sync_saved_albums_library: async () => {
+        sync_call_count += 1;
+        return create_fresh_saved_albums_library([]);
+      },
+    });
+    await owner.start();
+    await send_request("shelf_popup", { request_kind: "poll_now_playing" }).handled;
+    await settle_promises();
+    expect(fake_client.contains_request_paths).toContain("/me/library/contains?uris=spotify%3Aalbum%3Aoutside_album");
+    const guest_broadcasts = now_playing_guest_album_changes(broadcast_events);
+    expect(guest_broadcasts.at(-1)!.saved_in_spotify_library_since_sync).toBe(true);
+    expect(sync_call_count).toBe(1);
+  });
+
+  it("cover_of_a_guest_that_already_left_is_not_broadcast", async () => {
+    const fake_client = create_spotify_web_api_client_with_player([false]);
+    const player_states: SpotifyPlayerState[] = [
+      create_player_state_of_guest_album_with_cover(),
+      create_player_state_of_album("library_album"),
+    ];
+    fake_client.spotify_web_api_client.get_json_or_null = async <ResponseBody>() =>
+      (player_states.shift() ?? null) as ResponseBody;
+    let finish_cover_cache: () => void = () => {};
+    const { owner, send_request, broadcast_events } = create_owner_with_fakes({
+      load_saved_albums_library: async () => create_fresh_saved_albums_library([LIBRARY_ALBUM]),
+      create_spotify_web_api_client: () => fake_client.spotify_web_api_client,
+      cache_guest_album_cover: async (guest_album) => {
+        await new Promise<void>((resolve) => (finish_cover_cache = resolve));
+        return { ...guest_album, guest_cover_cached: true, cover_dominant_colour: "#336699" };
+      },
+    });
+    await owner.start();
+    await send_request("shelf_popup", { request_kind: "poll_now_playing" }).handled;
+    await send_request("shelf_popup", { request_kind: "poll_now_playing" }).handled;
+    finish_cover_cache();
+    await settle_promises();
+    const last_now_playing_broadcast = now_playing_broadcasts(broadcast_events).at(-1)!;
+    expect(last_now_playing_broadcast.now_playing_guest_album).toBeNull();
+  });
+
+  it("sync_keeps_the_guest_cover", async () => {
+    const sync_kept_cover_image_urls: (readonly string[])[] = [];
+    const { owner, send_request } = create_owner_with_fakes({
+      create_spotify_web_api_client: () =>
+        create_spotify_web_api_client_with_player([false], create_player_state_of_guest_album_with_cover())
+          .spotify_web_api_client,
+      sync_saved_albums_library: async (_spotify_web_api_client, _previous_library, _on_progress, kept_cover_image_urls) => {
+        sync_kept_cover_image_urls.push(kept_cover_image_urls);
+        return create_fresh_saved_albums_library([]);
+      },
+    });
+    await owner.start();
+    await send_request("shelf_popup", { request_kind: "poll_now_playing" }).handled;
+    await send_request("shelf_popup", { request_kind: "sync_library" }).handled;
+    expect(sync_kept_cover_image_urls).toEqual([["https://i.scdn.co/image/ab67616d0000b273guest"]]);
+  });
+
   it("next_and_previous_send_post_and_poll_one_second_later", async () => {
     const fake_client = create_spotify_web_api_client_with_player([false]);
     const { owner, send_request, timeout_delays } = create_owner_with_fakes({
@@ -893,6 +984,14 @@ function window_message_texts(window_events: RecordedEvent[]): string[] {
     .map((window_event) => (window_event.payload as { message_text: string }).message_text);
 }
 
+/** Each guest that a now-playing broadcast sends, when it differs from the guest of the broadcast before. Null guests are left out. */
+function now_playing_guest_album_changes(broadcast_events: RecordedEvent[]): GuestAlbum[] {
+  const guest_albums = now_playing_broadcasts(broadcast_events).map((now_playing_state) => now_playing_state.now_playing_guest_album);
+  return guest_albums.flatMap((guest_album, broadcast_index) =>
+    guest_album && JSON.stringify(guest_album) !== JSON.stringify(guest_albums[broadcast_index - 1]) ? [guest_album] : [],
+  );
+}
+
 function now_playing_broadcasts(broadcast_events: RecordedEvent[]): ShelfNowPlayingState[] {
   return broadcast_events
     .filter((broadcast_event) => broadcast_event.event_name === SHELF_NOW_PLAYING_CHANGED_EVENT)
@@ -939,6 +1038,13 @@ function create_player_state_of_album(spotify_album_id: string): SpotifyPlayerSt
   };
 }
 
+/** GET /me/player plays track t1 of the album `outside_album`, which has a 640 px cover. */
+function create_player_state_of_guest_album_with_cover(): SpotifyPlayerState {
+  const player_state = create_player_state_of_album("outside_album");
+  player_state.item!.album!.images = [{ url: "https://i.scdn.co/image/ab67616d0000b273guest", width: 640, height: 640 }];
+  return player_state;
+}
+
 /** GET /me/player has track t3 of album a1, paused 61 s into the track. */
 const PAUSED_PLAYER_STATE_WITH_TRACK_T3_AT_61_SECONDS: SpotifyPlayerState = {
   is_playing: false,
@@ -947,12 +1053,14 @@ const PAUSED_PLAYER_STATE_WITH_TRACK_T3_AT_61_SECONDS: SpotifyPlayerState = {
 };
 
 /**
- * A Web API client whose GET /me/player answers `player_state`, and whose GET /me/library/contains answers `contains_answers`.
+ * A Web API client whose GET /me/player answers `player_state`. GET /me/library/contains answers `album_contains_answers`
+ * for an album URI, and `contains_answers` for other URIs. For an album URI, null `album_contains_answers` never answers.
  * It records the contains paths and every `send_request`.
  */
 function create_spotify_web_api_client_with_player(
   contains_answers: boolean[],
   player_state: SpotifyPlayerState = PLAYER_STATE_WITH_TRACK_T1,
+  album_contains_answers: boolean[] | null = [false],
 ) {
   const contains_request_paths: string[] = [];
   const sent_requests: { path: string; method: string | undefined; body: BodyInit | null | undefined }[] = [];
@@ -960,7 +1068,12 @@ function create_spotify_web_api_client_with_player(
     get_json: async <ResponseBody>(path: string) => {
       if (path.startsWith("/me/library/contains")) {
         contains_request_paths.push(path);
-        return contains_answers as ResponseBody;
+        if (!path.includes("spotify%3Aalbum%3A")) {
+          return contains_answers as ResponseBody;
+        }
+        return album_contains_answers === null
+          ? new Promise<ResponseBody>(() => {})
+          : (album_contains_answers as ResponseBody);
       }
       return { id: "user_1", display_name: "User One" } as ResponseBody;
     },

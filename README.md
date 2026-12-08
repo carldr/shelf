@@ -121,6 +121,8 @@ A scroll, a drag, a swipe, a click on a spine, Put CD away or a sort change star
 30 seconds after the last of these, the shelf goes back to the current album, playing or paused, and follows again.
 A click on the open album, on a track, on the heart or on a playback button does not start browsing. The shelf follows the album that you play.
 When Spotify plays an album that is not in your library, a CD for it stands in the middle of the shelf, and a following shelf scrolls to it, as to any album.
+A yellow "+" sticker on its spine and cover shows that the album is not in your library. Its cover fades in once Shelf has cached it.
+If you saved the album in Spotify after the last sync, the CD has no sticker, and Shelf syncs the library to put the album in its place.
 
 While the shelf follows, the bottom third of the current album's cover shows the now-playing strip.
 The strip shows the track name, the artists, a heart, a progress bar, and the elapsed time and the length.
@@ -173,7 +175,7 @@ A tap on that line opens System Settings › Privacy & Security › Input Monito
 
 1. **Sign-in.** Shelf opens Spotify's consent page in your browser. A small server on `127.0.0.1:43821` receives the redirect. Shelf exchanges the code for tokens, stores the refresh token in the macOS Keychain, and keeps the access token in memory only.
 2. **Library sync.** Shelf reads your saved albums from `GET /me/albums`, 10 at a time, because Development Mode allows no more per page. It syncs on launch when the stored library is older than 6 hours, and when you click **Refresh**. When Spotify answers 429, Shelf waits for the time in `Retry-After`.
-3. **Cover cache.** Shelf downloads each cover once. It asks Spotify's image server for the 2000 px version, and falls back to the 640 px version that the Web API lists. The Rust side then decodes each new cover once, writes a 256 px thumbnail, and samples the dominant colour for the spine. While a sync runs, a spinner covers the shelf.
+3. **Cover cache.** Shelf downloads each cover once. It asks Spotify's image server for the 2000 px version, and falls back to the 640 px version that the Web API lists. The Rust side then decodes each new cover once, writes a 256 px thumbnail, and samples the dominant colour for the spine. Shelf caches the cover of a playing album that is not in your library in the same way, and keeps it until the first sync after the album stops. While a sync runs, a spinner covers the shelf.
 4. **The shelf.** PixiJS draws the shelf with WebGL. Only the albums on screen have display objects, so a library of 1,000 albums scrolls at 60 frames per second. An opening album shows its thumbnail at once. When an album stays in the middle for 100 ms, its full cover loads and fades in over the thumbnail.
 5. **Playing.** A click sends `PUT /me/player/play` with the album. Shelf picks the active Spotify device, or else the Spotify app on this Mac. If neither is available, Shelf opens the album in Spotify, waits for this Mac to appear as a device, and then plays.
 6. **Now playing.** While the popup shelf is open, or the XENEON EDGE is attached and awake, Shelf reads `GET /me/player` every 5 seconds. Shelf also checks with `GET /me/library/contains` whether the track is in your Liked Songs, so a like made in another app reaches the shelf within 5 seconds. It stops when neither shelf shows.

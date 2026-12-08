@@ -10,12 +10,13 @@ export type SavedAlbumsSyncProgress =
 /**
  * Fetches the whole library, caches covers, and writes albums.json.
  * A colour sampled in an earlier sync carries over while the cover URL is unchanged,
- * so that only new covers are decoded.
+ * so that only new covers are decoded. The cover files of `kept_cover_image_urls` stay, such as the guest album's.
  */
 export async function sync_saved_albums_library(
   spotify_web_api_client: Pick<SpotifyWebApiClient, "get_json">,
   previous_saved_albums_library: SavedAlbumsLibrary | null,
   on_progress: (sync_progress: SavedAlbumsSyncProgress) => void,
+  kept_cover_image_urls: readonly string[],
 ): Promise<SavedAlbumsLibrary> {
   const previous_colours_by_cover_image_url = new Map(
     (previous_saved_albums_library?.saved_albums ?? []).map((saved_album) => [
@@ -30,8 +31,10 @@ export async function sync_saved_albums_library(
     ...saved_album,
     cover_dominant_colour: previous_colours_by_cover_image_url.get(saved_album.cover_image_url) ?? null,
   }));
-  const saved_albums = await cache_album_covers(fetched_albums_with_previous_colours, (completed_count, total_count) =>
-    on_progress({ sync_stage: "caching_covers", completed_count, total_count }),
+  const saved_albums = await cache_album_covers(
+    fetched_albums_with_previous_colours,
+    (completed_count, total_count) => on_progress({ sync_stage: "caching_covers", completed_count, total_count }),
+    kept_cover_image_urls,
   );
   const saved_albums_library: SavedAlbumsLibrary = { synced_at: new Date().toISOString(), saved_albums };
   await save_saved_albums_library(saved_albums_library);

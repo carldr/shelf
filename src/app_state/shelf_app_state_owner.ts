@@ -77,7 +77,10 @@ export interface ShelfAppStateOwnerDependencies {
     spotify_web_api_client: ShelfSpotifyWebApiClient,
     previous_saved_albums_library: SavedAlbumsLibrary | null,
     on_progress: (sync_progress: SavedAlbumsSyncProgress) => void,
+    kept_cover_image_urls: readonly string[],
   ) => Promise<SavedAlbumsLibrary>;
+  /** Caches the guest album's cover through the cover cache, and returns the guest with its cover cached and its colour. */
+  cache_guest_album_cover: (guest_album: GuestAlbum) => Promise<GuestAlbum>;
   /**
    * Plays the album from `start_spotify_track_uri`, or from its first track when that is null,
    * `start_position_ms` into that track.
@@ -458,8 +461,58 @@ export class ShelfAppStateOwner {
       this.now_playing_guest_album = null;
     } else if (previous_guest_album_id !== now_playing_track.spotify_album_id) {
       this.now_playing_guest_album = convert_spotify_player_album_to_guest_album(now_playing_track.spotify_player_album);
+      this.cache_guest_album_cover_and_check_spotify_library(this.now_playing_guest_album);
     }
     return (this.now_playing_guest_album?.spotify_album_id ?? null) !== previous_guest_album_id;
+  }
+
+  /**
+   * Starts two steps for a new guest, which run in parallel. The cover cache gives the guest its cover and spine colour.
+   * The check asks Spotify whether the user saved the album after the last sync. If so, a sync puts it in the library.
+   * The caller broadcasts the new guest first, because each step broadcasts its answer only later.
+   */
+  private cache_guest_album_cover_and_check_spotify_library(guest_album: GuestAlbum): void {
+    this.owner_dependencies.cache_guest_album_cover(guest_album).then(
+      (cached_guest_album) =>
+        this.update_current_guest_album(guest_album.spotify_album_id, {
+          guest_cover_cached: cached_guest_album.guest_cover_cached,
+          cover_dominant_colour: cached_guest_album.cover_dominant_colour,
+        }),
+      (cover_error) => console.warn(`Shelf could not cache the cover of the guest album ${guest_album.spotify_album_id}`, cover_error),
+    );
+    const spotify_web_api_client = this.connected_spotify_account?.spotify_web_api_client;
+    if (!spotify_web_api_client) {
+      return;
+    }
+    check_spotify_library_contains_uris(spotify_web_api_client, [guest_album.spotify_album_uri]).then(
+      ([saved_in_spotify_library_since_sync]) => {
+        const guest_album_is_current = this.update_current_guest_album(guest_album.spotify_album_id, {
+          saved_in_spotify_library_since_sync,
+        });
+        if (guest_album_is_current && saved_in_spotify_library_since_sync) {
+          void this.sync_library();
+        }
+      },
+      (check_error) =>
+        console.warn(`Shelf could not check whether the library holds the guest album ${guest_album.spotify_album_id}`, check_error),
+    );
+  }
+
+  /**
+   * Replaces the guest with a new object that holds `guest_album_changes`, and broadcasts it.
+   * It does nothing when the guest of `spotify_album_id` is no longer current. Returns whether that guest is current.
+   */
+  private update_current_guest_album(
+    spotify_album_id: string,
+    guest_album_changes: Partial<Pick<GuestAlbum, "guest_cover_cached" | "cover_dominant_colour" | "saved_in_spotify_library_since_sync">>,
+  ): boolean {
+    const current_guest_album = this.now_playing_guest_album;
+    if (current_guest_album?.spotify_album_id !== spotify_album_id) {
+      return false;
+    }
+    this.now_playing_guest_album = { ...current_guest_album, ...guest_album_changes };
+    this.broadcast_now_playing_state();
+    return true;
   }
 
   /**
@@ -686,6 +739,8 @@ export class ShelfAppStateOwner {
               ? `Fetching albums ${sync_progress.completed_count} of ${sync_progress.total_count}`
               : `Caching covers ${sync_progress.completed_count} of ${sync_progress.total_count}`,
           ),
+        // The sync keeps the guest's cover files, so that the shelves can still read them.
+        this.now_playing_guest_album?.cover_image_url ? [this.now_playing_guest_album.cover_image_url] : [],
       );
       sync_status_text = `Synced ${new Date(this.saved_albums_library.synced_at).toLocaleString()}`;
     } catch (sync_error) {

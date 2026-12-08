@@ -63,3 +63,8 @@ export function insert_guest_album_into_sorted_albums(
 export function is_same_guest_album(first_guest_album: GuestAlbum | null, second_guest_album: GuestAlbum | null): boolean {
   return JSON.stringify(first_guest_album) === JSON.stringify(second_guest_album);
 }
+
+/** Whether the shelf marks the album as not in the library: true for a guest, unless the user saved it after the last sync. */
+export function shows_not_in_library_mark(saved_album: SavedAlbum): boolean {
+  return is_guest_album(saved_album) && saved_album.saved_in_spotify_library_since_sync !== true;
+}

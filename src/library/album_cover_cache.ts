@@ -88,14 +88,19 @@ export async function load_cached_album_cover_thumbnail_bitmap(saved_album: Save
 /**
  * Downloads each album's cover once into the covers directory, writes its thumbnail, and samples
  * its dominant colour. Covers already on disk are not downloaded again. Files that no saved album
- * uses are deleted. Returns the albums with `cover_dominant_colour` filled in where a cover exists.
+ * uses are deleted, except the files of `kept_cover_image_urls`. Returns the albums with
+ * `cover_dominant_colour` filled in where a cover exists.
  */
 export async function cache_album_covers(
   saved_albums: readonly SavedAlbum[],
   on_progress: (cached_cover_count: number, total_cover_count: number) => void = () => {},
+  kept_cover_image_urls: readonly string[] = [],
 ): Promise<SavedAlbum[]> {
   await mkdir(ALBUM_COVERS_DIRECTORY_NAME, { baseDir: BaseDirectory.AppData, recursive: true });
-  await delete_unused_cover_files(saved_albums);
+  await delete_unused_cover_files([
+    ...saved_albums.flatMap((saved_album) => (saved_album.cover_image_url ? [saved_album.cover_image_url] : [])),
+    ...kept_cover_image_urls,
+  ]);
 
   const albums_with_colours = [...saved_albums];
   let next_album_index = 0;
@@ -115,6 +120,15 @@ export async function cache_album_covers(
   };
   await Promise.all(Array.from({ length: PARALLEL_COVER_DOWNLOADS }, cache_next_covers));
   return albums_with_colours;
+}
+
+/**
+ * Caches one album's cover, as `cache_album_covers` does for each album, and deletes no files.
+ * The guest album uses it, so its files have the same names as those of a library album with the same cover.
+ */
+export async function cache_one_album_cover(saved_album: SavedAlbum): Promise<SavedAlbum> {
+  await mkdir(ALBUM_COVERS_DIRECTORY_NAME, { baseDir: BaseDirectory.AppData, recursive: true });
+  return cache_album_cover(saved_album);
 }
 
 async function cache_album_cover(saved_album: SavedAlbum): Promise<SavedAlbum> {
@@ -166,16 +180,12 @@ async function download_largest_cover_image(cover_image_url: string): Promise<Ui
   return new Uint8Array(await cover_response.arrayBuffer());
 }
 
-async function delete_unused_cover_files(saved_albums: readonly SavedAlbum[]): Promise<void> {
+async function delete_unused_cover_files(used_cover_image_urls: readonly string[]): Promise<void> {
   const used_cover_file_names = new Set(
-    saved_albums.flatMap((saved_album) =>
-      saved_album.cover_image_url
-        ? [
-            album_cover_file_name(saved_album.cover_image_url),
-            album_cover_thumbnail_file_name(saved_album.cover_image_url),
-          ]
-        : [],
-    ),
+    used_cover_image_urls.flatMap((cover_image_url) => [
+      album_cover_file_name(cover_image_url),
+      album_cover_thumbnail_file_name(cover_image_url),
+    ]),
   );
   const cover_directory_entries = await readDir(ALBUM_COVERS_DIRECTORY_NAME, { baseDir: BaseDirectory.AppData });
   for (const cover_directory_entry of cover_directory_entries) {

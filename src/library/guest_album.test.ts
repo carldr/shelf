@@ -5,6 +5,7 @@ import {
   insert_guest_album_into_sorted_albums,
   is_guest_album,
   is_same_guest_album,
+  shows_not_in_library_mark,
   type GuestAlbum,
 } from "./guest_album";
 import type { SavedAlbum } from "./saved_album";
@@ -38,8 +39,15 @@ function albums(...spotify_album_ids: string[]): SavedAlbum[] {
   }));
 }
 
-function guest(spotify_album_id: string): GuestAlbum {
-  return convert_spotify_player_album_to_guest_album(create_spotify_player_album(spotify_album_id));
+function guest(spotify_album_id: string, guest_album_overrides: Partial<GuestAlbum> = {}): GuestAlbum {
+  return {
+    ...convert_spotify_player_album_to_guest_album(create_spotify_player_album(spotify_album_id)),
+    ...guest_album_overrides,
+  };
+}
+
+function library_album(spotify_album_id: string): SavedAlbum {
+  return albums(spotify_album_id)[0];
 }
 
 function ids(saved_albums: readonly SavedAlbum[]): string[] {
@@ -101,5 +109,12 @@ describe("guest_album", () => {
     expect(is_same_guest_album(guest("g"), guest("h"))).toBe(false);
     expect(is_same_guest_album(guest("g"), null)).toBe(false);
     expect(is_same_guest_album(guest("g"), { ...guest("g"), guest_cover_cached: true })).toBe(false);
+  });
+
+  it("mark_shows_for_a_guest_unless_the_user_saved_it", () => {
+    expect(shows_not_in_library_mark(guest("g", { saved_in_spotify_library_since_sync: null }))).toBe(true);
+    expect(shows_not_in_library_mark(guest("g", { saved_in_spotify_library_since_sync: false }))).toBe(true);
+    expect(shows_not_in_library_mark(guest("g", { saved_in_spotify_library_since_sync: true }))).toBe(false);
+    expect(shows_not_in_library_mark(library_album("a"))).toBe(false);
   });
 });

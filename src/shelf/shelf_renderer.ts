@@ -9,6 +9,7 @@ import {
   Texture,
   UPDATE_PRIORITY,
 } from "pixi.js";
+import { is_guest_album, shows_not_in_library_mark } from "../library/guest_album";
 import type { SavedAlbum } from "../library/saved_album";
 import {
   carry_album_index_values_into_next_album_list,
@@ -50,6 +51,21 @@ export const JEWEL_CASE_CAP_HEIGHT_RATIO = 0.035;
 /** The clear plastic rail on each side of the insert, as a share of the spine width. */
 const JEWEL_CASE_RAIL_WIDTH_RATIO = 0.06;
 export const JEWEL_CASE_BACK_COLOUR = 0x1c1c1f;
+
+/**
+ * The "not in library" mark is a round shop sticker on the case, printed with Spotify's "+" for an album not saved.
+ * On the open cover it sits in the top right corner, clear of the spin button and the now-playing strip.
+ */
+const NOT_IN_LIBRARY_COVER_MARK_SIZE_TO_COVER_SIZE_RATIO = 0.085;
+const NOT_IN_LIBRARY_COVER_MARK_INSET_TO_COVER_SIZE_RATIO = 0.035;
+/** On the spine the sticker sits above the bottom hinge cap, and the label stops above it. */
+const NOT_IN_LIBRARY_SPINE_MARK_SIZE_TO_SPINE_WIDTH_RATIO = 0.62;
+const NOT_IN_LIBRARY_MARK_STICKER_COLOUR = "#f2c14e";
+const NOT_IN_LIBRARY_MARK_INK_COLOUR = "#3b2a0c";
+const NOT_IN_LIBRARY_MARK_PAPER_EDGE_COLOUR = "#fbf6ea";
+
+/** The cover face under a fading full cover, when the record before it had no full cover. */
+const NEUTRAL_COVER_FACE_COLOUR = 0x808080;
 
 /** Spotify green. */
 const NOW_PLAYING_MARKER_COLOUR = 0x1ed760;
@@ -135,8 +151,9 @@ interface SpineLabelTexts {
 /**
  * The Pixi objects of one visible album. They are pooled and reused as albums scroll in and out.
  * From back to front: the dark case, the coloured paper insert, the label printed on it,
- * the clear plastic of the case, the cover thumbnail that turns into view as the album opens,
- * and the full cover that fades in over the thumbnail once loaded.
+ * the clear plastic of the case, the "not in library" sticker on the spine, the cover thumbnail
+ * that turns into view as the album opens, the full cover that fades in over the thumbnail once loaded,
+ * and the "not in library" sticker on the cover.
  */
 class ShelfAlbumDisplay {
   readonly container = new Container();
@@ -148,12 +165,17 @@ class ShelfAlbumDisplay {
   readonly jewel_case_overlay: Sprite;
   readonly cover_face = new Sprite(Texture.WHITE);
   readonly full_cover_face = new Sprite(Texture.WHITE);
-  spine_colour = 0x808080;
+  readonly not_in_library_spine_mark: Sprite;
+  readonly not_in_library_cover_mark: Sprite;
+  spine_colour = NEUTRAL_COVER_FACE_COLOUR;
+  /** See `shows_not_in_library_mark`. */
+  shows_not_in_library_mark = false;
   /** 0 shows only the thumbnail, 1 only the full cover. */
   full_cover_opacity = 0;
 
   constructor(
     jewel_case_overlay_texture: Texture,
+    not_in_library_mark_texture: Texture,
     private readonly spine_label_font_size: number,
   ) {
     this.case_back.tint = JEWEL_CASE_BACK_COLOUR;
@@ -166,6 +188,8 @@ class ShelfAlbumDisplay {
       style: { fontFamily: SPINE_LABEL_ALBUM_NAME_FONT_NAME, fontSize: spine_label_font_size },
     });
     this.jewel_case_overlay = new Sprite(jewel_case_overlay_texture);
+    this.not_in_library_spine_mark = new Sprite(not_in_library_mark_texture);
+    this.not_in_library_cover_mark = new Sprite(not_in_library_mark_texture);
     // Rotated a quarter turn clockwise, so the label reads from top to bottom as on UK CD spines.
     this.spine_label.rotation = Math.PI / 2;
     this.spine_label.addChild(this.artist_text, this.album_name_text);
@@ -174,14 +198,19 @@ class ShelfAlbumDisplay {
       this.spine_insert,
       this.spine_label,
       this.jewel_case_overlay,
+      this.not_in_library_spine_mark,
       this.cover_face,
       this.full_cover_face,
+      this.not_in_library_cover_mark,
     );
   }
 
   show_album(saved_album: SavedAlbum, spine_label_texts: SpineLabelTexts): void {
     this.full_cover_opacity = 0;
-    this.spine_colour = saved_album.cover_dominant_colour ? parse_hex_colour(saved_album.cover_dominant_colour) : 0x808080;
+    this.shows_not_in_library_mark = shows_not_in_library_mark(saved_album);
+    this.spine_colour = saved_album.cover_dominant_colour
+      ? parse_hex_colour(saved_album.cover_dominant_colour)
+      : NEUTRAL_COVER_FACE_COLOUR;
     this.spine_insert.tint = this.spine_colour;
     const label_colour = choose_spine_label_colour(this.spine_colour);
     this.artist_text.text = spine_label_texts.artist_text;
@@ -224,6 +253,14 @@ export class ShelfRenderer {
   private readonly unused_displays: ShelfAlbumDisplay[] = [];
   private readonly open_amounts_by_album_index = new Map<number, number>();
   private jewel_case_overlay_texture: Texture = Texture.WHITE;
+  private not_in_library_mark_texture: Texture = Texture.WHITE;
+  /**
+   * The cover that the open centre album shows under its fading full cover, in place of its thumbnail, after
+   * `replace_albums_keeping_centre_album` put another record there: the full cover of the record before it,
+   * or null for `NEUTRAL_COVER_FACE_COLOUR`. So a new guest's cover fades in over the old guest's cover.
+   * It is kept by album id, and is forgotten once the full cover has faded in or the album closes.
+   */
+  private centre_cover_fade_base: { spotify_album_id: string; cover_texture: Texture | null } | null = null;
   private spine_label_font_size = 11;
   private spine_label_texts_by_album_index: (SpineLabelTexts | undefined)[] = [];
   private saved_albums: readonly SavedAlbum[] = [];
@@ -308,6 +345,7 @@ export class ShelfRenderer {
 
   set_albums(saved_albums: readonly SavedAlbum[]): void {
     this.set_album_list(saved_albums);
+    this.centre_cover_fade_base = null;
     this.open_amounts_by_album_index.clear();
     // A new library starts with its middle album in the middle, closed.
     this.set_centre_album_open(false);
@@ -320,9 +358,14 @@ export class ShelfRenderer {
    * The open amounts, the hidden album and the now-playing mark stay with their albums. An album that left gives its
    * open amount and hidden state to the album that takes its index, so a new guest in the old guest's place stays open.
    * The scroll position and the scroll target each move by one spine for each place their middle album moves.
+   * When the open centre album gets another record, its new full cover fades in over the cover of the record before it.
    */
   replace_albums_keeping_centre_album(saved_albums: readonly SavedAlbum[]): void {
     const previous_saved_albums = this.saved_albums;
+    const previous_open_centre_album =
+      this.centre_album_open && (this.open_amounts_by_album_index.get(this.focused_album_index) ?? 0) > CLOSED_OPEN_AMOUNT_THRESHOLD
+        ? (previous_saved_albums[this.focused_album_index] ?? null)
+        : null;
     const previous_open_amounts_by_album_index = new Map(this.open_amounts_by_album_index);
     const previous_hidden_album_index = this.hidden_album_index;
     this.set_album_list(saved_albums);
@@ -359,9 +402,42 @@ export class ShelfRenderer {
       this.scroll_target_x = compute_next_scroll_x(this.scroll_target_x);
       // The middle album keeps its focus, so its full cover does not wait `FULL_COVER_LOAD_DELAY_MS` again.
       this.focused_album_index = find_closed_album_index_at(this.scroll_x + view_width / 2, saved_albums.length, this.shelf_geometry);
+      this.keep_previous_cover_under_changed_centre_album(previous_open_centre_album, saved_albums[this.focused_album_index] ?? null);
     }
     this.clamp_scroll_target();
     this.request_frames();
+  }
+
+  /**
+   * When the open centre album holds another record than before, keeps the previous record's full cover under it,
+   * as `centre_cover_fade_base` describes. Another record is another album, or a guest whose cover the cache now holds.
+   * A cover that is still under an unfinished fade stays, so a new guest's cover fades in over the old guest's cover.
+   */
+  private keep_previous_cover_under_changed_centre_album(
+    previous_open_centre_album: SavedAlbum | null,
+    next_centre_album: SavedAlbum | null,
+  ): void {
+    if (!previous_open_centre_album || !next_centre_album) {
+      return;
+    }
+    const guest_cover_arrived =
+      is_guest_album(previous_open_centre_album) &&
+      is_guest_album(next_centre_album) &&
+      !previous_open_centre_album.guest_cover_cached &&
+      next_centre_album.guest_cover_cached;
+    if (previous_open_centre_album.spotify_album_id === next_centre_album.spotify_album_id && !guest_cover_arrived) {
+      return;
+    }
+    const unfinished_cover_fade_base =
+      this.centre_cover_fade_base?.spotify_album_id === previous_open_centre_album.spotify_album_id
+        ? this.centre_cover_fade_base
+        : null;
+    this.centre_cover_fade_base = {
+      spotify_album_id: next_centre_album.spotify_album_id,
+      cover_texture: unfinished_cover_fade_base
+        ? unfinished_cover_fade_base.cover_texture
+        : this.cover_texture_cache.get_loaded(previous_open_centre_album.spotify_album_id),
+    };
   }
 
   /**
@@ -549,6 +625,11 @@ export class ShelfRenderer {
     this.jewel_case_overlay_texture = create_jewel_case_overlay_texture(this.shelf_geometry);
     if (previous_jewel_case_overlay_texture !== Texture.WHITE) {
       previous_jewel_case_overlay_texture.destroy(true);
+    }
+    const previous_not_in_library_mark_texture = this.not_in_library_mark_texture;
+    this.not_in_library_mark_texture = create_not_in_library_mark_texture(this.not_in_library_cover_mark_size());
+    if (previous_not_in_library_mark_texture !== Texture.WHITE) {
+      previous_not_in_library_mark_texture.destroy(true);
     }
     this.shelf_ledge
       .clear()
@@ -914,14 +995,28 @@ export class ShelfRenderer {
     display.spine_label.x = drawn_spine_width / 2 + (display.artist_text.height / 2) * (1 - open_amount);
     display.spine_label.y = this.spine_label_start_y();
 
+    // The spine sticker narrows with the spine as the case turns.
+    const spine_mark_size = this.not_in_library_spine_mark_size();
+    display.not_in_library_spine_mark.visible = display.shows_not_in_library_mark && display.spine_label.visible;
+    display.not_in_library_spine_mark.width = spine_mark_size * (1 - open_amount);
+    display.not_in_library_spine_mark.height = spine_mark_size;
+    display.not_in_library_spine_mark.x = (drawn_spine_width - display.not_in_library_spine_mark.width) / 2;
+    display.not_in_library_spine_mark.y = cover_size - this.spine_label_start_y() - spine_mark_size;
+
+    const saved_album = this.saved_albums[album_index];
     const cover_is_visible = open_amount > CLOSED_OPEN_AMOUNT_THRESHOLD;
     display.cover_face.visible = cover_is_visible;
     display.full_cover_face.visible = false;
+    display.not_in_library_cover_mark.visible = cover_is_visible && display.shows_not_in_library_mark;
+    const cover_fade_base =
+      this.centre_cover_fade_base?.spotify_album_id === saved_album.spotify_album_id ? this.centre_cover_fade_base : null;
     if (!cover_is_visible) {
       display.full_cover_opacity = 0;
+      if (cover_fade_base) {
+        this.centre_cover_fade_base = null;
+      }
       return;
     }
-    const saved_album = this.saved_albums[album_index];
     const covers_enabled = !this.options.stress_test_switches?.without_covers;
     const brightness = TURNING_COVER_MINIMUM_BRIGHTNESS + (1 - TURNING_COVER_MINIMUM_BRIGHTNESS) * open_amount;
     const lit_tint = scale_colour_brightness(0xffffff, brightness);
@@ -937,6 +1032,22 @@ export class ShelfRenderer {
     }
     display.cover_face.texture = thumbnail_texture ?? Texture.WHITE;
     display.cover_face.tint = thumbnail_texture ? lit_tint : display.spine_colour;
+    if (cover_fade_base) {
+      // The cover cache may have destroyed the texture to make room; the face then shows the neutral colour.
+      const fade_base_texture =
+        cover_fade_base.cover_texture && !cover_fade_base.cover_texture.destroyed ? cover_fade_base.cover_texture : null;
+      display.cover_face.texture = fade_base_texture ?? Texture.WHITE;
+      display.cover_face.tint = fade_base_texture ? lit_tint : NEUTRAL_COVER_FACE_COLOUR;
+    }
+
+    const cover_mark_size = this.not_in_library_cover_mark_size();
+    const cover_mark_inset = cover_size * NOT_IN_LIBRARY_COVER_MARK_INSET_TO_COVER_SIZE_RATIO;
+    display.not_in_library_cover_mark.width = cover_mark_size * open_amount;
+    display.not_in_library_cover_mark.height = cover_mark_size;
+    display.not_in_library_cover_mark.x =
+      drawn_spine_width + drawn_cover_width - (cover_mark_inset + cover_mark_size) * open_amount;
+    display.not_in_library_cover_mark.y = cover_mark_inset;
+    display.not_in_library_cover_mark.tint = lit_tint;
 
     // The full cover loads only once the album has stayed in the middle, then fades in.
     const album_has_settled_in_middle =
@@ -960,6 +1071,9 @@ export class ShelfRenderer {
     );
     if (display.full_cover_opacity > FADED_IN_FULL_COVER_OPACITY_THRESHOLD) {
       display.full_cover_opacity = 1;
+      if (cover_fade_base) {
+        this.centre_cover_fade_base = null;
+      }
     }
     display.full_cover_face.visible = true;
     display.full_cover_face.texture = full_cover_texture;
@@ -969,7 +1083,8 @@ export class ShelfRenderer {
 
   private acquire_display(album_index: number): ShelfAlbumDisplay {
     const display =
-      this.unused_displays.pop() ?? new ShelfAlbumDisplay(this.jewel_case_overlay_texture, this.spine_label_font_size);
+      this.unused_displays.pop() ??
+      new ShelfAlbumDisplay(this.jewel_case_overlay_texture, this.not_in_library_mark_texture, this.spine_label_font_size);
     display.show_album(this.saved_albums[album_index], this.spine_label_texts(album_index));
     this.shelf_content.addChild(display.container);
     this.displays_by_album_index.set(album_index, display);
@@ -987,17 +1102,31 @@ export class ShelfRenderer {
     return this.shelf_geometry.cover_size * JEWEL_CASE_CAP_HEIGHT_RATIO + SPINE_LABEL_PADDING_ALONG_SPINE;
   }
 
+  private not_in_library_cover_mark_size(): number {
+    return Math.round(this.shelf_geometry.cover_size * NOT_IN_LIBRARY_COVER_MARK_SIZE_TO_COVER_SIZE_RATIO);
+  }
+
+  private not_in_library_spine_mark_size(): number {
+    return Math.round(this.shelf_geometry.spine_width * NOT_IN_LIBRARY_SPINE_MARK_SIZE_TO_SPINE_WIDTH_RATIO);
+  }
+
   private spine_label_texts(album_index: number): SpineLabelTexts {
     let spine_label_texts = this.spine_label_texts_by_album_index[album_index];
     if (!spine_label_texts) {
+      const saved_album = this.saved_albums[album_index];
+      // The label stops one label gap above the spine sticker.
+      const spine_label_gap = this.spine_label_font_size * SPINE_LABEL_GAP_TO_FONT_SIZE_RATIO;
+      const not_in_library_spine_mark_length = shows_not_in_library_mark(saved_album)
+        ? this.not_in_library_spine_mark_size() + spine_label_gap
+        : 0;
       const measure_with_font = (font_weight: string) => (text: string) => {
         this.label_measuring_context.font = `${font_weight} ${this.spine_label_font_size}px ${SPINE_LABEL_FONT_FAMILY}`;
         return this.label_measuring_context.measureText(text).width;
       };
       spine_label_texts = fit_spine_label_texts(
-        this.saved_albums[album_index],
-        this.shelf_geometry.cover_size - 2 * this.spine_label_start_y(),
-        this.spine_label_font_size * SPINE_LABEL_GAP_TO_FONT_SIZE_RATIO,
+        saved_album,
+        this.shelf_geometry.cover_size - 2 * this.spine_label_start_y() - not_in_library_spine_mark_length,
+        spine_label_gap,
         measure_with_font("700"),
         measure_with_font("400"),
       );
@@ -1089,6 +1218,60 @@ function create_jewel_case_overlay_texture(shelf_geometry: ShelfGeometry): Textu
   overlay_context.fillRect(spine_width - 1, 0, 1, spine_height);
 
   return Texture.from(overlay_canvas);
+}
+
+/**
+ * The "not in library" sticker, drawn once per cover size at screen resolution and scaled down for the spine:
+ * a round paper sticker with a pale edge and a soft shadow on the plastic, a light sheen across its upper half, and a "+" in ink.
+ */
+function create_not_in_library_mark_texture(mark_size: number): Texture {
+  const pixel_ratio = window.devicePixelRatio;
+  const mark_canvas = document.createElement("canvas");
+  mark_canvas.width = mark_canvas.height = Math.max(1, Math.round(mark_size * pixel_ratio));
+  const mark_context = mark_canvas.getContext("2d")!;
+  mark_context.scale(pixel_ratio, pixel_ratio);
+  const centre = mark_size / 2;
+  const sticker_radius = mark_size * 0.44;
+
+  // The die-cut paper edge keeps the sticker apart from a spine or cover of a similar colour.
+  mark_context.save();
+  mark_context.shadowColor = "rgba(0,0,0,0.45)";
+  mark_context.shadowBlur = mark_size * 0.06;
+  mark_context.shadowOffsetY = mark_size * 0.025;
+  mark_context.beginPath();
+  mark_context.arc(centre, centre, sticker_radius, 0, Math.PI * 2);
+  mark_context.fillStyle = NOT_IN_LIBRARY_MARK_PAPER_EDGE_COLOUR;
+  mark_context.fill();
+  mark_context.restore();
+  mark_context.beginPath();
+  mark_context.arc(centre, centre, sticker_radius * 0.86, 0, Math.PI * 2);
+  mark_context.fillStyle = NOT_IN_LIBRARY_MARK_STICKER_COLOUR;
+  mark_context.fill();
+
+  const sheen_gradient = mark_context.createLinearGradient(0, centre - sticker_radius, 0, centre + sticker_radius);
+  sheen_gradient.addColorStop(0, "rgba(255,255,255,0.35)");
+  sheen_gradient.addColorStop(0.5, "rgba(255,255,255,0)");
+  sheen_gradient.addColorStop(1, "rgba(0,0,0,0.12)");
+  mark_context.beginPath();
+  mark_context.arc(centre, centre, sticker_radius, 0, Math.PI * 2);
+  mark_context.fillStyle = sheen_gradient;
+  mark_context.fill();
+  mark_context.lineWidth = Math.max(0.5, mark_size * 0.015);
+  mark_context.strokeStyle = "rgba(59,42,12,0.35)";
+  mark_context.stroke();
+
+  const plus_arm_length = sticker_radius * 0.5;
+  mark_context.beginPath();
+  mark_context.moveTo(centre - plus_arm_length, centre);
+  mark_context.lineTo(centre + plus_arm_length, centre);
+  mark_context.moveTo(centre, centre - plus_arm_length);
+  mark_context.lineTo(centre, centre + plus_arm_length);
+  mark_context.lineCap = "round";
+  mark_context.lineWidth = Math.max(1, mark_size * 0.09);
+  mark_context.strokeStyle = NOT_IN_LIBRARY_MARK_INK_COLOUR;
+  mark_context.stroke();
+
+  return Texture.from(mark_canvas);
 }
 
 function scale_colour_brightness(rgb_colour: number, brightness: number): number {

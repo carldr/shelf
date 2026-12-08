@@ -6,6 +6,7 @@ import { hostname } from "@tauri-apps/plugin-os";
 import { load_app_settings, save_app_settings } from "./app_settings_store";
 import { SHELF_APP_STATE_REQUEST_EVENT, type ShelfAppStateRequest } from "./app_state/shelf_app_state_protocol";
 import { ShelfAppStateOwner } from "./app_state/shelf_app_state_owner";
+import { cache_one_album_cover } from "./library/album_cover_cache";
 import { load_saved_albums_library } from "./library/saved_albums_library_store";
 import { sync_saved_albums_library } from "./library/saved_albums_sync";
 import { SpotifyAccessTokenSession } from "./spotify/spotify_access_token_session";
@@ -25,6 +26,12 @@ const shelf_app_state_owner = new ShelfAppStateOwner({
   create_spotify_web_api_client: (access_token_session) => new SpotifyWebApiClient(access_token_session),
   load_saved_albums_library,
   sync_saved_albums_library,
+  cache_guest_album_cover: async (guest_album) => ({
+    ...(await cache_one_album_cover(guest_album)),
+    is_guest_album: true,
+    guest_cover_cached: true,
+    saved_in_spotify_library_since_sync: guest_album.saved_in_spotify_library_since_sync,
+  }),
   play_spotify_album: async (spotify_album_uri, spotify_web_api_client, start_spotify_track_uri, start_position_ms) =>
     play_spotify_album(
       spotify_album_uri,
