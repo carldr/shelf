@@ -4,9 +4,8 @@ import {
   start_overflowing_text_scroll_animation,
   stop_overflowing_text_scroll_animation,
 } from "../shelf/overflowing_text_scroll_animation";
-import { FALLBACK_SPINE_COLOUR } from "../shelf/shelf_album_spin_layer";
 import type { SettledOpenAlbum } from "../shelf/shelf_renderer";
-import { choose_spine_label_colour, parse_hex_colour } from "../shelf/shelf_spine_label";
+import { choose_album_spine_and_label_css_colours } from "../shelf/shelf_spine_label";
 import {
   compute_now_playing_track_progress_ms,
   type SpotifyNowPlayingTrack,
@@ -214,8 +213,7 @@ export class ShelfNowPlayingStrip {
   private place_strip(settled_open_album: SettledOpenAlbum): void {
     const { saved_album, cover_left_x, cover_top_y, cover_size } = settled_open_album;
     const strip_height = Math.round(cover_size * NOW_PLAYING_STRIP_HEIGHT_TO_COVER_SIZE_RATIO);
-    const spine_colour = saved_album.cover_dominant_colour ?? FALLBACK_SPINE_COLOUR;
-    const label_colour = `#${choose_spine_label_colour(parse_hex_colour(spine_colour)).toString(16).padStart(6, "0")}`;
+    const { spine_colour, label_colour } = choose_album_spine_and_label_css_colours(saved_album.cover_dominant_colour);
     const strip_style = this.strip_element.style;
     strip_style.left = `${cover_left_x}px`;
     strip_style.top = `${cover_top_y + cover_size - strip_height}px`;

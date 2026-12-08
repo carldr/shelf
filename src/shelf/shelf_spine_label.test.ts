@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { choose_spine_label_colour, fit_spine_label_texts, truncate_text_to_width } from "./shelf_spine_label";
+import {
+  choose_album_spine_and_label_css_colours,
+  choose_spine_label_colour,
+  fit_spine_label_texts,
+  truncate_text_to_width,
+} from "./shelf_spine_label";
 
 // One unit per character keeps the expected values readable.
 const measure_by_character_count = (text: string) => text.length;
@@ -8,6 +13,16 @@ describe("choose_spine_label_colour", () => {
   it("puts dark text on yellow and white text on dark blue", () => {
     expect(choose_spine_label_colour(0xfed322)).toBe(0x111111);
     expect(choose_spine_label_colour(0x1a237e)).toBe(0xffffff);
+  });
+});
+
+describe("choose_album_spine_and_label_css_colours", () => {
+  it("gives the cover colour with its label colour, and grey without a cover colour", () => {
+    expect(choose_album_spine_and_label_css_colours("#fed322")).toEqual({
+      spine_colour: "#fed322",
+      label_colour: "#111111",
+    });
+    expect(choose_album_spine_and_label_css_colours(null).spine_colour).toBe("#808080");
   });
 });
 

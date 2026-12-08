@@ -3,7 +3,7 @@ import type { SavedAlbum } from "../library/saved_album";
 import { compute_album_back_track_row_layout } from "./album_back_track_list_layout";
 import { start_overflowing_text_scroll_animation } from "./overflowing_text_scroll_animation";
 import { JEWEL_CASE_BACK_COLOUR, JEWEL_CASE_CAP_HEIGHT_RATIO, type SettledOpenAlbum } from "./shelf_renderer";
-import { choose_spine_label_colour, parse_hex_colour } from "./shelf_spine_label";
+import { choose_album_spine_and_label_css_colours } from "./shelf_spine_label";
 import type { VerticalScrollGestureGate } from "./vertical_scroll_gesture_gate";
 
 /** The turn from the cover to the back, and from the back to the cover, takes this long. */
@@ -12,8 +12,6 @@ const ALBUM_SPIN_DURATION_MS = 400;
 const SPIN_BUTTON_INSET = 8;
 /** The thumbnail on the back, as a share of the cover size. It matches `--album_back_thumbnail_size` in styles.css. */
 const ALBUM_BACK_THUMBNAIL_SIZE_TO_COVER_SIZE_RATIO = 0.13;
-/** The spine colour of an album without a sampled cover colour. The now-playing strip uses it too. */
-export const FALLBACK_SPINE_COLOUR = "#808080";
 
 export interface ShelfAlbumSpinLayerOptions {
   host_element: HTMLElement;
@@ -210,8 +208,7 @@ export class ShelfAlbumSpinLayer {
   private build_spin_stage(settled_open_album: SettledOpenAlbum, cover_bitmap: ImageBitmap | null): void {
     const { saved_album, cover_left_x, cover_top_y, cover_size, spine_width, spine_label_font_size } =
       settled_open_album;
-    const spine_colour = saved_album.cover_dominant_colour ?? FALLBACK_SPINE_COLOUR;
-    const label_colour = `#${choose_spine_label_colour(parse_hex_colour(spine_colour)).toString(16).padStart(6, "0")}`;
+    const { spine_colour, label_colour } = choose_album_spine_and_label_css_colours(saved_album.cover_dominant_colour);
 
     const spin_stage = document.createElement("div");
     spin_stage.className = "shelf_album_spin_stage";

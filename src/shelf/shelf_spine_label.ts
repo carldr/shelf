@@ -31,6 +31,22 @@ export function choose_spine_label_colour(spine_colour: number): number {
   return light_contrast >= dark_contrast ? LIGHT_LABEL_COLOUR : DARK_LABEL_COLOUR;
 }
 
+/** The spine colour of an album without a sampled cover colour. */
+const FALLBACK_SPINE_CSS_COLOUR = "#808080";
+
+/**
+ * The CSS colours of an album's spine and of the text on it: the sampled cover colour, or grey without one,
+ * and the label colour for it. The turned album and the now-playing strip use them.
+ */
+export function choose_album_spine_and_label_css_colours(cover_dominant_colour: string | null): {
+  spine_colour: string;
+  label_colour: string;
+} {
+  const spine_colour = cover_dominant_colour ?? FALLBACK_SPINE_CSS_COLOUR;
+  const label_colour = `#${choose_spine_label_colour(parse_hex_colour(spine_colour)).toString(16).padStart(6, "0")}`;
+  return { spine_colour, label_colour };
+}
+
 /** Shortens `text` with an ellipsis until `measure_text_width` fits `maximum_width`. */
 export function truncate_text_to_width(
   text: string,

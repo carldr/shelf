@@ -63,9 +63,16 @@ export class ShelfWindowAppState {
   resumable_paused_track: ShelfResumablePausedTrack | null = null;
   /**
    * The strip state of an album that a click just played, before the poll reads the player.
-   * The next now-playing broadcast replaces it.
+   * A broadcast of another track or of that album replaces it. A window message, which reports a failed play, drops it.
    */
   private provisional_now_playing_strip_state: ShelfNowPlayingStripState | null = null;
+  /**
+   * The URI of the current track when the click played the album, or null without a track. A broadcast of this
+   * track, such as its Liked Songs answer, comes from before the play, so it keeps the provisional strip state.
+   */
+  private track_uri_before_provisional_strip: string | null = null;
+  /** The `following` of the last `show_now_playing_strip_in_shelf_view`, so a dropped provisional state can show again. */
+  private shelf_following = false;
   /** The last shelf view that `show_library_in_shelf_view` got. A different one is new. */
   private known_shelf_view: ShelfView | null = null;
   /** The new shelf view has not yet shown albums, so it has not yet opened the now-playing album. */
@@ -149,7 +156,13 @@ export class ShelfWindowAppState {
     this.now_playing_track = now_playing_state.now_playing_track;
     this.now_playing_track_in_liked_songs = now_playing_state.now_playing_track_in_liked_songs;
     this.resumable_paused_track = now_playing_state.resumable_paused_track;
-    this.provisional_now_playing_strip_state = null;
+    const new_track = this.now_playing_track;
+    if (
+      (new_track?.spotify_track_uri ?? null) !== this.track_uri_before_provisional_strip ||
+      new_track?.spotify_album_id === this.provisional_now_playing_strip_state?.spotify_album_id
+    ) {
+      this.provisional_now_playing_strip_state = null;
+    }
     const shelf_view = this.view_hooks.get_shelf_view();
     if (shelf_view) {
       this.set_green_bars(shelf_view);
@@ -162,6 +175,7 @@ export class ShelfWindowAppState {
    * A provisional strip state from a click that played an album wins until the next now-playing broadcast.
    */
   show_now_playing_strip_in_shelf_view(following: boolean): void {
+    this.shelf_following = following;
     const strip_state = following
       ? (this.provisional_now_playing_strip_state ??
         build_now_playing_strip_state(this.now_playing_track, this.now_playing_track_in_liked_songs))
@@ -176,6 +190,19 @@ export class ShelfWindowAppState {
    */
   show_provisional_now_playing_strip(saved_album: SavedAlbum): void {
     this.provisional_now_playing_strip_state = build_provisional_now_playing_strip_state(saved_album, Date.now());
+    this.track_uri_before_provisional_strip = this.now_playing_track?.spotify_track_uri ?? null;
+  }
+
+  /**
+   * Shows a message from `shelf_app_state` in the shelf view. The owner sends one when a play fails, and then no
+   * broadcast follows, so the message drops a provisional strip state and the strip shows the current track again.
+   */
+  apply_shelf_window_message(window_message: ShelfWindowMessage): void {
+    this.view_hooks.get_shelf_view()?.show_message(window_message.message_text);
+    if (this.provisional_now_playing_strip_state) {
+      this.provisional_now_playing_strip_state = null;
+      this.show_now_playing_strip_in_shelf_view(this.shelf_following);
+    }
   }
 
   private set_green_bars(shelf_view: ShelfView): void {
@@ -207,7 +234,7 @@ export class ShelfWindowAppState {
         this.apply_shelf_now_playing_state(state_event.payload),
       ),
       getCurrentWebviewWindow().listen<ShelfWindowMessage>(SHELF_WINDOW_MESSAGE_EVENT, (message_event) =>
-        this.view_hooks.get_shelf_view()?.show_message(message_event.payload.message_text),
+        this.apply_shelf_window_message(message_event.payload),
       ),
       ...this.view_hooks.listen_to_window_events(),
     ]);
