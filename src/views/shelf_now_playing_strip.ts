@@ -177,18 +177,18 @@ export class ShelfNowPlayingStrip {
 
     const heading_row = document.createElement("div");
     heading_row.className = "shelf_now_playing_strip_heading_row";
-    const titles = document.createElement("div");
-    titles.className = "shelf_now_playing_strip_titles";
+    const track_name_and_artists_column = document.createElement("div");
+    track_name_and_artists_column.className = "shelf_now_playing_strip_titles";
     this.track_name_clip_element.className = "shelf_now_playing_strip_track_name";
     this.track_name_clip_element.appendChild(this.track_name_text_element);
     this.track_artists_element.className = "shelf_now_playing_strip_track_artists";
-    titles.append(this.track_name_clip_element, this.track_artists_element);
+    track_name_and_artists_column.append(this.track_name_clip_element, this.track_artists_element);
     this.heart_button.type = "button";
     this.heart_button.className = "shelf_now_playing_strip_heart";
     this.heart_button.innerHTML = HEART_SVG;
     // A `click` listener, because an Edge tap reaches the heart only as `HTMLElement.click()`.
     this.heart_button.addEventListener("click", () => this.change_track_in_liked_songs());
-    heading_row.append(titles, this.heart_button);
+    heading_row.append(track_name_and_artists_column, this.heart_button);
 
     const progress_bar = document.createElement("div");
     progress_bar.className = "shelf_now_playing_strip_progress_bar";
