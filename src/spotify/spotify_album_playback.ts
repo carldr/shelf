@@ -131,7 +131,7 @@ export function describe_spotify_playback_error(
       return "No Spotify device is available. Open Spotify and try again.";
     }
     if (playback_error.spotify_reason === "PREMIUM_REQUIRED" || playback_error.http_status === 403) {
-      return "Playing from Shelf needs Spotify Premium.";
+      return `Shelf needs Spotify Premium to ${failed_action_text}.`;
     }
   }
   return `Spotify could not ${failed_action_text}: ${playback_error instanceof Error ? playback_error.message : String(playback_error)}`;

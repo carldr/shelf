@@ -147,4 +147,16 @@ describe("describe_spotify_playback_error", () => {
     expect(describe_spotify_playback_error(new Error("Timeout"))).toBe("Spotify could not play the album: Timeout");
     expect(describe_spotify_playback_error(new Error("Timeout"), "pause")).toBe("Spotify could not pause: Timeout");
   });
+
+  it("names_the_failed_action_in_the_premium_message", () => {
+    expect(describe_spotify_playback_error(new SpotifyWebApiError(403, "PREMIUM_REQUIRED", ""))).toBe(
+      "Shelf needs Spotify Premium to play the album.",
+    );
+    expect(describe_spotify_playback_error(new SpotifyWebApiError(403, null, ""), "pause")).toBe(
+      "Shelf needs Spotify Premium to pause.",
+    );
+    expect(describe_spotify_playback_error(new SpotifyWebApiError(403, "PREMIUM_REQUIRED", ""), "resume")).toBe(
+      "Shelf needs Spotify Premium to resume.",
+    );
+  });
 });

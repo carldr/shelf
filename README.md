@@ -18,7 +18,7 @@ The idea comes from the Spine Music wall display.
 - macOS 11 or later. The code builds on Windows and Linux, but only macOS is tested.
 - Rust 1.90 or later, and the Xcode Command Line Tools.
 - Node.js 22.12 or later, and pnpm.
-- A Spotify account. Playing albums from Shelf needs Spotify Premium; browsing the shelf does not.
+- A Spotify account. Playing, pausing and resuming albums from Shelf needs Spotify Premium; browsing the shelf does not.
 
 You can try Shelf without a Spotify account: click **Try the demo** on the first screen.
 The demo shows 240 made-up albums with generated covers.
@@ -96,7 +96,7 @@ Shelf appears as an icon in the menu bar, not in the Dock.
 | Click the tray icon | Opens or closes the shelf. |
 | Scroll or swipe sideways | Moves along the shelf. It settles with one album in the middle. While an album is open, the album in the middle opens. |
 | Click a spine, or scroll down over it | Brings that album to the middle and opens it. |
-| Click the open album | Plays it in Spotify. |
+| Click the open album | Plays it in Spotify. On the album that plays, it pauses. On the paused current album, it resumes from the same place. If Spotify quit while paused, Shelf starts it and plays the same track from the same place. |
 | Put CD away | Closes the open album, so the shelf shows only spines. |
 | Click ↻ on the open album, or scroll down over it | Turns the album round to show its track list. |
 | Scroll up over the open album | Puts it away. |

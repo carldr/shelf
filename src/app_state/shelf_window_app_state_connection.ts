@@ -11,8 +11,10 @@ import {
 import type { AlbumTracksLoad } from "../library/album_tracks";
 import type { SavedAlbum } from "../library/saved_album";
 import type { SavedAlbumSortOrder } from "../library/saved_album_sort_order";
+import type { SpotifyNowPlayingTrack } from "../spotify/spotify_now_playing_poller";
 import { ShelfNowPlayingFollowController } from "../shelf/shelf_now_playing_follow";
 import type { ShelfView, ShelfViewControls, ShelfViewOptions } from "../views/shelf_view";
+import { choose_album_click_request } from "./shelf_album_click_request";
 import {
   SHELF_APP_STATE_REPLY_EVENT,
   SHELF_APP_STATE_REQUEST_EVENT,
@@ -93,8 +95,13 @@ export interface ShelfWindowShelfViewOptionsParameters {
   on_open_settings: () => void;
   /** Receives each browse interaction on the shelf view. */
   on_browse_interaction: () => void;
-  /** Receives the album of each play request, from a click on the open album or on a track row. */
+  /**
+   * Receives the album of each play request, from a click on the open album or on a track row.
+   * A click that pauses or resumes the current album is not a play request.
+   */
   on_album_play_requested: (saved_album: SavedAlbum) => void;
+  /** The current track, playing or paused, as the window last received it. A click on its album pauses or resumes it. */
+  get_now_playing_track: () => SpotifyNowPlayingTrack | null;
 }
 
 /** Shelf view options that send each action to `shelf_app_state`, and load covers and tracks for the current mode. */
@@ -111,8 +118,12 @@ export function create_shelf_window_shelf_view_options(parameters: ShelfWindowSh
     on_open_settings: parameters.on_open_settings,
     on_quit: quit_shelf,
     on_album_click: (saved_album) => {
-      parameters.on_album_play_requested(saved_album);
-      send_request({ request_kind: "play_album", spotify_album_id: saved_album.spotify_album_id });
+      const album_click_request = choose_album_click_request(saved_album, parameters.get_now_playing_track());
+      // A pause or a resume keeps the shelf following the current album, so only a play changes what it follows.
+      if (album_click_request.request_kind === "play_album") {
+        parameters.on_album_play_requested(saved_album);
+      }
+      send_request(album_click_request);
     },
     on_browse_interaction: parameters.on_browse_interaction,
     load_album_tracks: (saved_album) =>

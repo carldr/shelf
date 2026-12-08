@@ -300,6 +300,7 @@ function create_shelf_edge_shelf_view(library_state: ShelfLibraryState): Promise
         on_browse_interaction: () => shelf_edge_now_playing_follow_controller.note_browse_interaction(),
         on_album_play_requested: (saved_album) =>
           shelf_edge_now_playing_follow_controller.start_following(saved_album.spotify_album_id),
+        get_now_playing_track: () => shelf_window_app_state.now_playing_track,
       }),
       // Without the dev switch, the renderer gets no frame callback and does no timing work.
       on_frame: shelf_edge_touch_gesture_frame_timing_recorder

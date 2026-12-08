@@ -6,7 +6,11 @@ import { sort_saved_albums } from "../library/saved_album_sort_order";
 import { is_saved_albums_library_stale, type SavedAlbumsLibrary } from "../library/saved_albums_library_store";
 import type { SavedAlbumsSyncProgress } from "../library/saved_albums_sync";
 import type { SpotifyAccessTokenSession } from "../spotify/spotify_access_token_session";
-import { describe_spotify_playback_error } from "../spotify/spotify_album_playback";
+import {
+  describe_spotify_playback_error,
+  pause_spotify_playback,
+  resume_spotify_playback,
+} from "../spotify/spotify_album_playback";
 import {
   check_spotify_library_contains_uris,
   describe_spotify_library_change_error,
@@ -14,12 +18,17 @@ import {
   save_spotify_library_uris,
 } from "../spotify/spotify_library_items";
 import {
+  compute_now_playing_track_progress_ms,
   NOW_PLAYING_POLL_INTERVAL_MS,
   SpotifyNowPlayingPoller,
   type SpotifyNowPlayingTrack,
 } from "../spotify/spotify_now_playing_poller";
 import { SpotifyRefreshTokenRejectedError, type SpotifyTokenResponse } from "../spotify/spotify_pkce_auth";
-import type { SpotifyAccessTokenProvider, SpotifyWebApiClient } from "../spotify/spotify_web_api_client";
+import {
+  SpotifyWebApiError,
+  type SpotifyAccessTokenProvider,
+  type SpotifyWebApiClient,
+} from "../spotify/spotify_web_api_client";
 import {
   SHELF_ACCOUNT_STATE_CHANGED_EVENT,
   SHELF_APP_STATE_REPLY_EVENT,
@@ -237,9 +246,13 @@ export class ShelfAppStateOwner {
       case "unlike_track":
         return this.change_track_in_liked_songs(request.spotify_track_uri, false);
       case "pause_playback":
+        return this.send_spotify_playback_command(request.window_label, "pause", (connected_spotify_account) =>
+          pause_spotify_playback(connected_spotify_account.spotify_web_api_client),
+        );
       case "resume_playback":
-        // No shelf window sends these yet, so the owner answers them without an effect.
-        return null;
+        return this.send_spotify_playback_command(request.window_label, "resume", (connected_spotify_account) =>
+          this.resume_or_play_current_track_again(connected_spotify_account),
+        );
       case "load_album_tracks":
         return this.read_remaining_album_tracks(request.spotify_album_id, request.start_offset);
       case "sync_library":
@@ -473,33 +486,69 @@ export class ShelfAppStateOwner {
     return remaining_album_tracks;
   }
 
-  /**
-   * Plays the album from `start_album_track`, or from its first track when that is null.
-   * A playback error and the demo notice go to the window that asked.
-   */
-  private async play_album_on_spotify(
+  /** Plays the album from `start_album_track`, or from its first track when that is null. */
+  private play_album_on_spotify(
     window_label: ShelfWindowLabel,
     saved_album: SavedAlbum,
     start_album_track: AlbumTrack | null,
+  ): Promise<void> {
+    return this.send_spotify_playback_command(window_label, "play the album", (connected_spotify_account) =>
+      this.owner_dependencies.play_spotify_album(
+        saved_album.spotify_album_uri,
+        connected_spotify_account.spotify_web_api_client,
+        start_album_track?.spotify_track_uri ?? null,
+        0,
+      ),
+    );
+  }
+
+  /**
+   * Sends a play, pause or resume to Spotify, and polls 1 s later.
+   * A playback error and the demo notice go to the window that asked. `failed_action_text` names the command in the error.
+   */
+  private async send_spotify_playback_command(
+    window_label: ShelfWindowLabel,
+    failed_action_text: string,
+    spotify_playback_command: (connected_spotify_account: ConnectedSpotifyAccount) => Promise<void>,
   ): Promise<void> {
     if (this.app_settings.demo_mode_enabled) {
       this.send_window_message(window_label, DEMO_PLAYBACK_NOTICE_TEXT);
       return;
     }
-    if (!this.connected_spotify_account) {
+    const connected_spotify_account = this.connected_spotify_account;
+    if (!connected_spotify_account) {
       return;
     }
-    const { spotify_web_api_client, now_playing_poller } = this.connected_spotify_account;
     try {
-      await this.owner_dependencies.play_spotify_album(
-        saved_album.spotify_album_uri,
-        spotify_web_api_client,
-        start_album_track?.spotify_track_uri ?? null,
-        0,
-      );
-      this.owner_dependencies.set_timeout(() => void now_playing_poller.poll_now(), NOW_PLAYING_POLL_AFTER_CHANGE_DELAY_MS);
+      await spotify_playback_command(connected_spotify_account);
     } catch (playback_error) {
-      this.send_window_message(window_label, describe_spotify_playback_error(playback_error));
+      this.send_window_message(window_label, describe_spotify_playback_error(playback_error, failed_action_text));
+      return;
+    }
+    const { now_playing_poller } = connected_spotify_account;
+    this.owner_dependencies.set_timeout(() => void now_playing_poller.poll_now(), NOW_PLAYING_POLL_AFTER_CHANGE_DELAY_MS);
+  }
+
+  /**
+   * Resumes playback. When Spotify has no active device, for example after Spotify quit, it plays the current track
+   * again from the position it had. `play_spotify_album` then starts Spotify on this Mac.
+   */
+  private async resume_or_play_current_track_again(connected_spotify_account: ConnectedSpotifyAccount): Promise<void> {
+    const { spotify_web_api_client, now_playing_poller } = connected_spotify_account;
+    try {
+      await resume_spotify_playback(spotify_web_api_client);
+    } catch (resume_error) {
+      const now_playing_track = now_playing_poller.last_now_playing_track;
+      const no_active_device = resume_error instanceof SpotifyWebApiError && resume_error.http_status === 404;
+      if (!no_active_device || !now_playing_track) {
+        throw resume_error;
+      }
+      await this.owner_dependencies.play_spotify_album(
+        now_playing_track.spotify_player_album.uri,
+        spotify_web_api_client,
+        now_playing_track.spotify_track_uri,
+        compute_now_playing_track_progress_ms(now_playing_track, this.owner_dependencies.now_ms()),
+      );
     }
   }
 

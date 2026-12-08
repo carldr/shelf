@@ -448,6 +448,117 @@ describe("ShelfAppStateOwner", () => {
       reply_error_message: "Reconnect Spotify in Settings to like tracks.",
     });
   });
+
+  it("pause_sends_pause_and_polls_one_second_later", async () => {
+    const fake_client = create_spotify_web_api_client_with_player([false]);
+    const { owner, send_request, timeout_delays } = create_owner_with_fakes({
+      create_spotify_web_api_client: () => fake_client.spotify_web_api_client,
+    });
+    await owner.start();
+    await send_request("shelf_popup", { request_kind: "pause_playback" }).handled;
+    expect(fake_client.sent_requests).toEqual([{ path: "/me/player/pause", method: "PUT", body: undefined }]);
+    expect(timeout_delays).toEqual([1_000]);
+  });
+
+  it("resume_sends_play_without_a_body_and_polls_one_second_later", async () => {
+    const fake_client = create_spotify_web_api_client_with_player([false]);
+    const { owner, send_request, timeout_delays } = create_owner_with_fakes({
+      create_spotify_web_api_client: () => fake_client.spotify_web_api_client,
+    });
+    await owner.start();
+    await send_request("shelf_popup", { request_kind: "resume_playback" }).handled;
+    expect(fake_client.sent_requests).toEqual([{ path: "/me/player/play", method: "PUT", body: undefined }]);
+    expect(timeout_delays).toEqual([1_000]);
+  });
+
+  it("resume_without_a_device_plays_the_same_track_from_the_same_position", async () => {
+    const fake_client = create_spotify_web_api_client_with_player([false], PAUSED_PLAYER_STATE_WITH_TRACK_T3_AT_61_SECONDS);
+    fake_client.spotify_web_api_client.send_request = async () => {
+      throw new SpotifyWebApiError(404, "NO_ACTIVE_DEVICE", "Player command failed: No active device found");
+    };
+    const play_calls: { spotify_album_uri: string; start_spotify_track_uri: string | null; start_position_ms: number }[] =
+      [];
+    const { owner, send_request, window_events, timeout_delays } = create_owner_with_fakes({
+      create_spotify_web_api_client: () => fake_client.spotify_web_api_client,
+      play_spotify_album: async (spotify_album_uri, _spotify_web_api_client, start_spotify_track_uri, start_position_ms) => {
+        play_calls.push({ spotify_album_uri, start_spotify_track_uri, start_position_ms });
+      },
+    });
+    await owner.start();
+    await send_request("shelf_edge", { request_kind: "poll_now_playing" }).handled;
+    await send_request("shelf_edge", { request_kind: "resume_playback" }).handled;
+    expect(play_calls).toEqual([
+      { spotify_album_uri: "spotify:album:a1", start_spotify_track_uri: "spotify:track:t3", start_position_ms: 61_000 },
+    ]);
+    expect(window_events.filter((window_event) => window_event.event_name === SHELF_WINDOW_MESSAGE_EVENT)).toEqual([]);
+    expect(timeout_delays).toEqual([1_000]);
+  });
+
+  it("pause_failure_goes_to_the_requesting_window", async () => {
+    const fake_client = create_spotify_web_api_client_with_player([false]);
+    fake_client.spotify_web_api_client.send_request = async () => {
+      throw new Error("Timeout");
+    };
+    const { owner, send_request, window_events, timeout_delays } = create_owner_with_fakes({
+      create_spotify_web_api_client: () => fake_client.spotify_web_api_client,
+    });
+    await owner.start();
+    await send_request("shelf_edge", { request_kind: "pause_playback" }).handled;
+    const window_messages = window_events.filter(
+      (window_event) => window_event.event_name === SHELF_WINDOW_MESSAGE_EVENT,
+    );
+    expect(window_messages).toEqual([
+      {
+        window_label: "shelf_edge",
+        event_name: SHELF_WINDOW_MESSAGE_EVENT,
+        payload: { message_text: expect.stringContaining("pause") },
+      },
+    ]);
+    expect(timeout_delays).toEqual([]);
+  });
+
+  it("resume_failure_other_than_no_device_goes_to_the_requesting_window", async () => {
+    const fake_client = create_spotify_web_api_client_with_player([false]);
+    fake_client.spotify_web_api_client.send_request = async () => {
+      throw new SpotifyWebApiError(403, "PREMIUM_REQUIRED", "Premium required");
+    };
+    let play_call_count = 0;
+    const { owner, send_request, window_events } = create_owner_with_fakes({
+      create_spotify_web_api_client: () => fake_client.spotify_web_api_client,
+      play_spotify_album: async () => {
+        play_call_count += 1;
+      },
+    });
+    await owner.start();
+    await send_request("shelf_popup", { request_kind: "poll_now_playing" }).handled;
+    await send_request("shelf_popup", { request_kind: "resume_playback" }).handled;
+    const window_messages = window_events.filter(
+      (window_event) => window_event.event_name === SHELF_WINDOW_MESSAGE_EVENT,
+    );
+    expect(window_messages).toEqual([
+      {
+        window_label: "shelf_popup",
+        event_name: SHELF_WINDOW_MESSAGE_EVENT,
+        payload: { message_text: "Shelf needs Spotify Premium to resume." },
+      },
+    ]);
+    expect(play_call_count).toBe(0);
+  });
+
+  it("pause_and_resume_in_demo_mode_send_the_demo_notice", async () => {
+    const { owner, send_request, window_events } = create_owner_with_fakes({}, { demo_mode_enabled: true });
+    await owner.start();
+    await send_request("shelf_popup", { request_kind: "pause_playback" }).handled;
+    await send_request("shelf_edge", { request_kind: "resume_playback" }).handled;
+    const window_messages = window_events.filter(
+      (window_event) => window_event.event_name === SHELF_WINDOW_MESSAGE_EVENT,
+    );
+    const demo_notice = { message_text: "This is the demo library. Connect Spotify in Settings to play your own albums." };
+    expect(window_messages).toEqual([
+      { window_label: "shelf_popup", event_name: SHELF_WINDOW_MESSAGE_EVENT, payload: demo_notice },
+      { window_label: "shelf_edge", event_name: SHELF_WINDOW_MESSAGE_EVENT, payload: demo_notice },
+    ]);
+  });
 });
 
 /** Lets the promises that a request or an interval tick started finish. */
@@ -486,13 +597,23 @@ const PLAYER_STATE_WITH_TRACK_T1: SpotifyPlayerState = {
   },
 };
 
+/** GET /me/player has track t3 of album a1, paused 61 s into the track. */
+const PAUSED_PLAYER_STATE_WITH_TRACK_T3_AT_61_SECONDS: SpotifyPlayerState = {
+  is_playing: false,
+  progress_ms: 61_000,
+  item: { ...PLAYER_STATE_WITH_TRACK_T1.item!, id: "t3", uri: "spotify:track:t3", name: "Track t3" },
+};
+
 /**
- * A Web API client whose player plays track t1, and whose GET /me/library/contains answers `contains_answers`.
+ * A Web API client whose GET /me/player answers `player_state`, and whose GET /me/library/contains answers `contains_answers`.
  * It records the contains paths and every `send_request`.
  */
-function create_spotify_web_api_client_with_player(contains_answers: boolean[]) {
+function create_spotify_web_api_client_with_player(
+  contains_answers: boolean[],
+  player_state: SpotifyPlayerState = PLAYER_STATE_WITH_TRACK_T1,
+) {
   const contains_request_paths: string[] = [];
-  const sent_requests: { path: string; method: string | undefined }[] = [];
+  const sent_requests: { path: string; method: string | undefined; body: BodyInit | null | undefined }[] = [];
   const spotify_web_api_client: ShelfSpotifyWebApiClient = {
     get_json: async <ResponseBody>(path: string) => {
       if (path.startsWith("/me/library/contains")) {
@@ -501,9 +622,9 @@ function create_spotify_web_api_client_with_player(contains_answers: boolean[]) 
       }
       return { id: "user_1", display_name: "User One" } as ResponseBody;
     },
-    get_json_or_null: async <ResponseBody>() => PLAYER_STATE_WITH_TRACK_T1 as ResponseBody,
+    get_json_or_null: async <ResponseBody>() => player_state as ResponseBody,
     send_request: async (path, request_init) => {
-      sent_requests.push({ path, method: request_init.method });
+      sent_requests.push({ path, method: request_init.method, body: request_init.body });
       return new Response(null, { status: 200 });
     },
   };
