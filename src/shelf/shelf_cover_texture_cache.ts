@@ -27,6 +27,7 @@ export class ShelfCoverTextureCache {
 
   /**
    * `on_cover_texture_loaded` runs after each cover texture is added, so the shelf can draw it.
+   * It also runs after a load that a texture size change superseded, so the shelf draws a frame that starts a new load.
    * `on_cover_texture_load_ended_without_texture` runs after a load that gave no texture.
    */
   constructor(
@@ -88,6 +89,7 @@ export class ShelfCoverTextureCache {
       if (texture_size_px !== this.texture_size_px) {
         cover_bitmap.close();
         cover_texture_load_superseded = true;
+        this.on_cover_texture_loaded();
         return;
       }
       this.cover_textures_by_key.set(cover_key, Texture.from(cover_bitmap));
