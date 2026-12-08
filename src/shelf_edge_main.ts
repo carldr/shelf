@@ -68,12 +68,6 @@ let shelf_view: ShelfView | null = null;
 let shelf_view_creation: Promise<ShelfView> | null = null;
 let shown_shelf_edge_view: "shelf_view" | "connect_spotify_message" | null = null;
 
-/** Moves the Edge shelf to the album Spotify plays, and back to it after the user stops browsing. */
-const shelf_edge_now_playing_follow_controller = create_shelf_window_now_playing_follow_controller(
-  () => shelf_view,
-  (following) => shelf_window_app_state.show_now_playing_strip_in_shelf_view(following),
-);
-
 function is_shelf_edge_visible(): boolean {
   return xeneon_edge_display_state.xeneon_edge_display_attached && !xeneon_edge_display_state.xeneon_edge_display_asleep;
 }
@@ -302,14 +296,8 @@ function create_shelf_edge_shelf_view(library_state: ShelfLibraryState): Promise
         is_demo_mode_enabled: () => shelf_window_app_state.shelf_library_state?.demo_mode_enabled ?? false,
         on_open_settings: () => void invoke("show_shelf_popup_settings_command"),
         on_browse_interaction: () => shelf_edge_now_playing_follow_controller.note_browse_interaction(),
-        on_album_play_requested: (saved_album) =>
-          shelf_edge_now_playing_follow_controller.start_following(saved_album.spotify_album_id),
-        show_provisional_now_playing_strip: (saved_album) => {
-          shelf_window_app_state.show_provisional_now_playing_strip(saved_album);
-          shelf_window_app_state.show_now_playing_strip_in_shelf_view(shelf_edge_now_playing_follow_controller.is_following());
-        },
-        get_now_playing_track: () => shelf_window_app_state.now_playing_track,
-        get_resumable_paused_track: () => shelf_window_app_state.resumable_paused_track,
+        shelf_window_app_state,
+        now_playing_follow_controller: shelf_edge_now_playing_follow_controller,
       }),
       // Without the dev switch, the renderer gets no frame callback and does no timing work.
       on_frame: shelf_edge_touch_gesture_frame_timing_recorder
@@ -406,5 +394,11 @@ const shelf_window_app_state = new ShelfWindowAppState(shelf_app_state_request_c
     }
   },
 }, Date.now);
+
+/** Moves the Edge shelf to the album Spotify plays, and back to it after the user stops browsing. */
+const shelf_edge_now_playing_follow_controller = create_shelf_window_now_playing_follow_controller(
+  () => shelf_view,
+  shelf_window_app_state,
+);
 
 void shelf_window_app_state.start();

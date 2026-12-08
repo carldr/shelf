@@ -45,11 +45,13 @@ function create_now_playing_track_of_album_a1(is_playing: boolean): SpotifyNowPl
 function create_recording_shelf_view_options(
   now_playing_track: SpotifyNowPlayingTrack | null,
   resumable_paused_track: ShelfResumablePausedTrack | null,
+  provisional_now_playing_album_id: string | null = null,
 ) {
   const sent_requests: ShelfAppStateRequest[] = [];
   const recorded_calls = {
     play_requested_album_ids: [] as string[],
     provisional_strip_album_ids: [] as string[],
+    shown_strip_following_values: [] as boolean[],
     browse_interaction_count: 0,
   };
   const shelf_app_state_request_client = new ShelfAppStateRequestClient(
@@ -69,11 +71,18 @@ function create_recording_shelf_view_options(
     on_browse_interaction: () => {
       recorded_calls.browse_interaction_count += 1;
     },
-    on_album_play_requested: (saved_album) => recorded_calls.play_requested_album_ids.push(saved_album.spotify_album_id),
-    show_provisional_now_playing_strip: (saved_album) =>
-      recorded_calls.provisional_strip_album_ids.push(saved_album.spotify_album_id),
-    get_now_playing_track: () => now_playing_track,
-    get_resumable_paused_track: () => resumable_paused_track,
+    shelf_window_app_state: {
+      now_playing_track,
+      resumable_paused_track,
+      provisional_now_playing_album_id,
+      show_provisional_now_playing_strip: (saved_album) =>
+        recorded_calls.provisional_strip_album_ids.push(saved_album.spotify_album_id),
+      show_now_playing_strip_in_shelf_view: (following) => recorded_calls.shown_strip_following_values.push(following),
+    },
+    now_playing_follow_controller: {
+      start_following: (spotify_album_id) => recorded_calls.play_requested_album_ids.push(spotify_album_id!),
+      is_following: () => true,
+    },
   });
   /** The request kinds sent so far, and the calls. The request client waits for its reply listener before it sends. */
   const read_recording = async () => {
@@ -88,10 +97,12 @@ function create_recording_shelf_view_options(
 async function click_album_a1(
   now_playing_track: SpotifyNowPlayingTrack | null,
   resumable_paused_track: ShelfResumablePausedTrack | null,
+  provisional_now_playing_album_id: string | null = null,
 ) {
   const { shelf_view_options, read_recording } = create_recording_shelf_view_options(
     now_playing_track,
     resumable_paused_track,
+    provisional_now_playing_album_id,
   );
   shelf_view_options.on_album_click(SAVED_ALBUM_A1);
   return read_recording();
@@ -101,6 +112,7 @@ const NO_REQUEST_AND_NO_CALL = {
   sent_request_kinds: [],
   play_requested_album_ids: [],
   provisional_strip_album_ids: [],
+  shown_strip_following_values: [],
   browse_interaction_count: 0,
 };
 
@@ -110,12 +122,17 @@ describe("create_shelf_window_shelf_view_options", () => {
     expect(await click_album_a1(create_now_playing_track_of_album_a1(false), null)).toEqual(NO_REQUEST_AND_NO_CALL);
   });
 
+  it("second_click_on_an_album_that_a_click_just_played_sends_nothing", async () => {
+    expect(await click_album_a1(null, null, "a1")).toEqual(NO_REQUEST_AND_NO_CALL);
+  });
+
   it("click_that_plays_is_a_play_request_and_shows_a_provisional_strip", async () => {
     const play_click = await click_album_a1(null, null);
     expect(play_click).toEqual({
       sent_request_kinds: ["play_album"],
       play_requested_album_ids: ["a1"],
       provisional_strip_album_ids: ["a1"],
+      shown_strip_following_values: [true],
       browse_interaction_count: 0,
     });
   });

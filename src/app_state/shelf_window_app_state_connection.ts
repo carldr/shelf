@@ -12,7 +12,6 @@ import type { AlbumTracksLoad } from "../library/album_tracks";
 import { is_uncached_guest_album } from "../library/guest_album";
 import type { SavedAlbum } from "../library/saved_album";
 import type { SavedAlbumSortOrder } from "../library/saved_album_sort_order";
-import type { SpotifyNowPlayingTrack } from "../spotify/spotify_now_playing_poller";
 import { ShelfNowPlayingFollowController } from "../shelf/shelf_now_playing_follow";
 import type { ShelfView, ShelfViewControls, ShelfViewOptions } from "../views/shelf_view";
 import { choose_album_click_request } from "./shelf_album_click_request";
@@ -21,10 +20,10 @@ import {
   SHELF_APP_STATE_REQUEST_EVENT,
   type ShelfAppStateReply,
   type ShelfAppStateRequestBody,
-  type ShelfResumablePausedTrack,
   type ShelfWindowLabel,
 } from "./shelf_app_state_protocol";
 import { ShelfAppStateRequestClient } from "./shelf_app_state_request_client";
+import type { ShelfWindowAppState } from "./shelf_window_app_state";
 
 /**
  * The parts that `shelf_popup_main.ts` and `shelf_edge_main.ts` share:
@@ -62,11 +61,11 @@ export function quit_shelf(): void {
 
 /**
  * A follow controller that moves the window's shelf view, with the real clock and timers.
- * `on_following_change` receives each change between following and browsing.
+ * Each change between following and browsing shows or hides the now-playing strip.
  */
 export function create_shelf_window_now_playing_follow_controller(
   get_shelf_view: () => ShelfView | null,
-  on_following_change: (following: boolean) => void,
+  shelf_window_app_state: ShelfWindowAppState,
 ): ShelfNowPlayingFollowController {
   return new ShelfNowPlayingFollowController({
     now_ms: Date.now,
@@ -75,7 +74,7 @@ export function create_shelf_window_now_playing_follow_controller(
     bring_album_to_middle_and_open: (spotify_album_id) =>
       void get_shelf_view()?.bring_album_to_middle_and_open(spotify_album_id),
     close_edge_settings_panel: () => get_shelf_view()?.close_edge_settings_panel(),
-    on_following_change,
+    on_following_change: (following) => shelf_window_app_state.show_now_playing_strip_in_shelf_view(following),
   });
 }
 
@@ -103,24 +102,28 @@ export interface ShelfWindowShelfViewOptionsParameters {
   /** Receives each browse interaction on the shelf view. */
   on_browse_interaction: () => void;
   /**
-   * Receives the album of each play request, from a click on the open album or on a track row.
-   * A click on the current album sends no request, and a click on a strip button is not a play request.
+   * The now-playing state of the window. A click on the album of its current track, of its resumable paused track,
+   * or of its provisional strip does nothing. A click that plays an album shows the provisional strip at once.
    */
-  on_album_play_requested: (saved_album: SavedAlbum) => void;
+  shelf_window_app_state: Pick<
+    ShelfWindowAppState,
+    | "now_playing_track"
+    | "resumable_paused_track"
+    | "provisional_now_playing_album_id"
+    | "show_provisional_now_playing_strip"
+    | "show_now_playing_strip_in_shelf_view"
+  >;
   /**
-   * Receives the album of a click that plays it from its first track, after `on_album_play_requested`.
-   * The window shows the now-playing strip for that track at once.
+   * The follow controller of the window. Each play request, from a click on the open album or on a track row,
+   * makes the shelf follow the played album. A click on a strip button is not a play request.
    */
-  show_provisional_now_playing_strip: (saved_album: SavedAlbum) => void;
-  /** The current track, playing or paused, as the window last received it. A click on its album does nothing. */
-  get_now_playing_track: () => SpotifyNowPlayingTrack | null;
-  /** The last paused track, as the window last received it. A click on its album does nothing. */
-  get_resumable_paused_track: () => ShelfResumablePausedTrack | null;
+  now_playing_follow_controller: Pick<ShelfNowPlayingFollowController, "start_following" | "is_following">;
 }
 
 /** Shelf view options that send each action to `shelf_app_state`, and load covers and tracks for the current mode. */
 export function create_shelf_window_shelf_view_options(parameters: ShelfWindowShelfViewOptionsParameters): ShelfViewOptions {
-  const { shelf_app_state_request_client, is_demo_mode_enabled } = parameters;
+  const { shelf_app_state_request_client, is_demo_mode_enabled, shelf_window_app_state, now_playing_follow_controller } =
+    parameters;
   const send_request = (request_body: ShelfAppStateRequestBody) =>
     send_shelf_app_state_request_without_reply(shelf_app_state_request_client, request_body);
   return {
@@ -134,14 +137,16 @@ export function create_shelf_window_shelf_view_options(parameters: ShelfWindowSh
     on_album_click: (saved_album) => {
       const album_click_request = choose_album_click_request(
         saved_album,
-        parameters.get_now_playing_track(),
-        parameters.get_resumable_paused_track(),
+        shelf_window_app_state.now_playing_track,
+        shelf_window_app_state.resumable_paused_track,
+        shelf_window_app_state.provisional_now_playing_album_id,
       );
       if (!album_click_request) {
         return;
       }
-      parameters.on_album_play_requested(saved_album);
-      parameters.show_provisional_now_playing_strip(saved_album);
+      now_playing_follow_controller.start_following(saved_album.spotify_album_id);
+      shelf_window_app_state.show_provisional_now_playing_strip(saved_album);
+      shelf_window_app_state.show_now_playing_strip_in_shelf_view(now_playing_follow_controller.is_following());
       send_request(album_click_request);
     },
     on_browse_interaction: parameters.on_browse_interaction,
@@ -157,7 +162,7 @@ export function create_shelf_window_shelf_view_options(parameters: ShelfWindowSh
     load_album_tracks: (saved_album) =>
       load_album_tracks(saved_album, is_demo_mode_enabled(), shelf_app_state_request_client),
     on_track_click: (saved_album, album_track) => {
-      parameters.on_album_play_requested(saved_album);
+      now_playing_follow_controller.start_following(saved_album.spotify_album_id);
       send_request({ request_kind: "play_album_track", spotify_album_id: saved_album.spotify_album_id, album_track });
     },
     load_cover_bitmap: (saved_album, size_px) =>

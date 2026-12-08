@@ -40,12 +40,6 @@ let shown_shelf_popup_view: "shelf_view" | "spotify_connection_view" | null = nu
 let spotify_settings_requested = false;
 let shelf_popup_visible = false;
 
-/** While the popup shows, moves its shelf to the album Spotify plays, and back to it after the user stops browsing. */
-const shelf_popup_now_playing_follow_controller = create_shelf_window_now_playing_follow_controller(
-  () => shelf_view,
-  (following) => shelf_window_app_state.show_now_playing_strip_in_shelf_view(following),
-);
-
 document.addEventListener("keydown", (keyboard_event) => {
   if (keyboard_event.key === "Escape") {
     void invoke("hide_shelf_popup_command");
@@ -138,14 +132,8 @@ function create_popup_shelf_view(library_state: ShelfLibraryState): Promise<Shel
         shelf_window_app_state.cancel_album_jump_awaiting_list();
         shelf_popup_now_playing_follow_controller.note_browse_interaction();
       },
-      on_album_play_requested: (saved_album) =>
-        shelf_popup_now_playing_follow_controller.start_following(saved_album.spotify_album_id),
-      show_provisional_now_playing_strip: (saved_album) => {
-        shelf_window_app_state.show_provisional_now_playing_strip(saved_album);
-        shelf_window_app_state.show_now_playing_strip_in_shelf_view(shelf_popup_now_playing_follow_controller.is_following());
-      },
-      get_now_playing_track: () => shelf_window_app_state.now_playing_track,
-      get_resumable_paused_track: () => shelf_window_app_state.resumable_paused_track,
+      shelf_window_app_state,
+      now_playing_follow_controller: shelf_popup_now_playing_follow_controller,
     }),
   );
 }
@@ -252,5 +240,11 @@ const shelf_window_app_state = new ShelfWindowAppState(shelf_app_state_request_c
     }),
   ],
 }, Date.now);
+
+/** While the popup shows, moves its shelf to the album Spotify plays, and back to it after the user stops browsing. */
+const shelf_popup_now_playing_follow_controller = create_shelf_window_now_playing_follow_controller(
+  () => shelf_view,
+  shelf_window_app_state,
+);
 
 void shelf_window_app_state.start();

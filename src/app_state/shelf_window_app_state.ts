@@ -242,6 +242,11 @@ export class ShelfWindowAppState {
     this.track_uri_before_provisional_strip = this.now_playing_track?.spotify_track_uri ?? null;
   }
 
+  /** The album of the provisional strip state, or null without one. */
+  get provisional_now_playing_album_id(): string | null {
+    return this.provisional_now_playing_strip_state?.spotify_album_id ?? null;
+  }
+
   /**
    * Shows a message from `shelf_app_state` in the shelf view. The owner sends one when a play fails, and then no
    * broadcast follows, so the message drops a provisional strip state and the strip shows the current track again.
