@@ -467,17 +467,25 @@ export class ShelfAppStateOwner {
   /**
    * Sets the guest album from the current track and the library. The guest object stays while its album stays,
    * so that it keeps the state that later steps add to it. Returns whether the guest's album changed.
+   * Without a current track, the guest stays while it is the album of the resumable paused track,
+   * so that ▶ on its strip can resume that track.
    */
   private update_now_playing_guest_album(): boolean {
-    const now_playing_track = this.connected_spotify_account?.now_playing_poller.last_now_playing_track ?? null;
+    const connected_spotify_account = this.connected_spotify_account;
+    const now_playing_track = connected_spotify_account?.now_playing_poller.last_now_playing_track ?? null;
     const previous_guest_album_id = this.now_playing_guest_album?.spotify_album_id ?? null;
+    const guest_album_id_to_keep = now_playing_track
+      ? now_playing_track.spotify_album_id
+      : connected_spotify_account?.resumable_paused_track?.spotify_album_id === previous_guest_album_id
+        ? previous_guest_album_id
+        : null;
     if (
-      !now_playing_track ||
+      guest_album_id_to_keep === null ||
       this.app_settings.demo_mode_enabled ||
-      this.find_library_album(now_playing_track.spotify_album_id)
+      this.find_library_album(guest_album_id_to_keep)
     ) {
       this.now_playing_guest_album = null;
-    } else if (previous_guest_album_id !== now_playing_track.spotify_album_id) {
+    } else if (now_playing_track && previous_guest_album_id !== now_playing_track.spotify_album_id) {
       this.now_playing_guest_album = convert_spotify_player_album_to_guest_album(now_playing_track.spotify_player_album);
       this.cache_guest_album_cover_and_check_spotify_library(this.now_playing_guest_album);
     }

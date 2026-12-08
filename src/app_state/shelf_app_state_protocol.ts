@@ -50,12 +50,14 @@ export interface ShelfNowPlayingState {
   /**
    * The last paused track. It stays after the Spotify player is gone, for example after Spotify quits,
    * so that play-pause on the strip resumes it. A track that plays clears it.
-   * It is not the current track: the follow rule does not use it. Without a current track, the strip shows it.
+   * It is not the current track, so a new album that it belongs to does not move a following shelf.
+   * Without a current track, the shelves open its album and return to it, and the strip shows it.
    */
   resumable_paused_track: ShelfResumablePausedTrack | null;
   /**
    * The album of the current track, playing or paused, when the library does not hold it.
-   * Null without a track, in demo mode, and for a library album. The shelf windows show it in the middle of the album list.
+   * Without a current track, the guest stays while it is the album of the resumable paused track.
+   * Null in demo mode and for a library album. The shelf windows show it in the middle of the album list.
    */
   now_playing_guest_album: GuestAlbum | null;
 }

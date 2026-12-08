@@ -723,6 +723,48 @@ describe("ShelfAppStateOwner", () => {
     expect(last_now_playing_broadcast.now_playing_guest_album).toBeNull();
   });
 
+  it("guest_of_the_resumable_paused_track_stays_after_the_player_is_gone", async () => {
+    const fake_client = create_spotify_web_api_client_with_player([false]);
+    const player_states: (SpotifyPlayerState | null)[] = [
+      { ...create_player_state_of_album("outside_album"), is_playing: false },
+      null,
+    ];
+    fake_client.spotify_web_api_client.get_json_or_null = async <ResponseBody>() =>
+      (player_states.shift() ?? null) as ResponseBody;
+    const { owner, send_request, broadcast_events } = create_owner_with_fakes({
+      create_spotify_web_api_client: () => fake_client.spotify_web_api_client,
+    });
+    await owner.start();
+    await send_request("shelf_popup", { request_kind: "poll_now_playing" }).handled;
+    await send_request("shelf_popup", { request_kind: "poll_now_playing" }).handled;
+    const last_now_playing_broadcast = now_playing_broadcasts(broadcast_events).at(-1)!;
+    expect(last_now_playing_broadcast.now_playing_track).toBeNull();
+    expect(last_now_playing_broadcast.resumable_paused_track?.spotify_album_id).toBe("outside_album");
+    expect(last_now_playing_broadcast.now_playing_guest_album?.spotify_album_id).toBe("outside_album");
+  });
+
+  it("guest_of_the_resumable_paused_track_leaves_when_another_track_plays", async () => {
+    const fake_client = create_spotify_web_api_client_with_player([false]);
+    const player_states: (SpotifyPlayerState | null)[] = [
+      { ...create_player_state_of_album("outside_album"), is_playing: false },
+      null,
+      create_player_state_of_album("library_album"),
+    ];
+    fake_client.spotify_web_api_client.get_json_or_null = async <ResponseBody>() =>
+      (player_states.shift() ?? null) as ResponseBody;
+    const { owner, send_request, broadcast_events } = create_owner_with_fakes({
+      load_saved_albums_library: async () => create_fresh_saved_albums_library([LIBRARY_ALBUM]),
+      create_spotify_web_api_client: () => fake_client.spotify_web_api_client,
+    });
+    await owner.start();
+    await send_request("shelf_popup", { request_kind: "poll_now_playing" }).handled;
+    await send_request("shelf_popup", { request_kind: "poll_now_playing" }).handled;
+    await send_request("shelf_popup", { request_kind: "poll_now_playing" }).handled;
+    const last_now_playing_broadcast = now_playing_broadcasts(broadcast_events).at(-1)!;
+    expect(last_now_playing_broadcast.resumable_paused_track).toBeNull();
+    expect(last_now_playing_broadcast.now_playing_guest_album).toBeNull();
+  });
+
   it("play_album_plays_the_guest", async () => {
     const played_album_uris: string[] = [];
     const { owner, send_request, window_events } = create_owner_with_fakes({
