@@ -23,6 +23,9 @@ function create_library_state(
   };
 }
 
+/** The time of the fake clock that each test window gets. */
+const FAKE_NOW_MS = 5_000_000;
+
 /** The call name and the album ids joined by commas. An empty list gives the call name alone. */
 function describe_album_list_call(call_name: string, saved_albums: readonly SavedAlbum[]): string {
   return [call_name, saved_albums.map((saved_album) => saved_album.spotify_album_id).join(",")].filter(Boolean).join(" ");
@@ -87,7 +90,7 @@ function create_shelf_window_app_state_with_fakes(
     () => "request_1",
   );
   return {
-    shelf_window_app_state: new ShelfWindowAppState(shelf_app_state_request_client, view_hooks),
+    shelf_window_app_state: new ShelfWindowAppState(shelf_app_state_request_client, view_hooks, () => FAKE_NOW_MS),
     calls,
     fake_shelf_view,
     /** Shows the shelf view, as a window does when it has created it. */
@@ -384,6 +387,15 @@ describe("ShelfWindowAppState", () => {
       "show_now_playing_strip First",
       "show_now_playing_strip Track t9",
     ]);
+  });
+
+  it("provisional_strip_reads_its_progress_time_from_the_given_clock", () => {
+    const { shelf_window_app_state, fake_shelf_view } = create_shelf_window_app_state_with_fakes("shelf_view");
+    const shown_strip_states: (ShelfNowPlayingStripState | null)[] = [];
+    fake_shelf_view.show_now_playing_strip = (strip_state) => shown_strip_states.push(strip_state);
+    shelf_window_app_state.show_provisional_now_playing_strip(create_saved_album_with_first_track("album_2", "First"));
+    shelf_window_app_state.show_now_playing_strip_in_shelf_view(true);
+    expect(shown_strip_states[0]?.track_progress_read_at_ms).toBe(FAKE_NOW_MS);
   });
 
   it("provisional_strip_outlasts_a_broadcast_of_the_track_from_before_the_click", () => {

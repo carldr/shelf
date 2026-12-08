@@ -251,6 +251,6 @@ const shelf_window_app_state = new ShelfWindowAppState(shelf_app_state_request_c
       shelf_popup_visibility_reporter.set_window_shown(false);
     }),
   ],
-});
+}, Date.now);
 
 void shelf_window_app_state.start();

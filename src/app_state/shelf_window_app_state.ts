@@ -112,6 +112,8 @@ export class ShelfWindowAppState {
   constructor(
     private readonly shelf_app_state_request_client: ShelfAppStateRequestClient,
     private readonly view_hooks: ShelfWindowViewHooks,
+    /** The clock of the provisional strip state. The windows give `Date.now`. */
+    private readonly now_ms: () => number,
   ) {}
 
   apply_shelf_library_state(library_state: ShelfLibraryState): void {
@@ -236,7 +238,7 @@ export class ShelfWindowAppState {
    * Call `show_now_playing_strip_in_shelf_view` after it.
    */
   show_provisional_now_playing_strip(saved_album: SavedAlbum): void {
-    this.provisional_now_playing_strip_state = build_provisional_now_playing_strip_state(saved_album, Date.now());
+    this.provisional_now_playing_strip_state = build_provisional_now_playing_strip_state(saved_album, this.now_ms());
     this.track_uri_before_provisional_strip = this.now_playing_track?.spotify_track_uri ?? null;
   }
 

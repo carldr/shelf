@@ -405,6 +405,6 @@ const shelf_window_app_state = new ShelfWindowAppState(shelf_app_state_request_c
       apply_xeneon_edge_touchscreen_status(touchscreen_status_at_load);
     }
   },
-});
+}, Date.now);
 
 void shelf_window_app_state.start();
