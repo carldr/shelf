@@ -9,6 +9,7 @@ import {
   load_cached_album_cover_thumbnail_bitmap,
 } from "../library/album_cover_cache";
 import type { AlbumTracksLoad } from "../library/album_tracks";
+import { is_guest_album } from "../library/guest_album";
 import type { SavedAlbum } from "../library/saved_album";
 import type { SavedAlbumSortOrder } from "../library/saved_album_sort_order";
 import type { SpotifyNowPlayingTrack } from "../spotify/spotify_now_playing_poller";
@@ -162,12 +163,21 @@ export function create_shelf_window_shelf_view_options(parameters: ShelfWindowSh
     load_cover_bitmap: (saved_album, size_px) =>
       is_demo_mode_enabled()
         ? draw_demo_album_cover_bitmap(saved_album, size_px)
-        : load_cached_album_cover_bitmap(saved_album, size_px),
+        : is_uncached_guest_album(saved_album)
+          ? Promise.resolve(null)
+          : load_cached_album_cover_bitmap(saved_album, size_px),
     load_cover_thumbnail_bitmap: (saved_album) =>
       is_demo_mode_enabled()
         ? draw_demo_album_cover_bitmap(saved_album, ALBUM_COVER_THUMBNAIL_SIZE_PX)
-        : load_cached_album_cover_thumbnail_bitmap(saved_album),
+        : is_uncached_guest_album(saved_album)
+          ? Promise.resolve(null)
+          : load_cached_album_cover_thumbnail_bitmap(saved_album),
   };
+}
+
+/** A guest album whose cover the cache does not hold yet. It shows a neutral insert, so Shelf reads no cover file for it. */
+function is_uncached_guest_album(saved_album: SavedAlbum): boolean {
+  return is_guest_album(saved_album) && !saved_album.guest_cover_cached;
 }
 
 /** Generated tracks in demo mode. Otherwise the stored tracks at once, and a request for the rest to `shelf_app_state`. */

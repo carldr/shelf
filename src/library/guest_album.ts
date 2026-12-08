@@ -1,0 +1,58 @@
+import type { SpotifyPlayerAlbum } from "../spotify/spotify_now_playing_poller";
+import { convert_spotify_saved_album_item, type SavedAlbum } from "./saved_album";
+
+/**
+ * The album of the current track, playing or paused, when the library does not hold it.
+ * The shelf shows it as a guest CD in the middle of the album list. It is never written to albums.json.
+ */
+export interface GuestAlbum extends SavedAlbum {
+  is_guest_album: true;
+  /** True once the cover cache holds the guest's cover. Until then the guest shows a neutral insert and spine. */
+  guest_cover_cached: boolean;
+  /** Whether the user saved the album in Spotify after the last sync. Null until Shelf checks. */
+  saved_in_spotify_library_since_sync: boolean | null;
+}
+
+export function is_guest_album(saved_album: SavedAlbum): saved_album is GuestAlbum {
+  return (saved_album as Partial<GuestAlbum>).is_guest_album === true;
+}
+
+/**
+ * The guest record of the player's album. The player gives no tracks, so the back of the guest reads them from Spotify.
+ * The guest has no save date, so `added_at` is empty.
+ */
+export function convert_spotify_player_album_to_guest_album(spotify_player_album: SpotifyPlayerAlbum): GuestAlbum {
+  return {
+    ...convert_spotify_saved_album_item({ added_at: "", album: spotify_player_album }),
+    album_tracks: null,
+    album_track_count: spotify_player_album.total_tracks,
+    cover_dominant_colour: null,
+    is_guest_album: true,
+    guest_cover_cached: false,
+    saved_in_spotify_library_since_sync: null,
+  };
+}
+
+/** The sorted library with the guest at index `floor(album_count / 2)`, or the same list without a guest. */
+export function insert_guest_album_into_sorted_albums(
+  sorted_saved_albums: readonly SavedAlbum[],
+  guest_album: GuestAlbum | null,
+): readonly SavedAlbum[] {
+  if (!guest_album) {
+    return sorted_saved_albums;
+  }
+  const guest_album_index = Math.floor(sorted_saved_albums.length / 2);
+  return [
+    ...sorted_saved_albums.slice(0, guest_album_index),
+    guest_album,
+    ...sorted_saved_albums.slice(guest_album_index),
+  ];
+}
+
+/**
+ * Whether two guests are equal in every field. Each broadcast arrives in a shelf window as a new object,
+ * so the window compares the fields and not the objects.
+ */
+export function is_same_guest_album(first_guest_album: GuestAlbum | null, second_guest_album: GuestAlbum | null): boolean {
+  return JSON.stringify(first_guest_album) === JSON.stringify(second_guest_album);
+}

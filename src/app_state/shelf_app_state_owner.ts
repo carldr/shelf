@@ -1,6 +1,7 @@
 import type { AppSettings } from "../app_settings_store";
 import { generate_demo_saved_albums } from "../demo/demo_saved_albums";
 import { fetch_spotify_album_tracks, type AlbumTrack } from "../library/album_tracks";
+import { convert_spotify_player_album_to_guest_album, type GuestAlbum } from "../library/guest_album";
 import type { SavedAlbum } from "../library/saved_album";
 import { sort_saved_albums } from "../library/saved_album_sort_order";
 import { is_saved_albums_library_stale, type SavedAlbumsLibrary } from "../library/saved_albums_library_store";
@@ -166,6 +167,8 @@ export class ShelfAppStateOwner {
   private readonly remaining_album_tracks_by_spotify_album_id = new Map<string, Promise<AlbumTrack[]>>();
   private readonly visible_shelf_windows = new Set<ShelfWindowLabel>();
   private now_playing_poll_interval_handle: ReturnType<typeof setInterval> | null = null;
+  /** See `ShelfNowPlayingState.now_playing_guest_album`. `update_now_playing_guest_album` sets it. */
+  private now_playing_guest_album: GuestAlbum | null = null;
   /** The Liked Songs state of the last track that Shelf checked. It counts only while that track is current. */
   private track_liked_songs_state: SpotifyTrackLikedSongsState | null = null;
   /** Counts the likes and unlikes that completed. A check that started before one of them drops its answer. */
@@ -368,6 +371,7 @@ export class ShelfAppStateOwner {
           ? track_liked_songs_state.in_liked_songs
           : null,
       resumable_paused_track: this.connected_spotify_account?.resumable_paused_track ?? null,
+      now_playing_guest_album: this.now_playing_guest_album,
     };
   }
 
@@ -421,14 +425,51 @@ export class ShelfAppStateOwner {
       .catch((emit_error) => console.warn(`Shelf could not send a message to ${window_label}`, emit_error));
   }
 
+  /** The album in the library, or else the guest album. */
   private find_saved_album(spotify_album_id: string): SavedAlbum {
-    const saved_album = this.saved_albums_library?.saved_albums.find(
-      (library_album) => library_album.spotify_album_id === spotify_album_id,
-    );
+    const saved_album =
+      this.find_library_album(spotify_album_id) ??
+      (this.now_playing_guest_album?.spotify_album_id === spotify_album_id ? this.now_playing_guest_album : null);
     if (!saved_album) {
-      throw new Error(`The album ${spotify_album_id} is not in the library.`);
+      throw new Error(`The album ${spotify_album_id} is not in the library and is not the guest album.`);
     }
     return saved_album;
+  }
+
+  private find_library_album(spotify_album_id: string): SavedAlbum | null {
+    return (
+      this.saved_albums_library?.saved_albums.find((library_album) => library_album.spotify_album_id === spotify_album_id) ??
+      null
+    );
+  }
+
+  /**
+   * Sets the guest album from the current track and the library. The guest object stays while its album stays,
+   * so that it keeps the state that later steps add to it. Returns whether the guest's album changed.
+   */
+  private update_now_playing_guest_album(): boolean {
+    const now_playing_track = this.connected_spotify_account?.now_playing_poller.last_now_playing_track ?? null;
+    const previous_guest_album_id = this.now_playing_guest_album?.spotify_album_id ?? null;
+    if (
+      !now_playing_track ||
+      this.app_settings.demo_mode_enabled ||
+      this.find_library_album(now_playing_track.spotify_album_id)
+    ) {
+      this.now_playing_guest_album = null;
+    } else if (previous_guest_album_id !== now_playing_track.spotify_album_id) {
+      this.now_playing_guest_album = convert_spotify_player_album_to_guest_album(now_playing_track.spotify_player_album);
+    }
+    return (this.now_playing_guest_album?.spotify_album_id ?? null) !== previous_guest_album_id;
+  }
+
+  /**
+   * Sets the guest album after a change of the library, the account or demo mode, and broadcasts a changed guest.
+   * Call it before `broadcast_library_state`, so that a shelf window never holds the album both in the library and as the guest.
+   */
+  private update_now_playing_guest_album_and_broadcast_change(): void {
+    if (this.update_now_playing_guest_album()) {
+      this.broadcast_now_playing_state();
+    }
   }
 
   private async connect_spotify_account(
@@ -472,6 +513,7 @@ export class ShelfAppStateOwner {
     this.saved_albums_library = await this.owner_dependencies.load_saved_albums_library();
     void this.sync_library();
     this.update_now_playing_poll_interval();
+    this.update_now_playing_guest_album_and_broadcast_change();
     this.broadcast_account_state();
     this.broadcast_library_state();
   }
@@ -481,6 +523,7 @@ export class ShelfAppStateOwner {
     this.connected_spotify_account = null;
     this.connection_status_message = null;
     this.update_now_playing_poll_interval();
+    this.update_now_playing_guest_album_and_broadcast_change();
     this.broadcast_account_state();
     this.broadcast_library_state();
   }
@@ -490,6 +533,7 @@ export class ShelfAppStateOwner {
     await this.owner_dependencies.save_app_settings(this.app_settings);
     this.load_demo_library();
     this.connection_status_message = null;
+    this.update_now_playing_guest_album_and_broadcast_change();
     this.broadcast_account_state();
     this.broadcast_library_state();
   }
@@ -648,6 +692,7 @@ export class ShelfAppStateOwner {
     this.library_sync_in_progress = false;
     this.sync_status_text = sync_status_text;
     // After a failed sync the shelves show the library from before it.
+    this.update_now_playing_guest_album_and_broadcast_change();
     this.broadcast_library_state();
     this.broadcast_sync_state();
   }
@@ -689,9 +734,13 @@ export class ShelfAppStateOwner {
     }
   }
 
-  /** Broadcasts the new track at once, with its Liked Songs state unknown if it is a new track, then checks that state. */
+  /**
+   * Broadcasts the new track and the guest album at once, with the Liked Songs state unknown if it is a new track,
+   * then checks that state.
+   */
   private handle_now_playing_track_change(): void {
     this.update_resumable_paused_track();
+    this.update_now_playing_guest_album();
     this.broadcast_now_playing_state();
     void this.check_now_playing_track_in_liked_songs();
   }

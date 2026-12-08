@@ -671,6 +671,96 @@ describe("ShelfAppStateOwner", () => {
     expect(window_message_texts(window_events)).toEqual(["Spotify refused to play the album."]);
   });
 
+  it("track_of_an_album_outside_the_library_broadcasts_a_guest", async () => {
+    const { owner, send_request, broadcast_events } = create_owner_with_fakes({
+      load_saved_albums_library: async () => create_fresh_saved_albums_library([LIBRARY_ALBUM]),
+      create_spotify_web_api_client: () =>
+        create_spotify_web_api_client_with_player([false], create_player_state_of_album("outside_album"))
+          .spotify_web_api_client,
+    });
+    await owner.start();
+    await send_request("shelf_popup", { request_kind: "poll_now_playing" }).handled;
+    const last_now_playing_broadcast = now_playing_broadcasts(broadcast_events).at(-1)!;
+    expect(last_now_playing_broadcast.now_playing_guest_album?.spotify_album_id).toBe("outside_album");
+  });
+
+  it("track_of_a_library_album_broadcasts_no_guest", async () => {
+    const { owner, send_request, broadcast_events } = create_owner_with_fakes({
+      load_saved_albums_library: async () => create_fresh_saved_albums_library([LIBRARY_ALBUM]),
+      create_spotify_web_api_client: () =>
+        create_spotify_web_api_client_with_player([false], create_player_state_of_album("library_album"))
+          .spotify_web_api_client,
+    });
+    await owner.start();
+    await send_request("shelf_popup", { request_kind: "poll_now_playing" }).handled;
+    const last_now_playing_broadcast = now_playing_broadcasts(broadcast_events).at(-1)!;
+    expect(last_now_playing_broadcast.now_playing_track?.spotify_album_id).toBe("library_album");
+    expect(last_now_playing_broadcast.now_playing_guest_album).toBeNull();
+  });
+
+  it("guest_leaves_when_the_track_ends", async () => {
+    const fake_client = create_spotify_web_api_client_with_player([false]);
+    const player_states: (SpotifyPlayerState | null)[] = [create_player_state_of_album("outside_album"), null];
+    fake_client.spotify_web_api_client.get_json_or_null = async <ResponseBody>() =>
+      (player_states.shift() ?? null) as ResponseBody;
+    const { owner, send_request, broadcast_events } = create_owner_with_fakes({
+      create_spotify_web_api_client: () => fake_client.spotify_web_api_client,
+    });
+    await owner.start();
+    await send_request("shelf_popup", { request_kind: "poll_now_playing" }).handled;
+    expect(now_playing_broadcasts(broadcast_events).at(-1)!.now_playing_guest_album).not.toBeNull();
+    await send_request("shelf_popup", { request_kind: "poll_now_playing" }).handled;
+    const last_now_playing_broadcast = now_playing_broadcasts(broadcast_events).at(-1)!;
+    expect(last_now_playing_broadcast.now_playing_guest_album).toBeNull();
+  });
+
+  it("play_album_plays_the_guest", async () => {
+    const played_album_uris: string[] = [];
+    const { owner, send_request, window_events } = create_owner_with_fakes({
+      load_saved_albums_library: async () => create_fresh_saved_albums_library([LIBRARY_ALBUM]),
+      create_spotify_web_api_client: () =>
+        create_spotify_web_api_client_with_player([false], create_player_state_of_album("outside_album"))
+          .spotify_web_api_client,
+      play_spotify_album: async (spotify_album_uri) => {
+        played_album_uris.push(spotify_album_uri);
+      },
+    });
+    await owner.start();
+    await send_request("shelf_popup", { request_kind: "poll_now_playing" }).handled;
+    await send_request("shelf_popup", { request_kind: "play_album", spotify_album_id: "outside_album" }).handled;
+    expect(played_album_uris).toEqual(["spotify:album:outside_album"]);
+    expect(window_events.map((window_event) => window_event.payload)).not.toContainEqual(
+      expect.objectContaining({ reply_ok: false }),
+    );
+  });
+
+  it("sync_that_adds_the_guest_album_broadcasts_no_guest_before_the_library", async () => {
+    const { owner, send_request, broadcast_events } = create_owner_with_fakes({
+      load_saved_albums_library: async () => create_fresh_saved_albums_library([LIBRARY_ALBUM]),
+      sync_saved_albums_library: async () =>
+        create_fresh_saved_albums_library([LIBRARY_ALBUM, create_saved_album("outside_album", "2026-12-07T11:00:00Z")]),
+      create_spotify_web_api_client: () =>
+        create_spotify_web_api_client_with_player([false], create_player_state_of_album("outside_album"))
+          .spotify_web_api_client,
+    });
+    await owner.start();
+    await send_request("shelf_popup", { request_kind: "poll_now_playing" }).handled;
+    broadcast_events.length = 0;
+    await send_request("shelf_popup", { request_kind: "sync_library" }).handled;
+    const guest_and_library_events = broadcast_events
+      .filter(
+        (broadcast_event) =>
+          broadcast_event.event_name === SHELF_NOW_PLAYING_CHANGED_EVENT ||
+          broadcast_event.event_name === SHELF_LIBRARY_CHANGED_EVENT,
+      )
+      .map((broadcast_event) =>
+        broadcast_event.event_name === SHELF_NOW_PLAYING_CHANGED_EVENT
+          ? `guest ${(broadcast_event.payload as ShelfNowPlayingState).now_playing_guest_album?.spotify_album_id ?? null}`
+          : "library",
+      );
+    expect(guest_and_library_events).toEqual(["guest null", "library"]);
+  });
+
   it("next_and_previous_send_post_and_poll_one_second_later", async () => {
     const fake_client = create_spotify_web_api_client_with_player([false]);
     const { owner, send_request, timeout_delays } = create_owner_with_fakes({
@@ -831,6 +921,23 @@ const PLAYER_STATE_WITH_TRACK_T1: SpotifyPlayerState = {
     },
   },
 };
+
+const LIBRARY_ALBUM = create_saved_album("library_album", "2026-01-01T00:00:00Z");
+
+/** GET /me/player plays track t1 of the album `spotify_album_id`. */
+function create_player_state_of_album(spotify_album_id: string): SpotifyPlayerState {
+  return {
+    ...PLAYER_STATE_WITH_TRACK_T1,
+    item: {
+      ...PLAYER_STATE_WITH_TRACK_T1.item!,
+      album: {
+        ...PLAYER_STATE_WITH_TRACK_T1.item!.album!,
+        id: spotify_album_id,
+        uri: `spotify:album:${spotify_album_id}`,
+      },
+    },
+  };
+}
 
 /** GET /me/player has track t3 of album a1, paused 61 s into the track. */
 const PAUSED_PLAYER_STATE_WITH_TRACK_T3_AT_61_SECONDS: SpotifyPlayerState = {

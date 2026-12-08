@@ -1,4 +1,5 @@
 import type { AlbumTrack } from "../library/album_tracks";
+import type { GuestAlbum } from "../library/guest_album";
 import type { SavedAlbum } from "../library/saved_album";
 import type { SavedAlbumSortOrder } from "../library/saved_album_sort_order";
 import type { SpotifyNowPlayingTrack } from "../spotify/spotify_now_playing_poller";
@@ -52,6 +53,11 @@ export interface ShelfNowPlayingState {
    * It is not the current track: the follow rule does not use it. Without a current track, the strip shows it.
    */
   resumable_paused_track: ShelfResumablePausedTrack | null;
+  /**
+   * The album of the current track, playing or paused, when the library does not hold it.
+   * Null without a track, in demo mode, and for a library album. The shelf windows show it in the middle of the album list.
+   */
+  now_playing_guest_album: GuestAlbum | null;
 }
 
 export interface ShelfAccountState {

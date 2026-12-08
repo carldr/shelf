@@ -1,4 +1,5 @@
 import type { AlbumTrack, AlbumTracksLoad } from "../library/album_tracks";
+import { is_guest_album } from "../library/guest_album";
 import type { SavedAlbum } from "../library/saved_album";
 import { SAVED_ALBUM_SORT_ORDER_LABELS, type SavedAlbumSortOrder } from "../library/saved_album_sort_order";
 import { ShelfAlbumSpinLayer } from "../shelf/shelf_album_spin_layer";
@@ -70,11 +71,11 @@ export interface ShelfView {
    * Null hides the strip, for example while the user browses. While the shelf hides, the view keeps the state for later.
    */
   show_now_playing_strip(strip_state: ShelfNowPlayingStripState | null): void;
-  /** Puts the album in the middle, open. Returns false if it is not in the library. */
+  /** Puts the album in the middle, open. Returns false if it is not in the album list. */
   jump_to_album(spotify_album_id: string): boolean;
   /**
    * Scrolls the album to the middle and opens it, as a click on its spine does.
-   * A turned album goes back at once first. Returns false if the album is not in the library.
+   * A turned album goes back at once first. Returns false if the album is not in the album list.
    */
   bring_album_to_middle_and_open(spotify_album_id: string): boolean;
   /** Closes the centre album, so the shelf shows only spines. */
@@ -107,10 +108,16 @@ export interface ShelfView {
   find_scrolling_track_list_at(touch_x: number, touch_y: number): HTMLElement | null;
   /**
    * Without animation, puts the album in the middle and opens it, or closes the centre album for null
-   * or an album not in the library. Draws the result at once, also while the shelf is hidden.
+   * or an album not in the album list. Draws the result at once, also while the shelf is hidden.
    */
   show_now_playing_album_at_once(spotify_album_id: string | null): void;
+  /** Shows a new album list with its middle album in the middle, closed. A turned album goes back at once first. */
   show_albums(sorted_saved_albums: readonly SavedAlbum[]): void;
+  /**
+   * Shows a new album list, such as the list with the guest album added or removed, and keeps the shelf where it is:
+   * the centre album, its open amount and a turned album stay on screen. Albums after a joined or removed album move one place.
+   */
+  show_albums_keeping_centre_album(sorted_saved_albums: readonly SavedAlbum[]): void;
   /** Shows the library's sort order in the popup's sort menu or on the Edge settings panel. */
   show_sort_order(saved_album_sort_order: SavedAlbumSortOrder): void;
   show_sync_status(sync_status_text: string): void;
@@ -354,21 +361,32 @@ export async function create_shelf_view(container: HTMLElement, options: ShelfVi
     );
   }
 
+  /** The albums the shelf draws, repeated in the stress test. Shows the count of library albums: a guest album does not count. */
+  const prepare_shown_albums = (sorted_saved_albums: readonly SavedAlbum[]): readonly SavedAlbum[] => {
+    const shown_albums = STRESS_TEST_ALBUM_COUNT
+      ? repeat_albums_to_count(sorted_saved_albums, STRESS_TEST_ALBUM_COUNT)
+      : sorted_saved_albums;
+    const library_album_count = shown_albums.filter((shown_album) => !is_guest_album(shown_album)).length;
+    if (popup_toolbar_elements) {
+      popup_toolbar_elements.album_count_element.textContent = `${library_album_count} albums`;
+    }
+    shelf_edge_settings_panel?.show_album_count(library_album_count);
+    return shown_albums;
+  };
+
   return {
     show_albums(sorted_saved_albums) {
-      const shown_albums = STRESS_TEST_ALBUM_COUNT
-        ? repeat_albums_to_count(sorted_saved_albums, STRESS_TEST_ALBUM_COUNT)
-        : sorted_saved_albums;
-      if (popup_toolbar_elements) {
-        popup_toolbar_elements.album_count_element.textContent = `${shown_albums.length} albums`;
-      }
-      shelf_edge_settings_panel?.show_album_count(shown_albums.length);
+      const shown_albums = prepare_shown_albums(sorted_saved_albums);
       album_spin_layer.put_album_back_at_once();
       shelf_renderer.set_albums(shown_albums);
       if (STRESS_TEST_ALBUM_COUNT) {
         // The sweep measures the shelf with an album opening in the middle, as a user sees it while scrolling.
         shelf_renderer.open_centre_album();
       }
+    },
+    show_albums_keeping_centre_album(sorted_saved_albums) {
+      // The turned album keeps its id, so the renderer keeps it hidden and the spin layer keeps drawing it.
+      shelf_renderer.replace_albums_keeping_centre_album(prepare_shown_albums(sorted_saved_albums));
     },
     show_sort_order(saved_album_sort_order) {
       if (popup_toolbar_elements) {

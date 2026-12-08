@@ -148,8 +148,8 @@ function create_popup_shelf_view(library_state: ShelfLibraryState): Promise<Shel
 }
 
 /**
- * Resumes drawing and opens the album of the current track in the middle.
- * If that album is not in the library, or no track plays, the shelf keeps its position and closes the centre album.
+ * Resumes drawing and opens the album of the current track in the middle. An album outside the library is the guest album,
+ * which is in the album list. If no track plays, the shelf keeps its position and closes the centre album.
  * The shelf then follows the album of the current track.
  */
 async function show_shelf_popup_contents(): Promise<void> {
@@ -164,7 +164,9 @@ async function show_shelf_popup_contents(): Promise<void> {
   const polled_now_playing_track = await shelf_app_state_request_client.request<SpotifyNowPlayingTrack | null>({
     request_kind: "poll_now_playing",
   });
-  if (!polled_now_playing_track || !shelf_view.jump_to_album(polled_now_playing_track.spotify_album_id)) {
+  if (polled_now_playing_track) {
+    shelf_view.jump_to_album(polled_now_playing_track.spotify_album_id);
+  } else {
     shelf_view.close_centre_album();
   }
   shelf_popup_now_playing_follow_controller.start_following(polled_now_playing_track?.spotify_album_id ?? null);

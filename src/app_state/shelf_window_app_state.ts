@@ -1,6 +1,7 @@
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 import { resolve_album_covers_directory_path } from "../library/album_cover_cache";
+import { insert_guest_album_into_sorted_albums, is_same_guest_album, type GuestAlbum } from "../library/guest_album";
 import type { SavedAlbum } from "../library/saved_album";
 import type { SpotifyNowPlayingTrack } from "../spotify/spotify_now_playing_poller";
 import {
@@ -84,6 +85,8 @@ export class ShelfWindowAppState {
    * Without a current track, the strip shows it, so that play-pause can resume it.
    */
   resumable_paused_track: ShelfResumablePausedTrack | null = null;
+  /** The album of the current track when the library does not hold it. The shelf view shows it in the middle of the list. */
+  now_playing_guest_album: GuestAlbum | null = null;
   /**
    * The strip state of an album that a click just played, before the poll reads the player.
    * A broadcast of another track or of that album replaces it. A window message, which reports a failed play, drops it.
@@ -150,13 +153,18 @@ export class ShelfWindowAppState {
 
   /** The first albums in a new shelf view open the now-playing album, if the window asks for it. */
   private show_albums_in_shelf_view(shelf_view: ShelfView, library_state: ShelfLibraryState): void {
-    shelf_view.show_albums(library_state.sorted_saved_albums);
+    shelf_view.show_albums(this.shown_albums(library_state));
     if (shelf_view === this.known_shelf_view && this.new_shelf_view_awaits_first_albums) {
       this.new_shelf_view_awaits_first_albums = false;
       if (this.view_hooks.open_now_playing_album_in_new_shelf_view) {
         shelf_view.show_now_playing_album_at_once(this.now_playing_track?.spotify_album_id ?? null);
       }
     }
+  }
+
+  /** The sorted library, with the guest album in the middle while there is one. */
+  private shown_albums(library_state: ShelfLibraryState): readonly SavedAlbum[] {
+    return insert_guest_album_into_sorted_albums(library_state.sorted_saved_albums, this.now_playing_guest_album);
   }
 
   apply_shelf_sync_state(sync_state: ShelfSyncState): void {
@@ -174,11 +182,19 @@ export class ShelfWindowAppState {
     }
   }
 
-  /** The green bars mark only an album and a track that play, not paused ones. */
+  /**
+   * The green bars mark only an album and a track that play, not paused ones.
+   * A changed guest album joins or leaves the shown list first, so that a following shelf can scroll to the guest
+   * in the window hook. The shelf view keeps its centre album, so a browsing shelf stays where it is.
+   */
   apply_shelf_now_playing_state(now_playing_state: ShelfNowPlayingState): void {
     this.now_playing_track = now_playing_state.now_playing_track;
     this.now_playing_track_in_liked_songs = now_playing_state.now_playing_track_in_liked_songs;
     this.resumable_paused_track = now_playing_state.resumable_paused_track;
+    if (!is_same_guest_album(this.now_playing_guest_album, now_playing_state.now_playing_guest_album)) {
+      this.now_playing_guest_album = now_playing_state.now_playing_guest_album;
+      this.show_albums_keeping_centre_album_in_shelf_view();
+    }
     const new_track = this.now_playing_track;
     if (
       (new_track?.spotify_track_uri ?? null) !== this.track_uri_before_provisional_strip ||
@@ -228,6 +244,15 @@ export class ShelfWindowAppState {
       this.provisional_now_playing_strip_state = null;
       this.show_now_playing_strip_in_shelf_view(this.shelf_following);
     }
+  }
+
+  /** As for a library broadcast, only a shown shelf view gets the list. Another one gets it when it shows the library. */
+  private show_albums_keeping_centre_album_in_shelf_view(): void {
+    const shelf_view = this.view_hooks.get_shelf_view();
+    if (!shelf_view || !this.view_hooks.is_shelf_view_shown() || !this.shelf_library_state) {
+      return;
+    }
+    shelf_view.show_albums_keeping_centre_album(this.shown_albums(this.shelf_library_state));
   }
 
   private set_green_bars(shelf_view: ShelfView): void {

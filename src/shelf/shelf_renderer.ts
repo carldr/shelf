@@ -10,6 +10,7 @@ import {
   UPDATE_PRIORITY,
 } from "pixi.js";
 import type { SavedAlbum } from "../library/saved_album";
+import { find_album_index_in_next_album_list } from "./shelf_album_list_change";
 import { ShelfCoverTextureCache } from "./shelf_cover_texture_cache";
 import { ShelfCoverThumbnailTextures } from "./shelf_cover_thumbnail_textures";
 import { is_shelf_frame_still, type ShelfFrameMotion } from "./shelf_frame_stillness";
@@ -303,6 +304,68 @@ export class ShelfRenderer {
   }
 
   set_albums(saved_albums: readonly SavedAlbum[]): void {
+    this.set_album_list(saved_albums);
+    this.open_amounts_by_album_index.clear();
+    // A new library starts with its middle album in the middle, closed.
+    this.set_centre_album_open(false);
+    this.scroll_album_to_centre(Math.floor(saved_albums.length / 2));
+    this.scroll_x = this.scroll_target_x;
+  }
+
+  /**
+   * Replaces the album list and keeps the shelf where it is on screen, for example when the guest album joins or leaves.
+   * The centre album, the open amounts, the hidden album and the now-playing mark stay with their albums.
+   * The scroll moves by one spine for each place the centre album moves, so the centre album stays in the middle.
+   * When the centre album left the list, the album that takes its index comes to the middle.
+   */
+  replace_albums_keeping_centre_album(saved_albums: readonly SavedAlbum[]): void {
+    const previous_saved_albums = this.saved_albums;
+    const previous_centre_album_index = this.focused_album_index;
+    const spotify_album_id_at = (album_index: number) => previous_saved_albums[album_index]?.spotify_album_id;
+    const open_amounts_by_spotify_album_id = new Map(
+      [...this.open_amounts_by_album_index].map(([album_index, open_amount]) => [spotify_album_id_at(album_index), open_amount]),
+    );
+    const hidden_spotify_album_id = spotify_album_id_at(this.hidden_album_index);
+    this.set_album_list(saved_albums);
+    this.open_amounts_by_album_index.clear();
+    for (const [spotify_album_id, open_amount] of open_amounts_by_spotify_album_id) {
+      const next_album_index = spotify_album_id ? this.album_indexes_by_spotify_album_id.get(spotify_album_id) : undefined;
+      if (next_album_index !== undefined) {
+        this.open_amounts_by_album_index.set(next_album_index, open_amount);
+      }
+    }
+    this.hidden_album_index = hidden_spotify_album_id
+      ? (this.album_indexes_by_spotify_album_id.get(hidden_spotify_album_id) ?? -1)
+      : -1;
+    if (previous_saved_albums.length === 0 || previous_centre_album_index === -1) {
+      // An empty shelf had no centre album, so the new list starts with its middle album in the middle, as in `set_albums`.
+      this.scroll_target_x = compute_scroll_x_centring_album(
+        Math.floor(saved_albums.length / 2),
+        this.application.screen.width,
+        this.shelf_geometry,
+      );
+      this.scroll_x = this.scroll_target_x;
+    } else {
+      const next_centre_album_index = find_album_index_in_next_album_list(
+        previous_saved_albums,
+        previous_centre_album_index,
+        this.album_indexes_by_spotify_album_id,
+      );
+      const scroll_shift_x = (next_centre_album_index - previous_centre_album_index) * this.shelf_geometry.spine_width;
+      this.scroll_x += scroll_shift_x;
+      this.scroll_target_x += scroll_shift_x;
+      // The same album stays in focus, so its full cover does not wait `FULL_COVER_LOAD_DELAY_MS` again.
+      this.focused_album_index = next_centre_album_index;
+    }
+    this.clamp_scroll_target();
+    this.request_frames();
+  }
+
+  /**
+   * Sets the album list and the lookups by album id, and releases every display, because display indexes
+   * belong to the old list. The released albums draw again from the next frame.
+   */
+  private set_album_list(saved_albums: readonly SavedAlbum[]): void {
     this.saved_albums = saved_albums;
     this.album_indexes_by_spotify_album_id = new Map(
       saved_albums.map((saved_album, album_index) => [saved_album.spotify_album_id, album_index]),
@@ -313,17 +376,15 @@ export class ShelfRenderer {
     this.cover_thumbnail_textures.load_thumbnails(saved_albums.map((saved_album) => saved_album.spotify_album_id));
     this.find_now_playing_album_index();
     this.spine_label_texts_by_album_index = [];
-    this.open_amounts_by_album_index.clear();
     for (const [album_index, display] of this.displays_by_album_index) {
       this.release_display(album_index, display);
     }
-    // A new library starts with its middle album in the middle, closed.
-    this.set_centre_album_open(false);
-    this.scroll_album_to_centre(Math.floor(saved_albums.length / 2));
-    this.scroll_x = this.scroll_target_x;
+    // The last frame's layout holds indexes of the old list, so a click finds no album until the next frame.
+    this.drawn_opening_albums = [];
+    this.drawn_album_index_range = { first_album_index: 0, last_album_index: -1 };
   }
 
-  /** Marks the album Spotify is playing, or clears the mark for null or an album not in the library. */
+  /** Marks the album Spotify is playing, or clears the mark for null or an album not in the album list. */
   set_now_playing_album(spotify_album_id: string | null): void {
     this.now_playing_spotify_album_id = spotify_album_id;
     this.find_now_playing_album_index();
@@ -336,7 +397,7 @@ export class ShelfRenderer {
       : -1;
   }
 
-  /** Puts the album in the middle without scrolling to it. Returns false if it is not in the library. */
+  /** Puts the album in the middle without scrolling to it. Returns false if it is not in the album list. */
   jump_to_album(spotify_album_id: string): boolean {
     const album_index = this.album_indexes_by_spotify_album_id.get(spotify_album_id);
     if (album_index === undefined) {
@@ -352,7 +413,7 @@ export class ShelfRenderer {
     return true;
   }
 
-  /** Brings the album to the middle and opens it, as a click on its spine does. Returns false if it is not in the library. */
+  /** Brings the album to the middle and opens it, as a click on its spine does. Returns false if it is not in the album list. */
   open_album(spotify_album_id: string): boolean {
     const album_index = this.album_indexes_by_spotify_album_id.get(spotify_album_id);
     if (album_index === undefined) {

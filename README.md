@@ -113,13 +113,14 @@ Shelf appears as an icon in the menu bar, not in the Dock.
 
 When the shelf opens, the album of Spotify's current track is open in the middle, playing or paused.
 A green bar on the ledge marks it while it plays. On the back of the album, a green bar marks the playing track.
-If that album is not on the shelf, or nothing plays, the shelf stays where you left it with no album open.
+If nothing plays, the shelf stays where you left it with no album open.
 
 While the shelf is open, it follows what Spotify plays: when a track of another album starts to play, the shelf moves to that album.
 A pause, or a pause and a resume of the same album, does not move the shelf.
 A scroll, a drag, a swipe, a click on a spine, Put CD away or a sort change starts browsing: the shelf stays where you put it.
 30 seconds after the last of these, the shelf goes back to the current album, playing or paused, and follows again.
 A click on the open album, on a track, on the heart or on a playback button does not start browsing. The shelf follows the album that you play.
+When Spotify plays an album that is not in your library, a CD for it stands in the middle of the shelf, and a following shelf scrolls to it, as to any album.
 
 While the shelf follows, the bottom third of the current album's cover shows the now-playing strip.
 The strip shows the track name, the artists, a heart, a progress bar, and the elapsed time and the length.
@@ -216,6 +217,7 @@ src/                                   TypeScript frontend
     spotify_now_playing_poller.ts      GET /me/player while the shelf is open
   library/
     saved_album.ts                     The album record stored in albums.json
+    guest_album.ts                     The playing album outside the library, in the middle of the album list
     saved_albums_sync.ts               Fetches the library and caches covers
     saved_albums_library_store.ts      albums.json and its 6-hour staleness
     album_cover_cache.ts               Cover downloads and loading
@@ -224,6 +226,7 @@ src/                                   TypeScript frontend
   shelf/
     shelf_layout.ts                    Spine and cover positions, scrolling, hit testing
     shelf_renderer.ts                  PixiJS drawing of the jewel cases
+    shelf_album_list_change.ts         Where the centre album goes when the guest album joins or leaves
     shelf_album_spin_layer.ts          The open album turned round in 3D HTML, with its track list
     overflowing_text_scroll_animation.ts  Scrolls a name too long for its space sideways and back
     album_back_track_list_layout.ts    Track row height for 15, 18 and more tracks
