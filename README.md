@@ -121,7 +121,7 @@ While a Corsair XENEON EDGE is attached, Shelf also shows a second shelf on it, 
 The Edge shelf keeps its own position. It has no toolbar, so the CDs use the full height of the screen.
 A mouse click on the Edge shelf works as on the popup, and the app you type in keeps the keyboard.
 The Edge shelf follows what Spotify plays by the same rule as the popup shelf.
-A tap on a spine, a drag, a flick, a swipe, or a tap on the settings icon or in the settings panel starts browsing.
+A tap on a spine, a drag, a flick, a swipe, or a tap or swipe on the settings icon or in the settings panel starts browsing.
 A tap on the open album or on a track does not. When the Edge shelf goes back to the current album, it also closes the settings panel.
 Without a connected Spotify account and without demo mode, the Edge shows "Connect Spotify in Shelf's menu bar window."
 

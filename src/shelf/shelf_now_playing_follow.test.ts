@@ -191,6 +191,25 @@ describe("ShelfNowPlayingFollowController", () => {
     expect(timers[1].cleared).toBe(false);
   });
 
+  it("return_without_a_current_track_closes_nothing_and_brings_nothing", () => {
+    const { controller, fake_clock, timers, brought_album_ids, get_close_edge_settings_panel_count } =
+      create_follow_controller_with_fakes();
+    fake_clock.now_ms = 1_000;
+    controller.note_browse_interaction();
+    fake_clock.now_ms = 31_000;
+    timers.at(-1)!.callback();
+    expect(brought_album_ids).toEqual([]);
+    expect(get_close_edge_settings_panel_count()).toBe(0);
+  });
+
+  it("new_album_while_browsing_brings_nothing", () => {
+    const { controller, brought_album_ids } = create_follow_controller_with_fakes();
+    controller.apply_now_playing_track(track("album_1"));
+    controller.note_browse_interaction();
+    controller.apply_now_playing_track(track("album_2"));
+    expect(brought_album_ids).toEqual(["album_1"]);
+  });
+
   it("start_following_clears_a_pending_return", () => {
     const { controller, timers } = create_follow_controller_with_fakes();
     controller.note_browse_interaction();

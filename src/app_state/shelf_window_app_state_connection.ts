@@ -11,7 +11,8 @@ import {
 import type { AlbumTracksLoad } from "../library/album_tracks";
 import type { SavedAlbum } from "../library/saved_album";
 import type { SavedAlbumSortOrder } from "../library/saved_album_sort_order";
-import type { ShelfViewControls, ShelfViewOptions } from "../views/shelf_view";
+import { ShelfNowPlayingFollowController } from "../shelf/shelf_now_playing_follow";
+import type { ShelfView, ShelfViewControls, ShelfViewOptions } from "../views/shelf_view";
 import {
   SHELF_APP_STATE_REPLY_EVENT,
   SHELF_APP_STATE_REQUEST_EVENT,
@@ -53,6 +54,34 @@ export function send_shelf_app_state_request_without_reply(
 
 export function quit_shelf(): void {
   void invoke("quit_shelf_command");
+}
+
+/** A follow controller that moves the window's shelf view, with the real clock and timers. */
+export function create_shelf_window_now_playing_follow_controller(
+  get_shelf_view: () => ShelfView | null,
+): ShelfNowPlayingFollowController {
+  return new ShelfNowPlayingFollowController({
+    now_ms: Date.now,
+    set_timeout: (callback, delay_ms) => setTimeout(callback, delay_ms),
+    clear_timeout: (timeout_handle) => clearTimeout(timeout_handle),
+    bring_album_to_middle_and_open: (spotify_album_id) =>
+      void get_shelf_view()?.bring_album_to_middle_and_open(spotify_album_id),
+    close_edge_settings_panel: () => get_shelf_view()?.close_edge_settings_panel(),
+  });
+}
+
+/**
+ * A library change sets a new album list in the shelf view. A following shelf then opens the current album again.
+ * A browsing shelf stays where it is.
+ */
+export function open_current_album_in_following_shelf_view(
+  shelf_view: ShelfView | null,
+  now_playing_follow_controller: ShelfNowPlayingFollowController,
+  current_album_id: string | null,
+): void {
+  if (current_album_id && now_playing_follow_controller.is_following()) {
+    shelf_view?.bring_album_to_middle_and_open(current_album_id);
+  }
 }
 
 export interface ShelfWindowShelfViewOptionsParameters {

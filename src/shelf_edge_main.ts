@@ -5,11 +5,12 @@ import type { ShelfLibraryState } from "./app_state/shelf_app_state_protocol";
 import { ShelfWindowAppState } from "./app_state/shelf_window_app_state";
 import {
   create_shelf_window_app_state_request_client,
+  create_shelf_window_now_playing_follow_controller,
   create_shelf_window_shelf_view_options,
+  open_current_album_in_following_shelf_view,
   send_shelf_app_state_request_without_reply,
 } from "./app_state/shelf_window_app_state_connection";
 import { ShelfWindowVisibilityReporter } from "./app_state/shelf_window_visibility_reporter";
-import { ShelfNowPlayingFollowController } from "./shelf/shelf_now_playing_follow";
 import { ShelfEdgeTouchGestureFrameTimingRecorder } from "./shelf/shelf_edge_touch_gesture_frame_timing_recorder";
 import {
   ShelfEdgeTouchGestureRecogniser,
@@ -68,13 +69,7 @@ let shelf_view_creation: Promise<ShelfView> | null = null;
 let shown_shelf_edge_view: "shelf_view" | "connect_spotify_message" | null = null;
 
 /** Moves the Edge shelf to the album Spotify plays, and back to it after the user stops browsing. */
-const shelf_edge_now_playing_follow_controller = new ShelfNowPlayingFollowController({
-  now_ms: Date.now,
-  set_timeout: (callback, delay_ms) => setTimeout(callback, delay_ms),
-  clear_timeout: (timeout_handle) => clearTimeout(timeout_handle),
-  bring_album_to_middle_and_open: (spotify_album_id) => void shelf_view?.bring_album_to_middle_and_open(spotify_album_id),
-  close_edge_settings_panel: () => shelf_view?.close_edge_settings_panel(),
-});
+const shelf_edge_now_playing_follow_controller = create_shelf_window_now_playing_follow_controller(() => shelf_view);
 
 function is_shelf_edge_visible(): boolean {
   return xeneon_edge_display_state.xeneon_edge_display_attached && !xeneon_edge_display_state.xeneon_edge_display_asleep;
@@ -228,6 +223,8 @@ function apply_touch_gesture_action(touch_gesture_action: ShelfEdgeTouchGestureA
  */
 function apply_touch_drag(shown_shelf_view: ShelfView, delta_x: number): void {
   if (touch_horizontal_drag_target === "edge_settings_panel") {
+    // A drag on the settings panel is a browse interaction, as a click in the panel is.
+    shelf_edge_now_playing_follow_controller.note_browse_interaction();
     touch_rightward_drag_distance_on_settings_panel += delta_x;
     if (touch_rightward_drag_distance_on_settings_panel > SHELF_EDGE_SETTINGS_PANEL_SWIPE_TO_CLOSE_DISTANCE_PX) {
       shown_shelf_view.close_edge_settings_panel();
@@ -343,14 +340,6 @@ function apply_xeneon_edge_display_state(display_state: XeneonEdgeDisplayState):
   }
 }
 
-/** A library change sets a new album list, so a following shelf opens the current album again. */
-function open_current_album_after_album_list_reset(): void {
-  const current_album_id = shelf_window_app_state.now_playing_track?.spotify_album_id;
-  if (current_album_id && shelf_edge_now_playing_follow_controller.is_following()) {
-    shelf_view?.bring_album_to_middle_and_open(current_album_id);
-  }
-}
-
 /** The Edge page has no keyboard, so it has no Esc handler. */
 const shelf_window_app_state = new ShelfWindowAppState(shelf_app_state_request_client, {
   is_any_view_shown: () => shown_shelf_edge_view !== null,
@@ -360,7 +349,12 @@ const shelf_window_app_state = new ShelfWindowAppState(shelf_app_state_request_c
   // When a new album starts to play, the Edge shelf scrolls to it, unless the user browses the shelf.
   apply_now_playing_track: (now_playing_track) =>
     shelf_edge_now_playing_follow_controller.apply_now_playing_track(now_playing_track),
-  after_album_list_reset: open_current_album_after_album_list_reset,
+  after_album_list_reset: () =>
+    open_current_album_in_following_shelf_view(
+      shelf_view,
+      shelf_edge_now_playing_follow_controller,
+      shelf_window_app_state.now_playing_track?.spotify_album_id ?? null,
+    ),
   // The Edge shelf starts with the now-playing album open in the middle, also when it starts during a sync.
   open_now_playing_album_in_new_shelf_view: true,
   listen_to_window_events: () => {
