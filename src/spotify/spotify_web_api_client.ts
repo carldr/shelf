@@ -73,6 +73,11 @@ export class SpotifyWebApiClient {
         attempt_number -= 1;
         continue;
       }
+      if (response.status === 429) {
+        console.warn(
+          `Spotify rate limit (429) on ${request_init.method ?? "GET"} ${url}: Retry-After ${response.headers.get("Retry-After") ?? "missing"} s`,
+        );
+      }
       const is_retryable = response.status === 429 || RETRYABLE_SERVER_ERROR_STATUSES.has(response.status);
       if (is_retryable && attempt_number < MAX_REQUEST_ATTEMPTS) {
         await this.dependencies.wait_milliseconds(this.compute_retry_delay_milliseconds(response, attempt_number));

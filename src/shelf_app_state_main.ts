@@ -2,6 +2,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { emit, emitTo, listen } from "@tauri-apps/api/event";
 import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 import { openUrl } from "@tauri-apps/plugin-opener";
+import { fetch as fetch_through_tauri_http_plugin } from "@tauri-apps/plugin-http";
 import { hostname } from "@tauri-apps/plugin-os";
 import { load_app_settings, save_app_settings } from "./app_settings_store";
 import { SHELF_APP_STATE_REQUEST_EVENT, type ShelfAppStateRequest } from "./app_state/shelf_app_state_protocol";
@@ -23,7 +24,9 @@ const shelf_app_state_owner = new ShelfAppStateOwner({
   authorize_spotify_with_pkce,
   start_access_token_session_from_authorization: (spotify_client_id, token_response) =>
     SpotifyAccessTokenSession.start_from_authorization(spotify_client_id, token_response),
-  create_spotify_web_api_client: (access_token_session) => new SpotifyWebApiClient(access_token_session),
+  create_spotify_web_api_client: (access_token_session) =>
+    // The webview's fetch cannot read Retry-After, because Spotify does not expose it to cross-origin pages.
+    new SpotifyWebApiClient(access_token_session, { fetch_function: fetch_through_tauri_http_plugin }),
   load_saved_albums_library,
   sync_saved_albums_library,
   cache_guest_album_cover: async (guest_album) => ({

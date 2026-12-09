@@ -17,6 +17,8 @@ pub fn run() {
         .plugin(tauri_plugin_fs::init())
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_os::init())
+        // The webview cannot read Retry-After from a cross-origin response, so Spotify Web API requests go through Rust.
+        .plugin(tauri_plugin_http::init())
         // On macOS, starting at login installs a Launch Agent plist under ~/Library/LaunchAgents.
         .plugin(tauri_plugin_autostart::init(tauri_plugin_autostart::MacosLauncher::LaunchAgent, None))
         .setup(|app| {

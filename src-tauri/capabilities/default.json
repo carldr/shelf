@@ -13,6 +13,10 @@
           "allow": [{ "url": "spotify:*" }]
         },
         "os:allow-hostname",
+        {
+          "identifier": "http:default",
+          "allow": [{ "url": "https://api.spotify.com/*" }]
+        },
         "autostart:allow-enable",
         "autostart:allow-disable",
         "autostart:allow-is-enabled",
