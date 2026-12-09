@@ -10,7 +10,10 @@ import { ShelfAppStateOwner } from "./app_state/shelf_app_state_owner";
 import { cache_one_album_cover } from "./library/album_cover_cache";
 import { load_saved_albums_library } from "./library/saved_albums_library_store";
 import { sync_saved_albums_library } from "./library/saved_albums_sync";
-import { SpotifyAccessTokenSession } from "./spotify/spotify_access_token_session";
+import {
+  SpotifyAccessTokenSession,
+  type SpotifyAccessTokenSessionDependencies,
+} from "./spotify/spotify_access_token_session";
 import { play_spotify_album } from "./spotify/spotify_album_playback";
 import { authorize_spotify_with_pkce, type SpotifyTokenRequestDependencies } from "./spotify/spotify_pkce_auth";
 import { SpotifyWebApiClient, SpotifyWebApiRateLimitGate } from "./spotify/spotify_web_api_client";
@@ -26,15 +29,30 @@ const spotify_token_request_dependencies: SpotifyTokenRequestDependencies = {
   spotify_web_api_rate_limit_gate,
 };
 
+const spotify_access_token_session_dependencies: SpotifyAccessTokenSessionDependencies = {
+  token_request_dependencies: spotify_token_request_dependencies,
+  load_spotify_refresh_token: () => invoke<string | null>("load_spotify_refresh_token"),
+  save_spotify_refresh_token: (spotify_refresh_token) =>
+    invoke("save_spotify_refresh_token", { spotifyRefreshToken: spotify_refresh_token }),
+  delete_spotify_refresh_token: () => invoke("delete_spotify_refresh_token"),
+  now_ms: () => Date.now(),
+  set_timeout: (callback, delay_ms) => setTimeout(callback, delay_ms),
+  clear_timeout: (timeout_handle) => clearTimeout(timeout_handle),
+};
+
 const shelf_app_state_owner = new ShelfAppStateOwner({
   load_app_settings,
   save_app_settings,
   start_access_token_session_from_keychain: (spotify_client_id) =>
-    SpotifyAccessTokenSession.start_from_keychain(spotify_client_id, spotify_token_request_dependencies),
+    SpotifyAccessTokenSession.start_from_keychain(spotify_client_id, spotify_access_token_session_dependencies),
   authorize_spotify_with_pkce: (spotify_client_id) =>
     authorize_spotify_with_pkce(spotify_client_id, spotify_token_request_dependencies),
   start_access_token_session_from_authorization: (spotify_client_id, token_response) =>
-    SpotifyAccessTokenSession.start_from_authorization(spotify_client_id, token_response, spotify_token_request_dependencies),
+    SpotifyAccessTokenSession.start_from_authorization(
+      spotify_client_id,
+      token_response,
+      spotify_access_token_session_dependencies,
+    ),
   create_spotify_web_api_client: (access_token_session) =>
     // The webview's fetch cannot read Retry-After, because Spotify does not expose it to cross-origin pages.
     new SpotifyWebApiClient(access_token_session, spotify_web_api_rate_limit_gate, {
@@ -61,7 +79,7 @@ const shelf_app_state_owner = new ShelfAppStateOwner({
       start_position_ms,
     ),
   apply_start_at_login_setting,
-  delete_spotify_refresh_token: () => invoke("delete_spotify_refresh_token"),
+  delete_spotify_refresh_token: spotify_access_token_session_dependencies.delete_spotify_refresh_token,
   broadcast: (event_name, payload) => emit(event_name, payload),
   emit_to_window: (window_label, event_name, payload) => emitTo(window_label, event_name, payload),
   now_ms: () => Date.now(),

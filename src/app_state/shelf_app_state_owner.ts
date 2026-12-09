@@ -62,7 +62,7 @@ import {
 
 /** The parts of `SpotifyAccessTokenSession` that the owner uses. */
 export type ShelfSpotifyAccessTokenSession = SpotifyAccessTokenProvider &
-  Pick<SpotifyAccessTokenSession, "disconnect" | "stop_background_refresh">;
+  Pick<SpotifyAccessTokenSession, "disconnect" | "stop_token_refresh">;
 
 /** The parts of `SpotifyWebApiClient` that the owner and the functions it calls use. */
 export type ShelfSpotifyWebApiClient = Pick<
@@ -696,7 +696,7 @@ export class ShelfAppStateOwner {
     connected_spotify_account: ConnectedSpotifyAccount,
     failure_error: unknown,
   ): Promise<void> {
-    connected_spotify_account.access_token_session.stop_background_refresh();
+    connected_spotify_account.access_token_session.stop_token_refresh();
     if (failure_error instanceof SpotifyRefreshTokenRejectedError) {
       await this.owner_dependencies.delete_spotify_refresh_token();
     }

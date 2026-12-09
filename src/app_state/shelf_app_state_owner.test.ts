@@ -85,7 +85,7 @@ function create_owner_with_fakes(fake_overrides: Partial<ShelfAppStateOwnerDepen
     get_access_token: async () => "access_token",
     refresh_access_token: async () => "access_token",
     disconnect: async () => {},
-    stop_background_refresh: () => {},
+    stop_token_refresh: () => {},
   };
   const fake_spotify_web_api_client: ShelfSpotifyWebApiClient = {
     get_json: async <ResponseBody>() => ({ id: "user_1", display_name: "User One" }) as ResponseBody,
