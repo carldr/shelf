@@ -305,11 +305,11 @@ export class ShelfAppStateOwner {
       return;
     }
     this.saved_albums_library = await this.owner_dependencies.load_saved_albums_library();
+    // The start does not wait for `GET /me`, so both shelves show the stored library while the client retries.
     // The sync waits for `GET /me`, so that it sends no request while Spotify's rate limit blocks Shelf.
-    // A lasting failure of `GET /me` shows its error on the connection view, so the throw needs no handling here.
-    await this.read_spotify_display_name_until_read(this.connected_spotify_account, () => {
+    // A lasting failure of `GET /me` disconnects the account and broadcasts it, so the throw needs no handling here.
+    void this.read_spotify_display_name_until_read(this.connected_spotify_account, () => {
       if (is_saved_albums_library_stale(this.saved_albums_library, this.owner_dependencies.now_ms())) {
-        // At start it runs before the shelf shows, so the shelf opens behind the sync spinner.
         void this.sync_library();
       }
     }).catch(() => {});

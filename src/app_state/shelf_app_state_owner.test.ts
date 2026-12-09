@@ -1327,9 +1327,64 @@ describe("ShelfAppStateOwner start with a failed GET /me", () => {
     });
   });
 
+  it("start_completes_and_shows_the_stored_library_while_get_me_is_still_pending", async () => {
+    let current_user_request_count = 0;
+    const { owner, send_request, window_events, broadcast_events } = create_owner_with_fakes({
+      load_saved_albums_library: async () => stale_library,
+      create_spotify_web_api_client: () => ({
+        ...create_spotify_web_api_client_with_failing_current_user([], { now_ms: NOW_MS }, null).spotify_web_api_client,
+        get_json: <ResponseBody>() => {
+          current_user_request_count += 1;
+          return new Promise<ResponseBody>(() => {});
+        },
+      }),
+    });
+    await owner.start();
+    expect(current_user_request_count).toBe(1);
+    const snapshot = await request_state_snapshot(send_request, window_events);
+    expect(snapshot.account).toMatchObject({ spotify_account_connected: true, connected_spotify_display_name: null });
+    expect(snapshot.library.sorted_saved_albums.map((saved_album) => saved_album.spotify_album_id)).toEqual(["album_1"]);
+    expect(account_broadcasts(broadcast_events).at(-1)!.spotify_account_connected).toBe(true);
+  });
+
+  it("disconnect_stops_a_pending_get_me_retry", async () => {
+    const { owner, send_request, run_pending_timeouts, fake_client, read_sync_count } = create_owner_with_failing_current_user([
+      new TypeError("Load failed"),
+    ]);
+    await owner.start();
+    await settle_promises();
+    await send_request("shelf_popup", { request_kind: "disconnect_spotify" }).handled;
+    run_pending_timeouts();
+    await settle_promises();
+    expect(fake_client.read_current_user_request_count()).toBe(1);
+    expect(read_sync_count()).toBe(0);
+  });
+
+  it("connecting_another_account_stops_a_pending_get_me_retry_of_the_old_account", async () => {
+    const first_client = create_spotify_web_api_client_with_failing_current_user([new TypeError("Load failed")], { now_ms: NOW_MS }, null);
+    const second_client = create_spotify_web_api_client_with_failing_current_user([], { now_ms: NOW_MS }, null);
+    const created_clients = [first_client, second_client];
+    const { owner, send_request, broadcast_events, run_pending_timeouts } = create_owner_with_fakes({
+      create_spotify_web_api_client: () => created_clients.shift()!.spotify_web_api_client,
+      authorize_spotify_with_pkce: async () => ({ access_token: "access_token_2", expires_in: 3600, refresh_token: "refresh_token_2" }),
+    });
+    await owner.start();
+    await settle_promises();
+    await send_request("shelf_popup", { request_kind: "connect_spotify", spotify_client_id: "client_id_1" }).handled;
+    run_pending_timeouts();
+    await settle_promises();
+    expect(first_client.read_current_user_request_count()).toBe(1);
+    expect(second_client.read_current_user_request_count()).toBe(1);
+    expect(account_broadcasts(broadcast_events).at(-1)).toMatchObject({
+      spotify_account_connected: true,
+      connected_spotify_display_name: "User One",
+    });
+  });
+
   it("a_successful_get_me_at_start_syncs_a_stale_library_at_once", async () => {
     const { owner, timeout_delays, read_sync_count } = create_owner_with_failing_current_user([]);
     await owner.start();
+    await settle_promises();
     expect(read_sync_count()).toBe(1);
     expect(timeout_delays).toEqual([]);
   });
