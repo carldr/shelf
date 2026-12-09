@@ -7,9 +7,6 @@ export interface ShelfSpotifyRateLimitPanelTexts {
   remaining_text: string;
 }
 
-/** The panel computes its remaining time again at this interval. */
-export const SHELF_SPOTIFY_RATE_LIMIT_PANEL_COUNTDOWN_INTERVAL_MS = 60_000;
-
 /**
  * The texts of the rate-limit panel at `now_ms`. The end time rounds up to the next minute, in local time.
  * The remaining time also rounds up to whole minutes, so that it agrees with the end time.
@@ -40,25 +37,38 @@ function describe_spotify_rate_limit_remaining_time(remaining_ms: number): strin
   return minutes_past_hours === 0 ? `${remaining_hours} h left` : `${remaining_hours} h ${minutes_past_hours} min left`;
 }
 
+/**
+ * The time until the remaining text of a block changes next, or null when it does not change again.
+ * The rounded minutes change when the remaining time passes a whole minute. The extra millisecond puts the
+ * update past that minute, so "1 min left" also changes to "Less than a minute left" at once.
+ */
+function compute_delay_until_remaining_text_changes(remaining_ms: number): number | null {
+  if (remaining_ms < 60_000) {
+    return null;
+  }
+  const next_whole_minute_of_remaining_ms = (Math.ceil(remaining_ms / 60_000) - 1) * 60_000;
+  return remaining_ms - next_whole_minute_of_remaining_ms + 1;
+}
+
 /** The clock and the timer of the countdown. Tests give fakes. */
 export interface ShelfSpotifyRateLimitPanelClock {
   now_ms: () => number;
-  set_interval: (callback: () => void, interval_ms: number) => ReturnType<typeof setInterval>;
-  clear_interval: (interval_handle: ReturnType<typeof setInterval>) => void;
+  set_timeout: (callback: () => void, delay_ms: number) => ReturnType<typeof setTimeout>;
+  clear_timeout: (timeout_handle: ReturnType<typeof setTimeout>) => void;
 }
 
 const DEFAULT_SHELF_SPOTIFY_RATE_LIMIT_PANEL_CLOCK: ShelfSpotifyRateLimitPanelClock = {
   now_ms: () => Date.now(),
-  set_interval: (callback, interval_ms) => setInterval(callback, interval_ms),
-  clear_interval: (interval_handle) => clearInterval(interval_handle),
+  set_timeout: (callback, delay_ms) => setTimeout(callback, delay_ms),
+  clear_timeout: (timeout_handle) => clearTimeout(timeout_handle),
 };
 
 /**
- * Gives the panel texts of a block at once, and again once a minute, so the remaining time counts down.
+ * Gives the panel texts of a block at once, and again each time the rounded remaining time changes.
  * A null block stops the countdown and gives null.
  */
 export class ShelfSpotifyRateLimitPanelCountdown {
-  private countdown_interval_handle: ReturnType<typeof setInterval> | null = null;
+  private countdown_timeout_handle: ReturnType<typeof setTimeout> | null = null;
 
   constructor(
     private readonly show_panel_texts: (panel_texts: ShelfSpotifyRateLimitPanelTexts | null) => void,
@@ -66,21 +76,26 @@ export class ShelfSpotifyRateLimitPanelCountdown {
   ) {}
 
   show_rate_limit_block(spotify_rate_limit_block: SpotifyRateLimitBlock | null): void {
-    if (this.countdown_interval_handle !== null) {
-      this.panel_clock.clear_interval(this.countdown_interval_handle);
-      this.countdown_interval_handle = null;
+    if (this.countdown_timeout_handle !== null) {
+      this.panel_clock.clear_timeout(this.countdown_timeout_handle);
+      this.countdown_timeout_handle = null;
     }
     if (!spotify_rate_limit_block) {
       this.show_panel_texts(null);
       return;
     }
-    const show_current_panel_texts = () =>
-      this.show_panel_texts(describe_spotify_rate_limit_block(spotify_rate_limit_block, this.panel_clock.now_ms()));
-    show_current_panel_texts();
-    this.countdown_interval_handle = this.panel_clock.set_interval(
-      show_current_panel_texts,
-      SHELF_SPOTIFY_RATE_LIMIT_PANEL_COUNTDOWN_INTERVAL_MS,
-    );
+    const show_current_panel_texts_and_wait_for_next_change = () => {
+      const now_ms = this.panel_clock.now_ms();
+      this.show_panel_texts(describe_spotify_rate_limit_block(spotify_rate_limit_block, now_ms));
+      const delay_until_next_change_ms = compute_delay_until_remaining_text_changes(
+        spotify_rate_limit_block.rate_limited_until_ms - now_ms,
+      );
+      this.countdown_timeout_handle =
+        delay_until_next_change_ms === null
+          ? null
+          : this.panel_clock.set_timeout(show_current_panel_texts_and_wait_for_next_change, delay_until_next_change_ms);
+    };
+    show_current_panel_texts_and_wait_for_next_change();
   }
 }
 

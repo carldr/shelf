@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
   describe_spotify_rate_limit_block,
-  SHELF_SPOTIFY_RATE_LIMIT_PANEL_COUNTDOWN_INTERVAL_MS,
   ShelfSpotifyRateLimitPanelCountdown,
   type ShelfSpotifyRateLimitPanelTexts,
 } from "./shelf_spotify_rate_limit_panel";
@@ -63,54 +62,81 @@ describe("describe_spotify_rate_limit_block", () => {
   });
 });
 
-/** A countdown with a fake clock and a fake interval. `run_interval` moves the clock on and runs the interval callback. */
+/**
+ * A countdown with a fake clock and fake timeouts. `advance_clock_to` moves the clock on,
+ * and runs each timeout that is due on the way, at its due time.
+ */
 function create_countdown_with_fake_clock(start_ms: number) {
   let fake_now_ms = start_ms;
   const shown_panel_texts: (ShelfSpotifyRateLimitPanelTexts | null)[] = [];
-  let interval_callback: (() => void) | null = null;
-  const interval_lengths_ms: number[] = [];
+  let pending_timeouts: { due_at_ms: number; callback: () => void; timeout_handle: number }[] = [];
+  let next_timeout_handle = 1;
   const countdown = new ShelfSpotifyRateLimitPanelCountdown((panel_texts) => shown_panel_texts.push(panel_texts), {
     now_ms: () => fake_now_ms,
-    set_interval: (callback, interval_ms) => {
-      interval_callback = callback;
-      interval_lengths_ms.push(interval_ms);
-      return 1 as unknown as ReturnType<typeof setInterval>;
+    set_timeout: (callback, delay_ms) => {
+      const timeout_handle = next_timeout_handle++;
+      pending_timeouts.push({ due_at_ms: fake_now_ms + delay_ms, callback, timeout_handle });
+      return timeout_handle as unknown as ReturnType<typeof setTimeout>;
     },
-    clear_interval: () => (interval_callback = null),
+    clear_timeout: (timeout_handle) => {
+      pending_timeouts = pending_timeouts.filter(
+        (pending_timeout) => pending_timeout.timeout_handle !== (timeout_handle as unknown as number),
+      );
+    },
   });
-  const run_interval = (elapsed_ms: number) => {
-    fake_now_ms += elapsed_ms;
-    interval_callback?.();
+  const advance_clock_to = (target_ms: number) => {
+    for (;;) {
+      const next_timeout = pending_timeouts
+        .filter((pending_timeout) => pending_timeout.due_at_ms <= target_ms)
+        .sort((first_timeout, second_timeout) => first_timeout.due_at_ms - second_timeout.due_at_ms)[0];
+      if (!next_timeout) {
+        break;
+      }
+      pending_timeouts = pending_timeouts.filter((pending_timeout) => pending_timeout !== next_timeout);
+      fake_now_ms = next_timeout.due_at_ms;
+      next_timeout.callback();
+    }
+    fake_now_ms = target_ms;
   };
-  return { countdown, shown_panel_texts, interval_lengths_ms, run_interval, has_interval: () => interval_callback !== null };
+  const read_shown_remaining_text = () => shown_panel_texts.at(-1)?.remaining_text ?? null;
+  return { countdown, shown_panel_texts, advance_clock_to, read_shown_remaining_text, read_pending_timeout_count: () => pending_timeouts.length };
 }
 
 describe("ShelfSpotifyRateLimitPanelCountdown", () => {
-  it("shows_the_texts_at_once_then_counts_down_once_a_minute_and_stops_for_a_null_block", () => {
-    const { countdown, shown_panel_texts, interval_lengths_ms, run_interval, has_interval } =
-      create_countdown_with_fake_clock(RATE_LIMITED_UNTIL_MS - 2 * 60_000);
+  it("changes_the_remaining_text_as_soon_as_the_rounded_minutes_change_not_a_minute_after_the_show", () => {
+    const rate_limited_until_ms = new Date(2026, 11, 9, 12, 0, 0).getTime();
+    const { countdown, advance_clock_to, read_shown_remaining_text, read_pending_timeout_count } =
+      create_countdown_with_fake_clock(new Date(2026, 11, 9, 11, 57, 59, 900).getTime());
+    countdown.show_rate_limit_block({ rate_limited_until_ms, quota_exceeded: false });
+    expect(read_shown_remaining_text()).toBe("3 min left");
+    advance_clock_to(new Date(2026, 11, 9, 11, 58, 0, 100).getTime());
+    expect(read_shown_remaining_text()).toBe("2 min left");
+    // The review asked for "1 min left" here. Below 60 s, the approved copy says "Less than a minute left".
+    advance_clock_to(new Date(2026, 11, 9, 11, 59, 0, 100).getTime());
+    expect(read_shown_remaining_text()).toBe("Less than a minute left");
+    // The text does not change again before the end, so no timeout waits.
+    expect(read_pending_timeout_count()).toBe(0);
+  });
+
+  it("a_null_block_stops_the_countdown_and_hides_the_texts", () => {
+    const { countdown, shown_panel_texts, read_pending_timeout_count } = create_countdown_with_fake_clock(
+      RATE_LIMITED_UNTIL_MS - 2 * 60_000,
+    );
     countdown.show_rate_limit_block({ rate_limited_until_ms: RATE_LIMITED_UNTIL_MS, quota_exceeded: false });
-    expect(interval_lengths_ms).toEqual([SHELF_SPOTIFY_RATE_LIMIT_PANEL_COUNTDOWN_INTERVAL_MS]);
-    run_interval(60_000);
-    run_interval(60_000);
-    expect(shown_panel_texts.map((panel_texts) => panel_texts?.remaining_text)).toEqual([
-      "2 min left",
-      "1 min left",
-      "Less than a minute left",
-    ]);
+    expect(read_pending_timeout_count()).toBe(1);
     countdown.show_rate_limit_block(null);
     expect(shown_panel_texts.at(-1)).toBeNull();
-    expect(has_interval()).toBe(false);
+    expect(read_pending_timeout_count()).toBe(0);
   });
 
   it("a_new_block_replaces_the_countdown_of_the_old_one", () => {
-    const { countdown, shown_panel_texts, interval_lengths_ms, run_interval } = create_countdown_with_fake_clock(
+    const { countdown, shown_panel_texts, advance_clock_to, read_pending_timeout_count } = create_countdown_with_fake_clock(
       RATE_LIMITED_UNTIL_MS - 2 * 60_000,
     );
     countdown.show_rate_limit_block({ rate_limited_until_ms: RATE_LIMITED_UNTIL_MS, quota_exceeded: false });
     countdown.show_rate_limit_block({ rate_limited_until_ms: RATE_LIMITED_UNTIL_MS + 3_600_000, quota_exceeded: true });
-    run_interval(60_000);
-    expect(interval_lengths_ms).toHaveLength(2);
+    expect(read_pending_timeout_count()).toBe(1);
+    advance_clock_to(RATE_LIMITED_UNTIL_MS - 60_000 + 1);
     expect(shown_panel_texts.at(-1)).toEqual({
       title_text: "Shelf can't use Spotify until 15:05",
       explanation_text: QUOTA_EXCEEDED_EXPLANATION_TEXT,
