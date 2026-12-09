@@ -471,8 +471,12 @@ html.shelf_edge_page {
   cursor: pointer;
 }
 
-/* The spin button has the size of the settings icon button, and its glyph the size of the settings glyph. */
-.shelf_album_spin_button {
+/*
+ * Both buttons have the size of the settings icon button, and their glyphs the size of the settings glyph.
+ * The turn button on the back covers part of the thumbnail in the header.
+ */
+.shelf_album_spin_button,
+.shelf_album_back_turn_button {
   display: grid;
   place-items: center;
   width: var(--shelf_icon_button_size);
@@ -484,20 +488,16 @@ html.shelf_edge_page {
 }
 
 /* A tap reaches the page as a click on the element under the finger, and only HTML elements take it. */
-.shelf_album_spin_button svg {
+.shelf_album_spin_button svg,
+.shelf_album_back_turn_button svg {
   width: var(--shelf_icon_button_glyph_size);
   height: var(--shelf_icon_button_glyph_size);
   pointer-events: none;
 }
 
-/* The header on the back leaves 42 px for the turn button, so it stays small. */
 .shelf_album_back_turn_button {
   top: 8px;
   left: 8px;
-  width: 28px;
-  height: 28px;
-  font-size: 16px;
-  line-height: 28px;
 }
 
 .shelf_album_spin_button:hover,

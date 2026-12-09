@@ -320,7 +320,7 @@ export class ShelfAlbumSpinLayer {
     back_turn_button.className = "shelf_album_back_turn_button";
     back_turn_button.title = "Turn back to the cover";
     back_turn_button.setAttribute("aria-label", "Turn back to the cover");
-    back_turn_button.textContent = "↻";
+    back_turn_button.innerHTML = SPIN_BUTTON_ICON_SVG;
     back_turn_button.addEventListener("click", () => this.turn_to_cover());
     back_face.append(back_header, track_list, back_turn_button);
 
