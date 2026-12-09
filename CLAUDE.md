@@ -95,8 +95,10 @@ Any other error disconnects the account and sets `connection_status_message`. On
 At `connect_spotify`, the owner waits for the first `GET /me`, so such an error makes the request fail.
 `shelf_app_state_main.ts` creates one `SpotifyWebApiRateLimitGate` and gives it to every Web API client, so a reconnect does not end a block.
 The token requests in `spotify_pkce_auth.ts` use the same gate and the fetch of tauri-plugin-http, so a 429 of the token endpoint blocks too.
-While the block lasts, `ShelfAccountState.spotify_rate_limit_message` carries the wait message, and both shelf views show it.
-The owner computes the message from the gate, and broadcasts a change after each request, each poll and each window that shows.
+While the block lasts, `ShelfAccountState.spotify_rate_limit_block` carries its end, and whether a 429 with the reason `QUOTA_EXCEEDED` set that end.
+The owner reads the block from the gate, and broadcasts a new end or reason after each request, each poll and each window that shows.
+Both shelf views then show the panel of `views/shelf_spotify_rate_limit_panel.ts` over a dimmed shelf, through `ShelfView.set_spotify_rate_limit_block`.
+While the panel shows, the shelf ignores every input. Only the settings icon and the settings panel work, and Esc still hides the popup.
 It broadcasts each state change and answers the requests of the shelf windows. `app_state/shelf_app_state_protocol.ts` defines the events.
 
 `src/shelf_popup_main.ts` asks for the state at start, then follows the broadcasts.
@@ -136,6 +138,8 @@ The Keychain holds the refresh token. The access token stays in memory only.
 
 - An Edge touch creates no DOM pointer events. `shelf_edge_main.ts` drives `ShelfView` through `ShelfEdgeTouchGestureRecogniser`.
   A tap calls `HTMLElement.click()` on the element under the finger. So a new control must act on `click`, not on `pointerdown` or `pointerup`.
+- A new `ShelfView` method for an Edge touch gesture must go through `block_shelf_touch_gestures_while_spotify_rate_limited` in `views/shelf_spotify_rate_limit_shelf_input_block.ts`.
+  Then it does nothing on the shelf during a rate-limit block.
 - Every change to what the shelf shows must call `ShelfRenderer.request_frames()`. The ticker stops while the shelf is still, so without that call the change does not show.
 
 ### Testing

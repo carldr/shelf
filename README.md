@@ -80,6 +80,12 @@ A track name too long for the strip scrolls sideways and back. While the track i
 The strip hides while the shelf scrolls, while another album is open, and while the album shows its track list.
 A click on the strip outside its buttons acts as a click on the album, so it does nothing.
 
+When Spotify blocks Shelf because it sent too many requests, the shelf dims, and a panel in the middle shows "Spotify has paused Shelf until 14:05".
+Under it, the panel tells why and shows the time left, such as "32 min left". The time left goes down each minute.
+When Spotify reports that your Spotify developer account used up its request quota, the panel says so. Every app on that account shares that quota.
+Until that time, the shelf ignores clicks, scrolls, swipes and keys. The settings icon and the settings panel still work, and Esc still closes the shelf.
+Shelf sends no request to Spotify until that time, and then tries again by itself. The panel then goes, and the shelf works again.
+
 ### On a XENEON EDGE
 
 ![Shelf running full screen on a Corsair XENEON EDGE on a desk, with the playing album open and the now-playing strip over its cover](docs/shelf_on_xeneon_edge_photo.jpg)
@@ -93,6 +99,7 @@ A tap on the open album, on a track, on the heart or on a playback button does n
 The Edge shelf shows the now-playing strip on the current album's cover, as the popup shelf does.
 A tap on the strip outside its buttons acts as a tap on the album, so it does nothing.
 Without a connected Spotify account and without demo mode, the Edge shows "Connect Spotify in Shelf's menu bar window."
+While Spotify blocks Shelf, the Edge shelf shows the same panel, and it ignores taps, drags and swipes on the shelf. The settings icon and panel still work.
 
 The Edge shelf has the same settings icon and panel as the popup.
 There, **Spotify settings…** opens the popup on the main display on the Settings view.
@@ -186,7 +193,7 @@ Quit the installed Shelf while `pnpm tauri dev` runs, because both use the same 
 ## How it works
 
 1. **Sign-in.** Shelf opens Spotify's consent page in your browser. A small server on `127.0.0.1:43821` receives the redirect. Shelf exchanges the code for tokens, stores the refresh token in the macOS Keychain, and keeps the access token in memory only. At launch, the shelf shows your stored library at once, while Shelf reads your account in the background. A refresh token that Spotify rejects disconnects Shelf and deletes the token. Any other HTTP error disconnects Shelf and shows the error, but keeps the token. An example is a 403 for an account outside the app's Development Mode allowlist. After a rate limit, a server error or a network error, Shelf stays connected. It tries again when the rate-limit block ends, or 30 seconds after a server or network error. Until it reads your account, Shelf sends no now-playing poll and no Liked Songs check. A new sign-in follows the same rules, but an HTTP error makes **Connect** fail with the error.
-2. **Library sync.** Shelf reads your saved albums from `GET /me/albums`, 10 at a time, because Development Mode allows no more per page. It syncs on launch when the stored library is older than 6 hours, and when you click **Refresh**. When Spotify answers 429, Shelf sends no request until the time in `Retry-After` ends, or for 30 seconds without it. A 429 from the Web API and a 429 from the token endpoint set the same block. A new sign-in or a disconnect does not end the block. Shelf waits for a block of up to 10 seconds. For a longer block, or when Spotify reports the account quota as exceeded, the request fails at once and the shelf shows the time to wait until.
+2. **Library sync.** Shelf reads your saved albums from `GET /me/albums`, 10 at a time, because Development Mode allows no more per page. It syncs on launch when the stored library is older than 6 hours, and when you click **Refresh**. When Spotify answers 429, Shelf sends no request until the time in `Retry-After` ends, or for 30 seconds without it. A 429 from the Web API and a 429 from the token endpoint set the same block. A new sign-in or a disconnect does not end the block. Shelf waits for a block of up to 10 seconds. For a longer block, or when Spotify reports the account quota as exceeded, the request fails at once. Both shelves then show the rate-limit panel until the block ends.
 3. **Cover cache.** Shelf downloads each cover once. It asks Spotify's image server for the 2000 px version, and falls back to the 640 px version that the Web API lists. The Rust side then decodes each new cover once, writes a 256 px thumbnail, and samples the dominant colour for the spine. Shelf caches the cover of a playing album that is not in your library in the same way, and keeps it until the first sync after the album stops. While a sync runs, a spinner covers the shelf.
 4. **The shelf.** PixiJS draws the shelf with WebGL. Only the albums on screen have display objects, so a library of 1,000 albums scrolls at 60 frames per second. An opening album shows its thumbnail at once. When an album stays in the middle for 100 ms, its full cover loads and fades in over the thumbnail.
 5. **Playing.** A click sends `PUT /me/player/play` with the album. Shelf picks the active Spotify device, or else the Spotify app on this Mac. If neither is available, Shelf opens the album in Spotify, waits for this Mac to appear as a device, and then plays.
@@ -259,6 +266,8 @@ src/                                   TypeScript frontend
   views/
     shelf_view.ts                      Shelf, with the settings icon and panel over it, in the popup and on the XENEON EDGE
     shelf_settings_panel.ts            The settings icon and panel of both shelves
+    shelf_spotify_rate_limit_panel.ts  The panel over the dimmed shelf while Spotify's rate limit blocks Shelf, and its countdown
+    shelf_spotify_rate_limit_shelf_input_block.ts  Which clicks, keys and Edge gestures the shelf ignores while that panel shows
     shelf_now_playing_strip.ts         The track, artists, progress, heart and playback buttons over the open cover
     shelf_now_playing_track_like_toggle.ts  The heart's state: a tap changes it at once, and Spotify's answer and the broadcast end the change
     spotify_connection_view.ts         First-run screen and Settings
