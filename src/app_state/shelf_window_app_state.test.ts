@@ -6,7 +6,12 @@ import { ShelfNowPlayingFollowController } from "../shelf/shelf_now_playing_foll
 import type { SpotifyNowPlayingTrack } from "../spotify/spotify_now_playing_poller";
 import type { ShelfNowPlayingStripState } from "../views/shelf_now_playing_strip";
 import type { ShelfView } from "../views/shelf_view";
-import type { ShelfLibraryState, ShelfNowPlayingState, ShelfResumablePausedTrack } from "./shelf_app_state_protocol";
+import type {
+  ShelfAccountState,
+  ShelfLibraryState,
+  ShelfNowPlayingState,
+  ShelfResumablePausedTrack,
+} from "./shelf_app_state_protocol";
 import { ShelfAppStateRequestClient } from "./shelf_app_state_request_client";
 import { ShelfWindowAppState, type ShelfWindowViewHooks } from "./shelf_window_app_state";
 
@@ -45,6 +50,7 @@ function create_shelf_window_app_state_with_fakes(
   const calls: string[] = [];
   /** The ids of the last list the fake shelf view showed. `jump_to_album` finds only these. */
   let shown_album_ids: string[] = [];
+  let shown_lasting_message: string | null = null;
   const fake_shelf_view = {
     show_albums: (sorted_saved_albums: readonly SavedAlbum[]) => {
       shown_album_ids = sorted_saved_albums.map((saved_album) => saved_album.spotify_album_id);
@@ -70,6 +76,8 @@ function create_shelf_window_app_state_with_fakes(
     show_now_playing_strip: (strip_state: ShelfNowPlayingStripState | null) =>
       calls.push(`show_now_playing_strip ${strip_state?.track_name ?? null}`),
     show_message: (message_text: string) => calls.push(`show_message ${message_text}`),
+    // `calls` leaves it out, because each library showing sets it. `read_shown_lasting_message` reads it.
+    show_lasting_message: (message_text: string | null) => (shown_lasting_message = message_text),
   } as unknown as ShelfView;
   const view_hooks: ShelfWindowViewHooks = {
     is_any_view_shown: () => shown_view !== null,
@@ -96,6 +104,7 @@ function create_shelf_window_app_state_with_fakes(
     fake_shelf_view,
     /** Shows the shelf view, as a window does when it has created it. */
     show_shelf_view: () => (shown_view = "shelf_view"),
+    read_shown_lasting_message: () => shown_lasting_message,
   };
 }
 
@@ -151,6 +160,29 @@ function create_saved_album_with_first_track(spotify_album_id: string, first_tra
 }
 
 describe("ShelfWindowAppState", () => {
+  it("rate_limit_message_shows_in_the_shelf_view_until_it_clears_and_reaches_a_new_shelf_view", () => {
+    const account_state: ShelfAccountState = {
+      spotify_client_id: "client_id_1",
+      spotify_account_connected: true,
+      connected_spotify_display_name: null,
+      demo_mode_enabled: false,
+      start_at_login: true,
+      connection_status_message: null,
+      spotify_rate_limit_message: "Spotify asked Shelf to wait until 14:32.",
+    };
+    const { shelf_window_app_state, fake_shelf_view, read_shown_lasting_message, show_shelf_view } =
+      create_shelf_window_app_state_with_fakes(null);
+    shelf_window_app_state.apply_shelf_account_state(account_state);
+    expect(read_shown_lasting_message()).toBeNull();
+    show_shelf_view();
+    shelf_window_app_state.apply_shelf_library_state(create_library_state(true));
+    shelf_window_app_state.apply_shelf_sync_state({ sync_status_text: "", sync_progress_text: null });
+    shelf_window_app_state.show_library_in_shelf_view(fake_shelf_view);
+    expect(read_shown_lasting_message()).toBe("Spotify asked Shelf to wait until 14:32.");
+    shelf_window_app_state.apply_shelf_account_state({ ...account_state, spotify_rate_limit_message: null });
+    expect(read_shown_lasting_message()).toBeNull();
+  });
+
   it("first_library_state_shows_the_view_for_the_state", () => {
     const { shelf_window_app_state, calls } = create_shelf_window_app_state_with_fakes(null);
     shelf_window_app_state.apply_shelf_library_state(create_library_state(true));

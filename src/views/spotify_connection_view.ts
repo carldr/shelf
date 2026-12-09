@@ -6,7 +6,9 @@ const SPOTIFY_CLIENT_ID_PATTERN = /^[0-9a-f]{32}$/i;
 
 export interface SpotifyConnectionViewOptions {
   spotify_client_id: string | null;
-  /** Set when Shelf holds a working Spotify login; the view then acts as Settings. */
+  /** True when Shelf holds a working Spotify login. The view then acts as Settings. */
+  spotify_account_connected: boolean;
+  /** Null while Shelf has not read the name of the connected account yet. */
   connected_spotify_display_name: string | null;
   status_message: string | null;
   on_connect: (spotify_client_id: string) => Promise<void>;
@@ -29,7 +31,7 @@ export function render_spotify_connection_view(container: HTMLElement, options: 
   container.innerHTML = `
     <section class="spotify_connection_view">
       <header class="spotify_connection_view_header">
-        <h1>${options.connected_spotify_display_name ? "Settings" : "Connect Shelf to Spotify"}</h1>
+        <h1>${options.spotify_account_connected ? "Settings" : "Connect Shelf to Spotify"}</h1>
         <p class="spotify_connection_view_explanation">
           Shelf uses your own Spotify app, so it needs that app's Client ID. There is no client secret.
         </p>
@@ -82,8 +84,12 @@ export function render_spotify_connection_view(container: HTMLElement, options: 
   };
 
   client_id_input.value = options.spotify_client_id ?? "";
-  if (options.connected_spotify_display_name) {
-    show_status_message(`Connected as ${options.connected_spotify_display_name}.`);
+  if (options.spotify_account_connected) {
+    show_status_message(
+      options.connected_spotify_display_name
+        ? `Connected as ${options.connected_spotify_display_name}.`
+        : "Connected to Spotify.",
+    );
     connect_button.textContent = "Reconnect";
     disconnect_button.hidden = false;
   }

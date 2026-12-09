@@ -64,10 +64,15 @@ export interface ShelfNowPlayingState {
 
 export interface ShelfAccountState {
   spotify_client_id: string | null;
+  /** True while Shelf holds a working refresh token, also before `GET /me` gives the display name. */
+  spotify_account_connected: boolean;
+  /** Null without a connected account, and while `GET /me` has not succeeded yet. */
   connected_spotify_display_name: string | null;
   demo_mode_enabled: boolean;
   start_at_login: boolean;
   connection_status_message: string | null;
+  /** "Spotify asked Shelf to wait until HH:MM." while Spotify's rate limit blocks requests, else null. The shelf views show it. */
+  spotify_rate_limit_message: string | null;
 }
 
 /** The reply value of the `get_state_snapshot` request. */

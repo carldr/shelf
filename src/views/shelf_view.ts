@@ -67,6 +67,11 @@ const SHELF_MESSAGE_DURATION_MS = 5_000;
 export interface ShelfView {
   /** Shows a short message over the shelf, such as a playback error. */
   show_message(message_text: string): void;
+  /**
+   * Shows a message over the shelf in the same line until a call with null, such as the wait for Spotify's rate limit.
+   * A short message replaces it for its time, then the lasting message shows again.
+   */
+  show_lasting_message(message_text: string | null): void;
   set_now_playing_album(spotify_album_id: string | null): void;
   /** Marks the playing track on the back of a turned album. Null clears the mark. */
   set_now_playing_track(spotify_track_id: string | null): void;
@@ -167,12 +172,21 @@ export async function create_shelf_view(container: HTMLElement, options: ShelfVi
     </section>`;
 
   const message_element = container.querySelector<HTMLElement>(".shelf_view_message")!;
+  /** Set while a short message shows. */
   let message_timer: ReturnType<typeof setTimeout> | undefined;
+  let lasting_message_text: string | null = null;
+  const show_lasting_message_or_hide_message = () => {
+    message_element.textContent = lasting_message_text ?? "";
+    message_element.hidden = lasting_message_text === null;
+  };
   const show_message = (message_text: string) => {
     message_element.textContent = message_text;
     message_element.hidden = false;
     clearTimeout(message_timer);
-    message_timer = setTimeout(() => (message_element.hidden = true), SHELF_MESSAGE_DURATION_MS);
+    message_timer = setTimeout(() => {
+      message_timer = undefined;
+      show_lasting_message_or_hide_message();
+    }, SHELF_MESSAGE_DURATION_MS);
   };
   const sync_overlay_element = container.querySelector<HTMLElement>(".shelf_view_sync_overlay")!;
   const sync_progress_element = container.querySelector<HTMLElement>(".shelf_view_sync_progress")!;
@@ -331,6 +345,12 @@ export async function create_shelf_view(container: HTMLElement, options: ShelfVi
       shelf_settings_panel.show_sort_order(saved_album_sort_order);
     },
     show_message,
+    show_lasting_message(message_text) {
+      lasting_message_text = message_text;
+      if (message_timer === undefined) {
+        show_lasting_message_or_hide_message();
+      }
+    },
     set_now_playing_album: (spotify_album_id) => shelf_renderer.set_now_playing_album(spotify_album_id),
     set_now_playing_track: (spotify_track_id) => album_spin_layer.set_now_playing_track(spotify_track_id),
     show_now_playing_strip(strip_state) {

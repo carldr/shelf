@@ -56,7 +56,7 @@ export interface ShelfWindowViewHooks {
   show_view_for_current_state(): Promise<void>;
   /** The window's own now-playing behaviour. It runs after the green bars are set. */
   apply_now_playing_track(now_playing_track: SpotifyNowPlayingTrack | null): void;
-  /** Only a window that shows the account state gives it. Without it, the window does not listen for account changes. */
+  /** Only a window that shows the account state gives it. `ShelfWindowAppState` calls it after it applies the state. */
   apply_shelf_account_state?: (account_state: ShelfAccountState) => void;
   /** Starts the listeners for the events that only this window receives. */
   listen_to_window_events(): Promise<unknown>[];
@@ -76,6 +76,8 @@ export class ShelfWindowAppState {
   /** Null until the snapshot or the first broadcast arrives. */
   shelf_library_state: ShelfLibraryState | null = null;
   shelf_sync_state: ShelfSyncState | null = null;
+  /** See `ShelfAccountState.spotify_rate_limit_message`. The shelf view shows it until it is null. */
+  spotify_rate_limit_message: string | null = null;
   /** The current track, playing or paused. A new shelf view gets its green bars from it. */
   now_playing_track: SpotifyNowPlayingTrack | null = null;
   /** Whether the current track is in Liked Songs. Null while unknown, or without a track. */
@@ -144,6 +146,7 @@ export class ShelfWindowAppState {
       this.new_shelf_view_awaits_first_albums = true;
       this.set_green_bars(shelf_view);
     }
+    shelf_view.show_lasting_message(this.spotify_rate_limit_message);
     const shelf_sync_state = this.shelf_sync_state!;
     if (shelf_sync_state.sync_progress_text !== null) {
       shelf_view.show_sync_in_progress(shelf_sync_state.sync_progress_text);
@@ -171,6 +174,13 @@ export class ShelfWindowAppState {
   /** The sorted library, with the guest album in the middle while there is one. */
   private shown_albums(library_state: ShelfLibraryState): readonly SavedAlbum[] {
     return insert_guest_album_into_sorted_albums(library_state.sorted_saved_albums, this.now_playing_guest_album);
+  }
+
+  /** Shows the rate-limit wait message in the shelf view, then gives the state to the window's own hook. */
+  apply_shelf_account_state(account_state: ShelfAccountState): void {
+    this.spotify_rate_limit_message = account_state.spotify_rate_limit_message;
+    this.view_hooks.get_shelf_view()?.show_lasting_message(this.spotify_rate_limit_message);
+    this.view_hooks.apply_shelf_account_state?.(account_state);
   }
 
   apply_shelf_sync_state(sync_state: ShelfSyncState): void {
@@ -312,7 +322,6 @@ export class ShelfWindowAppState {
    */
   async start(): Promise<void> {
     await resolve_album_covers_directory_path();
-    const { apply_shelf_account_state } = this.view_hooks;
     await Promise.all([
       listen<ShelfLibraryState>(SHELF_LIBRARY_CHANGED_EVENT, (state_event) =>
         this.apply_shelf_library_state(state_event.payload),
@@ -320,11 +329,9 @@ export class ShelfWindowAppState {
       listen<ShelfSyncState>(SHELF_SYNC_STATE_CHANGED_EVENT, (state_event) =>
         this.apply_shelf_sync_state(state_event.payload),
       ),
-      apply_shelf_account_state
-        ? listen<ShelfAccountState>(SHELF_ACCOUNT_STATE_CHANGED_EVENT, (state_event) =>
-            apply_shelf_account_state(state_event.payload),
-          )
-        : null,
+      listen<ShelfAccountState>(SHELF_ACCOUNT_STATE_CHANGED_EVENT, (state_event) =>
+        this.apply_shelf_account_state(state_event.payload),
+      ),
       listen<ShelfNowPlayingState>(SHELF_NOW_PLAYING_CHANGED_EVENT, (state_event) =>
         this.apply_shelf_now_playing_state(state_event.payload),
       ),
@@ -339,7 +346,7 @@ export class ShelfWindowAppState {
     });
     this.apply_shelf_sync_state(shelf_app_state_snapshot.sync);
     this.apply_shelf_now_playing_state(shelf_app_state_snapshot.now_playing);
-    apply_shelf_account_state?.(shelf_app_state_snapshot.account);
+    this.apply_shelf_account_state(shelf_app_state_snapshot.account);
     this.apply_shelf_library_state(shelf_app_state_snapshot.library);
   }
 }

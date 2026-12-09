@@ -30,6 +30,8 @@ import {
 } from "../spotify/spotify_now_playing_poller";
 import { SpotifyRefreshTokenRejectedError, type SpotifyTokenResponse } from "../spotify/spotify_pkce_auth";
 import {
+  describe_spotify_rate_limit,
+  SpotifyRateLimitedError,
   SpotifyWebApiError,
   type SpotifyAccessTokenProvider,
   type SpotifyWebApiClient,
@@ -110,7 +112,8 @@ export interface ShelfAppStateOwnerDependencies {
 interface ConnectedSpotifyAccount {
   access_token_session: ShelfSpotifyAccessTokenSession;
   spotify_web_api_client: ShelfSpotifyWebApiClient;
-  spotify_display_name: string;
+  /** Null until `GET /me` succeeds. The account counts as connected before that, because its refresh token works. */
+  spotify_display_name: string | null;
   now_playing_poller: SpotifyNowPlayingPoller;
   /** See `ShelfNowPlayingState.resumable_paused_track`. */
   resumable_paused_track: ShelfResumablePausedTrack | null;
@@ -136,6 +139,8 @@ const NOW_PLAYING_POLL_AFTER_CHANGE_DELAY_MS = 1_000;
 const HOVER_NOW_PLAYING_POLL_REUSE_MS = 2_500;
 /** While a track plays, Shelf checks again this long after the last check whether the track is in Liked Songs. */
 const LIKED_SONGS_RECHECK_INTERVAL_MS = 30_000;
+/** After a `GET /me` that failed for a reason other than a rate limit, Shelf tries again this long later. */
+const SPOTIFY_CURRENT_USER_RETRY_DELAY_MS = 30_000;
 /** Previous restarts the current track once it has played this long, as the Spotify app does. */
 const PREVIOUS_TRACK_RESTARTS_TRACK_AFTER_MS = 5_000;
 
@@ -186,6 +191,8 @@ export class ShelfAppStateOwner {
   private saved_albums_library: SavedAlbumsLibrary | null = null;
   /** The error from the start of the token session, shown on the Spotify connection view. */
   private connection_status_message: string | null = null;
+  /** See `ShelfAccountState.spotify_rate_limit_message`. `update_spotify_rate_limit_message` sets it. */
+  private spotify_rate_limit_message: string | null = null;
   private library_sync_in_progress = false;
   /** A sync request that arrived during a sync. One more sync runs when the current one ends. */
   private library_sync_requested_during_sync = false;
@@ -273,8 +280,9 @@ export class ShelfAppStateOwner {
       if (!access_token_session) {
         return;
       }
-      this.connected_spotify_account = await this.connect_spotify_account(access_token_session);
+      this.connected_spotify_account = this.create_connected_spotify_account(access_token_session);
     } catch (start_error) {
+      console.warn("Shelf could not start the Spotify session", start_error);
       if (start_error instanceof SpotifyRefreshTokenRejectedError) {
         await this.owner_dependencies.delete_spotify_refresh_token();
       }
@@ -282,10 +290,13 @@ export class ShelfAppStateOwner {
       return;
     }
     this.saved_albums_library = await this.owner_dependencies.load_saved_albums_library();
-    if (is_saved_albums_library_stale(this.saved_albums_library, this.owner_dependencies.now_ms())) {
-      // Starts before the shelf shows, so the shelf opens behind the sync spinner.
-      void this.sync_library();
-    }
+    // The sync waits for `GET /me`, so that it sends no request while Spotify's rate limit blocks Shelf.
+    await this.read_spotify_display_name_until_read(this.connected_spotify_account, () => {
+      if (is_saved_albums_library_stale(this.saved_albums_library, this.owner_dependencies.now_ms())) {
+        // At start it runs before the shelf shows, so the shelf opens behind the sync spinner.
+        void this.sync_library();
+      }
+    });
   }
 
   private async answer_request(request: ShelfAppStateRequest): Promise<unknown> {
@@ -409,11 +420,34 @@ export class ShelfAppStateOwner {
   private account_state(): ShelfAccountState {
     return {
       spotify_client_id: this.app_settings.spotify_client_id,
+      spotify_account_connected: this.connected_spotify_account !== null,
       connected_spotify_display_name: this.connected_spotify_account?.spotify_display_name ?? null,
       demo_mode_enabled: this.app_settings.demo_mode_enabled,
       start_at_login: this.app_settings.start_at_login,
       connection_status_message: this.connection_status_message,
+      spotify_rate_limit_message: this.spotify_rate_limit_message,
     };
+  }
+
+  /**
+   * Sets the wait message while the client is rate-limited, and clears it after the block ends.
+   * Returns whether the message changed. The caller then broadcasts the account state.
+   */
+  private update_spotify_rate_limit_message(): boolean {
+    const rate_limited_until_ms =
+      this.connected_spotify_account?.spotify_web_api_client.get_rate_limited_until_ms() ?? null;
+    const spotify_rate_limit_message =
+      rate_limited_until_ms === null ? null : describe_spotify_rate_limit(rate_limited_until_ms);
+    const spotify_rate_limit_message_changed = spotify_rate_limit_message !== this.spotify_rate_limit_message;
+    this.spotify_rate_limit_message = spotify_rate_limit_message;
+    return spotify_rate_limit_message_changed;
+  }
+
+  /** Broadcasts the account state if the wait message changed. */
+  private update_spotify_rate_limit_message_and_broadcast_change(): void {
+    if (this.update_spotify_rate_limit_message()) {
+      this.broadcast_account_state();
+    }
   }
 
   private broadcast_every_state(): void {
@@ -565,17 +599,13 @@ export class ShelfAppStateOwner {
     }
   }
 
-  private async connect_spotify_account(
-    access_token_session: ShelfSpotifyAccessTokenSession,
-  ): Promise<ConnectedSpotifyAccount> {
+  /** The account with its display name unknown. `read_spotify_display_name_until_read` sets the name. */
+  private create_connected_spotify_account(access_token_session: ShelfSpotifyAccessTokenSession): ConnectedSpotifyAccount {
     const spotify_web_api_client = this.owner_dependencies.create_spotify_web_api_client(access_token_session);
-    const spotify_current_user = await spotify_web_api_client.get_json<{ id: string; display_name: string | null }>(
-      "/me",
-    );
     return {
       access_token_session,
       spotify_web_api_client,
-      spotify_display_name: spotify_current_user.display_name ?? spotify_current_user.id,
+      spotify_display_name: null,
       now_playing_poller: new SpotifyNowPlayingPoller(
         spotify_web_api_client,
         () => this.handle_now_playing_track_change(),
@@ -583,6 +613,62 @@ export class ShelfAppStateOwner {
       ),
       resumable_paused_track: null,
     };
+  }
+
+  /**
+   * Reads the display name with `GET /me`, then calls `on_display_name_read` and broadcasts the account state.
+   * A rejected refresh token disconnects the account. After any other failure, the account stays connected,
+   * and the owner tries again when the rate-limit block ends, or 30 s later. It stops when the account is no longer current.
+   */
+  private async read_spotify_display_name_until_read(
+    connected_spotify_account: ConnectedSpotifyAccount,
+    on_display_name_read: () => void,
+  ): Promise<void> {
+    if (this.connected_spotify_account !== connected_spotify_account) {
+      return;
+    }
+    let spotify_current_user: { id: string; display_name: string | null };
+    try {
+      spotify_current_user = await connected_spotify_account.spotify_web_api_client.get_json("/me");
+    } catch (current_user_error) {
+      if (this.connected_spotify_account !== connected_spotify_account) {
+        return;
+      }
+      console.warn("Shelf could not read the Spotify account with GET /me", current_user_error);
+      if (current_user_error instanceof SpotifyRefreshTokenRejectedError) {
+        await this.disconnect_spotify_account_after_refresh_token_rejection(current_user_error);
+        return;
+      }
+      const retry_delay_ms =
+        current_user_error instanceof SpotifyRateLimitedError
+          ? Math.max(current_user_error.rate_limited_until_ms - this.owner_dependencies.now_ms(), 0)
+          : SPOTIFY_CURRENT_USER_RETRY_DELAY_MS;
+      this.owner_dependencies.set_timeout(
+        () => void this.read_spotify_display_name_until_read(connected_spotify_account, on_display_name_read),
+        retry_delay_ms,
+      );
+      this.update_spotify_rate_limit_message_and_broadcast_change();
+      return;
+    }
+    if (this.connected_spotify_account !== connected_spotify_account) {
+      return;
+    }
+    connected_spotify_account.spotify_display_name = spotify_current_user.display_name ?? spotify_current_user.id;
+    this.update_spotify_rate_limit_message();
+    on_display_name_read();
+    this.broadcast_account_state();
+  }
+
+  /** Deletes the refresh token that Spotify rejected, and shows the connection view with the error. */
+  private async disconnect_spotify_account_after_refresh_token_rejection(rejection_error: unknown): Promise<void> {
+    await this.owner_dependencies.delete_spotify_refresh_token();
+    this.connected_spotify_account = null;
+    this.connection_status_message = describe_error(rejection_error);
+    this.update_spotify_rate_limit_message();
+    this.update_now_playing_poll_interval();
+    this.update_now_playing_guest_album_and_broadcast_change();
+    this.broadcast_account_state();
+    this.broadcast_library_state();
   }
 
   /** The PKCE authorization runs here, so the one token session stays in this window. */
@@ -596,25 +682,28 @@ export class ShelfAppStateOwner {
       spotify_client_id,
       token_response,
     );
-    this.connected_spotify_account = await this.connect_spotify_account(access_token_session);
+    const connected_spotify_account = this.create_connected_spotify_account(access_token_session);
+    this.connected_spotify_account = connected_spotify_account;
     this.connection_status_message = null;
+    this.update_spotify_rate_limit_message();
     if (this.app_settings.demo_mode_enabled) {
       this.app_settings = { ...this.app_settings, demo_mode_enabled: false };
       await this.owner_dependencies.save_app_settings(this.app_settings);
     }
-    // The new login can be a different Spotify account, so the stored library is synced again.
     this.saved_albums_library = await this.owner_dependencies.load_saved_albums_library();
-    void this.sync_library();
     this.update_now_playing_poll_interval();
     this.update_now_playing_guest_album_and_broadcast_change();
     this.broadcast_account_state();
     this.broadcast_library_state();
+    // The new login can be a different Spotify account, so the stored library is synced again after `GET /me`.
+    await this.read_spotify_display_name_until_read(connected_spotify_account, () => void this.sync_library());
   }
 
   private async disconnect_spotify(): Promise<void> {
     await this.connected_spotify_account?.access_token_session.disconnect();
     this.connected_spotify_account = null;
     this.connection_status_message = null;
+    this.update_spotify_rate_limit_message();
     this.update_now_playing_poll_interval();
     this.update_now_playing_guest_album_and_broadcast_change();
     this.broadcast_account_state();
@@ -802,6 +891,7 @@ export class ShelfAppStateOwner {
     }
     this.library_sync_in_progress = false;
     this.sync_status_text = sync_status_text;
+    this.update_spotify_rate_limit_message_and_broadcast_change();
     // After a failed sync the shelves show the library from before it.
     this.update_now_playing_guest_album_and_broadcast_change();
     this.broadcast_library_state();
@@ -842,6 +932,7 @@ export class ShelfAppStateOwner {
       return;
     }
     await now_playing_poller.poll_now();
+    this.update_spotify_rate_limit_message_and_broadcast_change();
     this.check_now_playing_track_in_liked_songs_when_due();
   }
 

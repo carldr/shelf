@@ -9,13 +9,20 @@ import {
 import type { SavedAlbumsSyncProgress } from "../library/saved_albums_sync";
 import { describe_spotify_playback_error } from "../spotify/spotify_album_playback";
 import type { SpotifyPlayerState } from "../spotify/spotify_now_playing_poller";
-import { SpotifyWebApiError } from "../spotify/spotify_web_api_client";
+import { SpotifyRefreshTokenRejectedError } from "../spotify/spotify_pkce_auth";
 import {
+  describe_spotify_rate_limit,
+  SpotifyRateLimitedError,
+  SpotifyWebApiError,
+} from "../spotify/spotify_web_api_client";
+import {
+  SHELF_ACCOUNT_STATE_CHANGED_EVENT,
   SHELF_APP_STATE_REPLY_EVENT,
   SHELF_LIBRARY_CHANGED_EVENT,
   SHELF_NOW_PLAYING_CHANGED_EVENT,
   SHELF_SYNC_STATE_CHANGED_EVENT,
   SHELF_WINDOW_MESSAGE_EVENT,
+  type ShelfAccountState,
   type ShelfAppStateReply,
   type ShelfAppStateRequest,
   type ShelfAppStateRequestBody,
@@ -70,6 +77,8 @@ function create_owner_with_fakes(fake_overrides: Partial<ShelfAppStateOwnerDepen
   const active_interval_handles = new Set<number>();
   const interval_callbacks = new Map<number, () => void>();
   const timeout_delays: number[] = [];
+  /** The timeouts that did not run yet. Tests run them with `run_pending_timeouts`. */
+  const pending_timeouts: { callback: () => void; delay_ms: number }[] = [];
   let next_interval_handle = 1;
   const call_counts = { start_access_token_session_from_keychain: 0, create_spotify_web_api_client: 0 };
   const fake_access_token_session: ShelfSpotifyAccessTokenSession = {
@@ -128,8 +137,9 @@ function create_owner_with_fakes(fake_overrides: Partial<ShelfAppStateOwnerDepen
       active_interval_handles.delete(interval_handle as number);
       interval_callbacks.delete(interval_handle as number);
     },
-    set_timeout: (_callback, delay_ms) => {
+    set_timeout: (callback, delay_ms) => {
       timeout_delays.push(delay_ms);
+      pending_timeouts.push({ callback, delay_ms });
     },
     ...fake_overrides,
   };
@@ -148,6 +158,9 @@ function create_owner_with_fakes(fake_overrides: Partial<ShelfAppStateOwnerDepen
     /** Runs the callback of every active interval once, as one tick. */
     tick_intervals: () => interval_callbacks.forEach((callback) => callback()),
     timeout_delays,
+    pending_timeouts,
+    /** Runs every pending timeout once, in the order they were set. */
+    run_pending_timeouts: () => pending_timeouts.splice(0).forEach((pending_timeout) => pending_timeout.callback()),
     call_counts,
     fake_spotify_web_api_client,
   };
@@ -1137,6 +1150,156 @@ describe("ShelfAppStateOwner", () => {
     ]);
   });
 });
+
+describe("ShelfAppStateOwner start with a failed GET /me", () => {
+  /** A library synced 7 hours ago, so that a successful start syncs it. */
+  const stale_library = {
+    ...create_fresh_saved_albums_library([create_saved_album("album_1", "2024-01-01T00:00:00Z")]),
+    synced_at: new Date(NOW_MS - 7 * 3_600_000).toISOString(),
+  };
+
+  function create_owner_with_failing_current_user(current_user_errors: unknown[], rate_limited_until_ms: number | null = null) {
+    const fake_clock = { now_ms: NOW_MS };
+    const fake_client = create_spotify_web_api_client_with_failing_current_user(current_user_errors, fake_clock, rate_limited_until_ms);
+    let sync_count = 0;
+    let deleted_refresh_token_count = 0;
+    const owner_with_fakes = create_owner_with_fakes({
+      load_saved_albums_library: async () => stale_library,
+      create_spotify_web_api_client: () => fake_client.spotify_web_api_client,
+      sync_saved_albums_library: async () => {
+        sync_count += 1;
+        return create_fresh_saved_albums_library([create_saved_album("album_1", "2024-01-01T00:00:00Z")]);
+      },
+      delete_spotify_refresh_token: async () => {
+        deleted_refresh_token_count += 1;
+      },
+      now_ms: () => fake_clock.now_ms,
+    });
+    return {
+      ...owner_with_fakes,
+      fake_clock,
+      fake_client,
+      read_sync_count: () => sync_count,
+      read_deleted_refresh_token_count: () => deleted_refresh_token_count,
+    };
+  }
+
+  it("a_429_keeps_the_account_connected_shows_the_library_and_the_wait_message_and_retries_after_the_block", async () => {
+    const rate_limited_until_ms = NOW_MS + 3_600_000;
+    const { owner, send_request, window_events, broadcast_events, timeout_delays, run_pending_timeouts, fake_clock, fake_client, read_sync_count } =
+      create_owner_with_failing_current_user([new SpotifyRateLimitedError(rate_limited_until_ms)], rate_limited_until_ms);
+    await owner.start();
+    const snapshot = await request_state_snapshot(send_request, window_events);
+    expect(snapshot.account).toMatchObject({
+      spotify_account_connected: true,
+      connected_spotify_display_name: null,
+      connection_status_message: null,
+      spotify_rate_limit_message: describe_spotify_rate_limit(rate_limited_until_ms),
+    });
+    expect(snapshot.library.album_view_available).toBe(true);
+    expect(snapshot.library.sorted_saved_albums.map((saved_album) => saved_album.spotify_album_id)).toEqual(["album_1"]);
+    expect(read_sync_count()).toBe(0);
+    expect(timeout_delays).toEqual([3_600_000]);
+
+    fake_clock.now_ms = rate_limited_until_ms;
+    run_pending_timeouts();
+    await settle_promises();
+    expect(fake_client.read_current_user_request_count()).toBe(2);
+    expect(account_broadcasts(broadcast_events).at(-1)).toMatchObject({
+      spotify_account_connected: true,
+      connected_spotify_display_name: "User One",
+      spotify_rate_limit_message: null,
+    });
+    expect(read_sync_count()).toBe(1);
+  });
+
+  it("a_network_error_keeps_the_account_connected_and_retries_after_30_seconds", async () => {
+    const { owner, send_request, window_events, broadcast_events, timeout_delays, run_pending_timeouts, read_sync_count } =
+      create_owner_with_failing_current_user([new TypeError("Load failed")]);
+    await owner.start();
+    const snapshot = await request_state_snapshot(send_request, window_events);
+    expect(snapshot.account).toMatchObject({ spotify_account_connected: true, spotify_rate_limit_message: null });
+    expect(timeout_delays).toEqual([30_000]);
+    expect(read_sync_count()).toBe(0);
+    run_pending_timeouts();
+    await settle_promises();
+    expect(account_broadcasts(broadcast_events).at(-1)!.connected_spotify_display_name).toBe("User One");
+    expect(read_sync_count()).toBe(1);
+  });
+
+  it("a_rejected_refresh_token_disconnects_and_deletes_the_refresh_token", async () => {
+    const { owner, send_request, window_events, timeout_delays, read_deleted_refresh_token_count } =
+      create_owner_with_failing_current_user([new SpotifyRefreshTokenRejectedError("Spotify rejected the refresh token.")]);
+    await owner.start();
+    const snapshot = await request_state_snapshot(send_request, window_events);
+    expect(snapshot.account).toMatchObject({
+      spotify_account_connected: false,
+      connected_spotify_display_name: null,
+      connection_status_message: "Spotify rejected the refresh token.",
+    });
+    expect(snapshot.library.album_view_available).toBe(false);
+    expect(read_deleted_refresh_token_count()).toBe(1);
+    expect(timeout_delays).toEqual([]);
+  });
+
+  it("a_successful_get_me_at_start_syncs_a_stale_library_at_once", async () => {
+    const { owner, timeout_delays, read_sync_count } = create_owner_with_failing_current_user([]);
+    await owner.start();
+    expect(read_sync_count()).toBe(1);
+    expect(timeout_delays).toEqual([]);
+  });
+});
+
+/**
+ * A Web API client whose GET /me throws each of `current_user_errors` in turn, then answers "User One".
+ * It reports a rate-limit block while `rate_limited_until_ms` is later than the fake clock.
+ */
+function create_spotify_web_api_client_with_failing_current_user(
+  current_user_errors: unknown[],
+  fake_clock: { now_ms: number },
+  rate_limited_until_ms: number | null,
+) {
+  let current_user_request_count = 0;
+  const spotify_web_api_client: ShelfSpotifyWebApiClient = {
+    get_json: async <ResponseBody>(path: string) => {
+      if (path === "/me") {
+        current_user_request_count += 1;
+        const current_user_error = current_user_errors.shift();
+        if (current_user_error) {
+          throw current_user_error;
+        }
+      }
+      return { id: "user_1", display_name: "User One" } as ResponseBody;
+    },
+    get_json_or_null: async () => null,
+    get_rate_limited_until_ms: () =>
+      rate_limited_until_ms !== null && rate_limited_until_ms > fake_clock.now_ms ? rate_limited_until_ms : null,
+    send_request: async () => new Response(null, { status: 204 }),
+  };
+  return { spotify_web_api_client, read_current_user_request_count: () => current_user_request_count };
+}
+
+/** Sends `get_state_snapshot` and returns the snapshot of the reply. */
+async function request_state_snapshot(
+  send_request: (
+    window_label: ShelfWindowLabel,
+    request_body: ShelfAppStateRequestBody,
+  ) => { request_id: string; handled: Promise<void> },
+  window_events: RecordedEvent[],
+): Promise<ShelfAppStateSnapshot> {
+  const snapshot_request = send_request("shelf_popup", { request_kind: "get_state_snapshot" });
+  await snapshot_request.handled;
+  const snapshot_reply = window_events.find(
+    (window_event) => (window_event.payload as ShelfAppStateReply).request_id === snapshot_request.request_id,
+  )!.payload as ShelfAppStateReply & { reply_ok: true };
+  return snapshot_reply.reply_value as ShelfAppStateSnapshot;
+}
+
+function account_broadcasts(broadcast_events: RecordedEvent[]): ShelfAccountState[] {
+  return broadcast_events
+    .filter((broadcast_event) => broadcast_event.event_name === SHELF_ACCOUNT_STATE_CHANGED_EVENT)
+    .map((broadcast_event) => broadcast_event.payload as ShelfAccountState);
+}
 
 /** Lets the promises that a request or an interval tick started finish. */
 async function settle_promises(): Promise<void> {

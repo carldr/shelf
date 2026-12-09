@@ -85,7 +85,10 @@ Three windows exist. `tauri.conf.json` defines the first two:
 
 `src/app_state/shelf_app_state_owner.ts` holds the app state in the `shelf_app_state` window. It is the only code that creates a `SpotifyAccessTokenSession`.
 At start it loads `app_settings.json`, then the token session and the stored library, or the demo library.
-It syncs the library when the stored copy is older than 6 hours.
+It syncs the library when the stored copy is older than 6 hours, after `GET /me` succeeds.
+Only `SpotifyRefreshTokenRejectedError` disconnects at start. After any other `GET /me` failure, the account stays connected without a display name.
+The owner then tries `GET /me` again when the rate-limit block ends, or 30 s later.
+While the block lasts, `ShelfAccountState.spotify_rate_limit_message` carries the wait message, and both shelf views show it.
 It broadcasts each state change and answers the requests of the shelf windows. `app_state/shelf_app_state_protocol.ts` defines the events.
 
 `src/shelf_popup_main.ts` asks for the state at start, then follows the broadcasts.

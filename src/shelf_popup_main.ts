@@ -74,6 +74,7 @@ function show_spotify_connection_view(): void {
   spotify_connection_view_root.hidden = false;
   render_spotify_connection_view(spotify_connection_view_root, {
     spotify_client_id: account_state.spotify_client_id,
+    spotify_account_connected: account_state.spotify_account_connected,
     connected_spotify_display_name: account_state.connected_spotify_display_name,
     status_message: account_state.connection_status_message,
     on_connect: async (spotify_client_id) => {
@@ -150,7 +151,7 @@ async function show_shelf_popup_contents(): Promise<void> {
     return;
   }
   shelf_view.resume();
-  if (!shelf_account_state?.connected_spotify_display_name) {
+  if (!shelf_account_state?.spotify_account_connected) {
     return;
   }
   // `shelf_app_state` uses a poll that the pointer on the tray icon started just before, and does not repeat it.
@@ -177,6 +178,7 @@ function apply_shelf_account_state(account_state: ShelfAccountState): void {
   }
   const spotify_connection_view_changed =
     previous_account_state?.spotify_client_id !== account_state.spotify_client_id ||
+    previous_account_state?.spotify_account_connected !== account_state.spotify_account_connected ||
     previous_account_state?.connected_spotify_display_name !== account_state.connected_spotify_display_name ||
     previous_account_state?.demo_mode_enabled !== account_state.demo_mode_enabled ||
     previous_account_state?.connection_status_message !== account_state.connection_status_message;
