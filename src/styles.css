@@ -211,6 +211,95 @@ code {
 }
 
 /*
+ * While Spotify's rate limit blocks requests, this layer dims the shelf area and takes its pointer and wheel events.
+ * It comes after the sync overlay in the page, so it covers it. The settings icon and panel stay above it.
+ */
+.shelf_spotify_rate_limit_dim_layer {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(0, 0, 0, 0.55);
+  animation: shelf_spotify_rate_limit_dim_layer_fade_in 200ms ease-out;
+}
+
+.shelf_spotify_rate_limit_dim_layer[hidden] {
+  display: none;
+}
+
+@keyframes shelf_spotify_rate_limit_dim_layer_fade_in {
+  from {
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .shelf_spotify_rate_limit_dim_layer {
+    animation: none;
+  }
+}
+
+/* The panel has the body size, so 60ch counts characters of the explanation. */
+.shelf_spotify_rate_limit_panel {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.9em;
+  box-sizing: border-box;
+  max-width: min(90%, 60ch);
+  padding: 0.9em 1.3em;
+  border: 1px solid var(--shelf_control_border);
+  border-radius: var(--shelf_corner_radius);
+  background: rgba(20, 20, 22, 0.92);
+  font-size: clamp(13px, 2.9vh, 23px);
+  line-height: 1.4;
+  text-align: left;
+}
+
+/*
+ * Two bars at the title size. In a title line of line-height 1.2, the capitals of the system font start
+ * about 0.25em below the top. The padding puts the top of the bars there.
+ */
+.shelf_spotify_rate_limit_pause_glyph {
+  flex: none;
+  display: flex;
+  gap: 0.18em;
+  padding-top: 0.25em;
+  font-size: clamp(18px, 5.6vh, 44px);
+}
+
+.shelf_spotify_rate_limit_pause_glyph_bar {
+  width: 0.22em;
+  height: 0.9em;
+  border-radius: 2px;
+  background: var(--shelf_error_colour);
+}
+
+.shelf_spotify_rate_limit_panel_title {
+  margin: 0;
+  color: var(--shelf_text_colour);
+  font-size: clamp(18px, 5.6vh, 44px);
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  line-height: 1.2;
+}
+
+.shelf_spotify_rate_limit_panel_explanation,
+.shelf_spotify_rate_limit_panel_remaining {
+  margin: 0.35em 0 0;
+}
+
+.shelf_spotify_rate_limit_panel_explanation {
+  color: var(--shelf_text_colour);
+}
+
+.shelf_spotify_rate_limit_panel_remaining {
+  color: var(--shelf_muted_text_colour);
+  font-variant-numeric: tabular-nums;
+}
+
+/*
  * The Edge shelf fills the XENEON EDGE. Its panel has no vibrancy effect, so the page gives its own dark background,
  * close to the popup's HUD material.
  */
