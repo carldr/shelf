@@ -113,7 +113,7 @@ The user decided this layout on 2026-12-07.
   - Quit
 - A tap outside the panel, or a swipe to the right on the panel, closes it.
 - The panel is HTML, because a native `<select>` menu cannot open from a touch. Touches reach the page as script-created events (`isTrusted: false`), and the native menu follows only the real pointer.
-- The popup keeps its toolbar and its `<select>`.
+- The popup has the same settings icon and panel, and no toolbar. In the popup, Spotify settings shows the Settings view at once. (User's decision, 2026-12-09: the two shelves should be identical.)
 
 ```
 ┌──────────────────────────────────────────────────────────────────────┐
@@ -167,7 +167,7 @@ It is pure: it takes events and a clock, and returns actions, so tests drive it 
 | Horizontal drag | Moves the shelf with the finger. A flick continues with momentum. |
 | Swipe down over a spine or the open album | The same as a scroll down: opens the album, then turns it to the back |
 | Swipe up on the back | The same as a scroll up: turns it to the cover |
-| Swipe up on the open album's cover | Puts the CD away, as the popup's Put CD away button does (user's decision, 2026-12-07) |
+| Swipe up on the open album's cover | Puts the CD away, as a scroll up in the popup does (user's decision, 2026-12-07) |
 | Vertical drag in the track list | Scrolls the list |
 
 A swipe down goes spine → open cover → back, and a swipe up goes back → cover → put away.

@@ -64,7 +64,6 @@ function create_recording_shelf_view_options(
   );
   const shelf_view_options = create_shelf_window_shelf_view_options({
     shelf_app_state_request_client,
-    shelf_view_controls: "edge_settings_panel",
     saved_album_sort_order: "recently_added",
     is_demo_mode_enabled: () => false,
     on_open_settings: () => {},

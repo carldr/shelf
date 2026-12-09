@@ -109,8 +109,6 @@ export interface ShelfRendererOptions {
   on_album_click: (saved_album: SavedAlbum) => void;
   /** Receives a click that opens an album other than the open centre album, before the album opens. */
   on_spine_click: () => void;
-  /** Receives true when the centre album opens, and false when it closes. */
-  on_centre_album_open_change: (centre_album_open: boolean) => void;
   /** Receives the open album once it is fully open and the shelf is still, and null when that ends. */
   on_settled_open_album_change: (settled_open_album: SettledOpenAlbum | null) => void;
   /**
@@ -533,7 +531,6 @@ export class ShelfRenderer {
       this.centre_album_open = centre_album_open;
       // Closing narrows the scroll range, so the shelf slides back if an end album was in the middle.
       this.clamp_scroll_target();
-      this.options.on_centre_album_open_change(centre_album_open);
     }
   }
 

@@ -121,7 +121,6 @@ function create_popup_shelf_view(library_state: ShelfLibraryState): Promise<Shel
     shelf_view_root,
     create_shelf_window_shelf_view_options({
       shelf_app_state_request_client,
-      shelf_view_controls: "popup_toolbar",
       saved_album_sort_order: library_state.saved_album_sort_order,
       is_demo_mode_enabled: () => shelf_window_app_state.shelf_library_state?.demo_mode_enabled ?? false,
       on_open_settings: () => {

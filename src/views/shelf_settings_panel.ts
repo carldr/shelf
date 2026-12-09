@@ -1,24 +1,24 @@
 import { SAVED_ALBUM_SORT_ORDER_LABELS, type SavedAlbumSortOrder } from "../library/saved_album_sort_order";
 
 /** A drag to the right on the open panel closes it when it moves farther than this. */
-export const SHELF_EDGE_SETTINGS_PANEL_SWIPE_TO_CLOSE_DISTANCE_PX = 40;
+export const SHELF_SETTINGS_PANEL_SWIPE_TO_CLOSE_DISTANCE_PX = 40;
 
-export interface ShelfEdgeSettingsPanelOptions {
+export interface ShelfSettingsPanelOptions {
   saved_album_sort_order: SavedAlbumSortOrder;
   on_sort_order_change: (saved_album_sort_order: SavedAlbumSortOrder) => void;
   on_refresh_library: () => void;
-  /** Opens the popup on the main display on the Settings view. */
+  /** Shows the Settings view: in the popup at once, and from the Edge in the popup on the main display. */
   on_open_spotify_settings: () => void;
   on_quit: () => void;
   /** Receives each click on the settings icon, in the panel or on the layer that closes it. */
   on_settings_panel_interaction: () => void;
 }
 
-/** What a horizontal drag from a point on the Edge shelf view moves. */
-export type ShelfEdgeHorizontalDragTarget = "shelf" | "edge_settings_panel" | "nothing";
+/** What a horizontal drag from a point on the shelf view moves. */
+export type ShelfHorizontalDragTarget = "shelf" | "shelf_settings_panel" | "nothing";
 
-export interface ShelfEdgeSettingsPanel {
-  /** Marks the sort order that the library uses, also after a change in the popup. */
+export interface ShelfSettingsPanel {
+  /** Marks the sort order that the library uses, also after a change in the other shelf. */
   show_sort_order(saved_album_sort_order: SavedAlbumSortOrder): void;
   show_album_count(album_count: number): void;
   show_sync_status(sync_status_text: string): void;
@@ -30,7 +30,7 @@ export interface ShelfEdgeSettingsPanel {
    * Only a drag on the open panel acts: to the right, it closes the panel.
    * Returns null for an element that is not part of the settings.
    */
-  find_horizontal_drag_target(touched_element: Element): ShelfEdgeHorizontalDragTarget | null;
+  find_horizontal_drag_target(touched_element: Element): ShelfHorizontalDragTarget | null;
 }
 
 const SETTINGS_ICON_SVG = `
@@ -40,54 +40,54 @@ const SETTINGS_ICON_SVG = `
     <path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/>
   </svg>`;
 
-const SHELF_EDGE_SETTINGS_PANEL_HTML = `
-  <button type="button" class="shelf_edge_settings_icon_button" aria-label="Settings" aria-expanded="false">
+const SHELF_SETTINGS_PANEL_HTML = `
+  <button type="button" class="shelf_settings_icon_button" aria-label="Settings" aria-expanded="false">
     ${SETTINGS_ICON_SVG}
   </button>
-  <div class="shelf_edge_settings_panel_dismiss_layer" hidden></div>
-  <aside class="shelf_edge_settings_panel" aria-label="Shelf settings" inert>
-    <section class="shelf_edge_settings_panel_sort_section">
-      <h2 class="shelf_edge_settings_panel_heading" id="shelf_edge_settings_panel_sort_heading">Sort</h2>
-      <div class="shelf_edge_settings_panel_sort_choices" role="radiogroup"
-           aria-labelledby="shelf_edge_settings_panel_sort_heading"></div>
+  <div class="shelf_settings_panel_dismiss_layer" hidden></div>
+  <aside class="shelf_settings_panel" aria-label="Shelf settings" inert>
+    <section class="shelf_settings_panel_sort_section">
+      <h2 class="shelf_settings_panel_heading" id="shelf_settings_panel_sort_heading">Sort</h2>
+      <div class="shelf_settings_panel_sort_choices" role="radiogroup"
+           aria-labelledby="shelf_settings_panel_sort_heading"></div>
     </section>
-    <section class="shelf_edge_settings_panel_library_section">
-      <p class="shelf_edge_settings_panel_album_count"></p>
-      <p class="shelf_edge_settings_panel_sync_status" role="status"></p>
-      <button type="button" class="shelf_edge_settings_panel_button shelf_edge_settings_panel_refresh_button">Refresh</button>
+    <section class="shelf_settings_panel_library_section">
+      <p class="shelf_settings_panel_album_count"></p>
+      <p class="shelf_settings_panel_sync_status" role="status"></p>
+      <button type="button" class="shelf_settings_panel_button shelf_settings_panel_refresh_button">Refresh</button>
     </section>
-    <section class="shelf_edge_settings_panel_app_section">
-      <button type="button" class="shelf_edge_settings_panel_button shelf_edge_settings_panel_spotify_settings_button">Spotify settings…</button>
-      <button type="button" class="shelf_edge_settings_panel_button shelf_edge_settings_panel_quit_button">Quit</button>
+    <section class="shelf_settings_panel_app_section">
+      <button type="button" class="shelf_settings_panel_button shelf_settings_panel_spotify_settings_button">Spotify settings…</button>
+      <button type="button" class="shelf_settings_panel_button shelf_settings_panel_quit_button">Quit</button>
     </section>
   </aside>`;
 
 /**
- * The settings of the Edge shelf: an icon at the top right, and a panel that slides in from the right.
- * The panel is HTML, because a native select menu cannot open from a touch.
+ * The settings of a shelf view, the same in the popup and on the Edge: an icon at the top right,
+ * and a panel that slides in from the right. The panel is HTML, because a native select menu cannot open from a touch.
  * A click outside the open panel closes it and does nothing else, because a layer covers the shelf.
  */
-export function create_shelf_edge_settings_panel(
+export function create_shelf_settings_panel(
   container: HTMLElement,
-  options: ShelfEdgeSettingsPanelOptions,
-): ShelfEdgeSettingsPanel {
+  options: ShelfSettingsPanelOptions,
+): ShelfSettingsPanel {
   const panel_host_element = document.createElement("div");
-  panel_host_element.className = "shelf_edge_settings_panel_host";
-  panel_host_element.innerHTML = SHELF_EDGE_SETTINGS_PANEL_HTML;
+  panel_host_element.className = "shelf_settings_panel_host";
+  panel_host_element.innerHTML = SHELF_SETTINGS_PANEL_HTML;
   container.append(panel_host_element);
 
-  const settings_icon_button = panel_host_element.querySelector<HTMLButtonElement>(".shelf_edge_settings_icon_button")!;
+  const settings_icon_button = panel_host_element.querySelector<HTMLButtonElement>(".shelf_settings_icon_button")!;
   const dismiss_layer_element = panel_host_element.querySelector<HTMLElement>(
-    ".shelf_edge_settings_panel_dismiss_layer",
+    ".shelf_settings_panel_dismiss_layer",
   )!;
-  const panel_element = panel_host_element.querySelector<HTMLElement>(".shelf_edge_settings_panel")!;
+  const panel_element = panel_host_element.querySelector<HTMLElement>(".shelf_settings_panel")!;
   const sort_choices_element = panel_host_element.querySelector<HTMLElement>(
-    ".shelf_edge_settings_panel_sort_choices",
+    ".shelf_settings_panel_sort_choices",
   )!;
-  const album_count_element = panel_host_element.querySelector<HTMLElement>(".shelf_edge_settings_panel_album_count")!;
-  const sync_status_element = panel_host_element.querySelector<HTMLElement>(".shelf_edge_settings_panel_sync_status")!;
+  const album_count_element = panel_host_element.querySelector<HTMLElement>(".shelf_settings_panel_album_count")!;
+  const sync_status_element = panel_host_element.querySelector<HTMLElement>(".shelf_settings_panel_sync_status")!;
   const refresh_button = panel_host_element.querySelector<HTMLButtonElement>(
-    ".shelf_edge_settings_panel_refresh_button",
+    ".shelf_settings_panel_refresh_button",
   )!;
 
   const sort_choice_buttons = new Map<SavedAlbumSortOrder, HTMLButtonElement>();
@@ -97,9 +97,9 @@ export function create_shelf_edge_settings_panel(
   ][]) {
     const sort_choice_button = document.createElement("button");
     sort_choice_button.type = "button";
-    sort_choice_button.className = "shelf_edge_settings_panel_sort_choice";
+    sort_choice_button.className = "shelf_settings_panel_sort_choice";
     sort_choice_button.setAttribute("role", "radio");
-    sort_choice_button.innerHTML = `<span class="shelf_edge_settings_panel_sort_choice_mark" aria-hidden="true"></span>`;
+    sort_choice_button.innerHTML = `<span class="shelf_settings_panel_sort_choice_mark" aria-hidden="true"></span>`;
     sort_choice_button.append(sort_order_label);
     sort_choice_button.addEventListener("click", () => {
       // A tap calls click() on the element under the finger, which can be the mark inside a disabled choice.
@@ -125,7 +125,7 @@ export function create_shelf_edge_settings_panel(
   let panel_open = false;
   const set_panel_open = (open: boolean) => {
     panel_open = open;
-    panel_host_element.classList.toggle("shelf_edge_settings_panel_open", open);
+    panel_host_element.classList.toggle("shelf_settings_panel_open", open);
     panel_element.inert = !open;
     dismiss_layer_element.hidden = !open;
     settings_icon_button.setAttribute("aria-expanded", String(open));
@@ -137,12 +137,12 @@ export function create_shelf_edge_settings_panel(
   dismiss_layer_element.addEventListener("click", () => set_panel_open(false));
   refresh_button.addEventListener("click", options.on_refresh_library);
   panel_host_element
-    .querySelector(".shelf_edge_settings_panel_spotify_settings_button")!
+    .querySelector(".shelf_settings_panel_spotify_settings_button")!
     .addEventListener("click", () => {
       set_panel_open(false);
       options.on_open_spotify_settings();
     });
-  panel_host_element.querySelector(".shelf_edge_settings_panel_quit_button")!.addEventListener("click", options.on_quit);
+  panel_host_element.querySelector(".shelf_settings_panel_quit_button")!.addEventListener("click", options.on_quit);
   listen_to_pointer_swipe_to_close(panel_element, () => set_panel_open(false));
 
   return {
@@ -162,7 +162,7 @@ export function create_shelf_edge_settings_panel(
     close: () => set_panel_open(false),
     find_horizontal_drag_target(touched_element) {
       if (panel_open && panel_element.contains(touched_element)) {
-        return "edge_settings_panel";
+        return "shelf_settings_panel";
       }
       if (settings_icon_button.contains(touched_element) || dismiss_layer_element.contains(touched_element)) {
         return "nothing";
@@ -179,7 +179,7 @@ function listen_to_pointer_swipe_to_close(panel_element: HTMLElement, close_pane
   panel_element.addEventListener("pointermove", (pointer_event) => {
     if (
       pointer_down_x !== null &&
-      pointer_event.clientX - pointer_down_x > SHELF_EDGE_SETTINGS_PANEL_SWIPE_TO_CLOSE_DISTANCE_PX
+      pointer_event.clientX - pointer_down_x > SHELF_SETTINGS_PANEL_SWIPE_TO_CLOSE_DISTANCE_PX
     ) {
       pointer_down_x = null;
       close_panel();

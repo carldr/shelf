@@ -18,9 +18,9 @@ import {
   type ShelfEdgeTouchPhase,
 } from "./shelf/shelf_edge_touch_gesture_recogniser";
 import {
-  SHELF_EDGE_SETTINGS_PANEL_SWIPE_TO_CLOSE_DISTANCE_PX,
-  type ShelfEdgeHorizontalDragTarget,
-} from "./views/shelf_edge_settings_panel";
+  SHELF_SETTINGS_PANEL_SWIPE_TO_CLOSE_DISTANCE_PX,
+  type ShelfHorizontalDragTarget,
+} from "./views/shelf_settings_panel";
 import { create_shelf_view, type ShelfView } from "./views/shelf_view";
 
 /** The reply of `get_xeneon_edge_display_state_command`. */
@@ -123,10 +123,10 @@ let shelf_edge_touch_momentum_frame_id: number | null = null;
  */
 let touch_scrolling_track_list: HTMLElement | null | undefined;
 /** What the horizontal drag of the current touch moves, found at its Down. The momentum after the touch keeps it. */
-let touch_horizontal_drag_target: ShelfEdgeHorizontalDragTarget = "shelf";
+let touch_horizontal_drag_target: ShelfHorizontalDragTarget = "shelf";
 /**
  * How far the current touch dragged the open settings panel to the right.
- * Past `SHELF_EDGE_SETTINGS_PANEL_SWIPE_TO_CLOSE_DISTANCE_PX`, the panel closes.
+ * Past `SHELF_SETTINGS_PANEL_SWIPE_TO_CLOSE_DISTANCE_PX`, the panel closes.
  */
 let touch_rightward_drag_distance_on_settings_panel = 0;
 
@@ -219,12 +219,12 @@ function apply_touch_gesture_action(touch_gesture_action: ShelfEdgeTouchGestureA
  * closes the panel when it moves far enough to the right. A drag that started elsewhere does nothing.
  */
 function apply_touch_drag(shown_shelf_view: ShelfView, delta_x: number): void {
-  if (touch_horizontal_drag_target === "edge_settings_panel") {
+  if (touch_horizontal_drag_target === "shelf_settings_panel") {
     // A drag on the settings panel is a browse interaction, as a click in the panel is.
     shelf_edge_now_playing_follow_controller.note_browse_interaction();
     touch_rightward_drag_distance_on_settings_panel += delta_x;
-    if (touch_rightward_drag_distance_on_settings_panel > SHELF_EDGE_SETTINGS_PANEL_SWIPE_TO_CLOSE_DISTANCE_PX) {
-      shown_shelf_view.close_edge_settings_panel();
+    if (touch_rightward_drag_distance_on_settings_panel > SHELF_SETTINGS_PANEL_SWIPE_TO_CLOSE_DISTANCE_PX) {
+      shown_shelf_view.close_shelf_settings_panel();
     }
   }
   // At the shelf's end, momentum stops at once instead of drawing still frames until it decays.
@@ -291,7 +291,6 @@ function create_shelf_edge_shelf_view(library_state: ShelfLibraryState): Promise
     {
       ...create_shelf_window_shelf_view_options({
         shelf_app_state_request_client,
-        shelf_view_controls: "edge_settings_panel",
         saved_album_sort_order: library_state.saved_album_sort_order,
         is_demo_mode_enabled: () => shelf_window_app_state.shelf_library_state?.demo_mode_enabled ?? false,
         on_open_settings: () => void invoke("show_shelf_popup_settings_command"),

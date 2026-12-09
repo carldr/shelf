@@ -177,7 +177,7 @@ function create_follow_controller_with_fakes() {
   const fake_clock = { now_ms: 0 };
   const timers: { callback: () => void; delay_ms: number; cleared: boolean }[] = [];
   const brought_album_ids: string[] = [];
-  let close_edge_settings_panel_count = 0;
+  let close_shelf_settings_panel_count = 0;
   const controller = new ShelfNowPlayingFollowController({
     now_ms: () => fake_clock.now_ms,
     set_timeout: (callback, delay_ms) => {
@@ -191,20 +191,20 @@ function create_follow_controller_with_fakes() {
       }
     },
     bring_album_to_middle_and_open: (spotify_album_id) => brought_album_ids.push(spotify_album_id),
-    close_edge_settings_panel: () => (close_edge_settings_panel_count += 1),
+    close_shelf_settings_panel: () => (close_shelf_settings_panel_count += 1),
   });
   return {
     controller,
     fake_clock,
     timers,
     brought_album_ids,
-    get_close_edge_settings_panel_count: () => close_edge_settings_panel_count,
+    get_close_shelf_settings_panel_count: () => close_shelf_settings_panel_count,
   };
 }
 
 describe("ShelfNowPlayingFollowController", () => {
   it("browse_interaction_returns_to_the_current_album_after_30_seconds", () => {
-    const { controller, fake_clock, timers, brought_album_ids, get_close_edge_settings_panel_count } =
+    const { controller, fake_clock, timers, brought_album_ids, get_close_shelf_settings_panel_count } =
       create_follow_controller_with_fakes();
     controller.apply_now_playing_track(track("album_1"), null);
     fake_clock.now_ms = 1_000;
@@ -213,7 +213,7 @@ describe("ShelfNowPlayingFollowController", () => {
     fake_clock.now_ms = 31_000;
     timers.at(-1)!.callback();
     expect(brought_album_ids).toEqual(["album_1", "album_2"]);
-    expect(get_close_edge_settings_panel_count()).toBe(1);
+    expect(get_close_shelf_settings_panel_count()).toBe(1);
     expect(timers.at(-1)!.delay_ms).toBe(SHELF_RETURN_TO_NOW_PLAYING_AFTER_MS);
   });
 
@@ -226,18 +226,18 @@ describe("ShelfNowPlayingFollowController", () => {
   });
 
   it("return_without_a_current_track_closes_nothing_and_brings_nothing", () => {
-    const { controller, fake_clock, timers, brought_album_ids, get_close_edge_settings_panel_count } =
+    const { controller, fake_clock, timers, brought_album_ids, get_close_shelf_settings_panel_count } =
       create_follow_controller_with_fakes();
     fake_clock.now_ms = 1_000;
     controller.note_browse_interaction();
     fake_clock.now_ms = 31_000;
     timers.at(-1)!.callback();
     expect(brought_album_ids).toEqual([]);
-    expect(get_close_edge_settings_panel_count()).toBe(0);
+    expect(get_close_shelf_settings_panel_count()).toBe(0);
   });
 
   it("return_without_a_current_track_brings_the_album_of_the_resumable_paused_track", () => {
-    const { controller, fake_clock, timers, brought_album_ids, get_close_edge_settings_panel_count } =
+    const { controller, fake_clock, timers, brought_album_ids, get_close_shelf_settings_panel_count } =
       create_follow_controller_with_fakes();
     controller.apply_now_playing_track(null, "album_1");
     fake_clock.now_ms = 1_000;
@@ -245,7 +245,7 @@ describe("ShelfNowPlayingFollowController", () => {
     fake_clock.now_ms = 31_000;
     timers.at(-1)!.callback();
     expect(brought_album_ids).toEqual(["album_1"]);
-    expect(get_close_edge_settings_panel_count()).toBe(1);
+    expect(get_close_shelf_settings_panel_count()).toBe(1);
   });
 
   it("new_album_while_browsing_brings_nothing", () => {

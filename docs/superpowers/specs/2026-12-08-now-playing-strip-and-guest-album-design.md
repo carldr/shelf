@@ -34,7 +34,7 @@ The Edge shelf had this rule before this feature. `src/shelf/shelf_now_playing_f
 
 - **Following:** when a track of another album starts to play, the shelf scrolls to that album and opens it. A pause, or a pause and a resume of the same album, does not move the shelf.
 - **Browsing:** a browse interaction starts browsing. "Decisions after review" lists them. Album changes do not move the shelf.
-- **Return:** 30 seconds after the last browse interaction, the shelf closes the Edge settings panel, puts back a turned album, scrolls to the current album, playing or paused, and follows again. Without a current track it scrolls to the album of the resumable paused track. Without both, it stays where it is and follows again.
+- **Return:** 30 seconds after the last browse interaction, the shelf closes the settings panel, puts back a turned album, scrolls to the current album, playing or paused, and follows again. Without a current track it scrolls to the album of the resumable paused track. Without both, it stays where it is and follows again.
 - **Popup opening:** opening the popup jumps to the current album, as now, and starts following. Without a current track it jumps to the album of the resumable paused track. While the popup is hidden, its shelf moves to the same album at once.
 - **Edge start:** the Edge shelf opens the current album at start, as now, and follows. Without a current track it opens the album of the resumable paused track.
 
@@ -94,6 +94,7 @@ This section replaces the first design, in which a tap on the playing album paus
 - **An album saved since the last sync.** When a guest appears, `shelf_app_state` checks with `GET /me/library/contains` whether the user saved the album. If the user did, the guest shows without the "not in library" mark, and a library sync starts, which puts the album in its place. (User approved.)
 - **The strip shows while the user browses.** The strip shows on its album whenever that album is the settled open album, while the shelf follows and while the user browses. Browsing still stops the shelf from moving by itself, and the shelf still returns to the current album 30 s after the last browse interaction. Only the strip's visibility changed. (User's decision, 2026-12-08.)
 - **The guest joins at once.** The guest CD joins the list as soon as its track starts, with a neutral insert and spine. Its cover and spine colour fade in when the cover cache has them. So a following shelf can scroll to the guest at once. (Designer's call.)
+- **The popup has the Edge's settings panel.** The popup has no toolbar. It has the same settings icon and panel as the Edge, so a click on the icon or in the panel starts browsing in both shelves, and the return closes the panel in both. (User's decision, 2026-12-09.)
 
 ## Constraints
 

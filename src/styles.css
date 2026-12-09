@@ -127,7 +127,7 @@ code {
   font-size: 12px;
 }
 
-/* Shelf view: a toolbar above the shelf canvas. */
+/* Shelf view: the shelf canvas at the full height, with the settings icon and panel over it. */
 
 #shelf_view_root,
 #spotify_connection_view_root {
@@ -138,48 +138,6 @@ code {
   display: flex;
   flex-direction: column;
   height: 100%;
-}
-
-/* Three columns: the outer two share the width equally, so Put CD away sits in the exact middle. */
-.shelf_view_toolbar {
-  display: grid;
-  grid-template-columns: 1fr auto 1fr;
-  align-items: center;
-  gap: 8px;
-  padding: 6px 14px 0;
-  height: 26px;
-  flex: none;
-  font-size: 12px;
-}
-
-.shelf_view_toolbar_left_group,
-.shelf_view_toolbar_right_group {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-width: 0;
-}
-
-.shelf_view_toolbar_right_group {
-  justify-content: flex-end;
-}
-
-.shelf_view_album_count {
-  font-weight: 600;
-}
-
-.shelf_view_sync_status {
-  min-width: 0;
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-  color: var(--shelf_muted_text_colour);
-}
-
-.shelf_view_toolbar select,
-.shelf_view_toolbar button {
-  font-size: 11px;
-  padding: 1px 8px;
 }
 
 .shelf_view_canvas_host {
@@ -281,25 +239,25 @@ html.shelf_edge_page {
 }
 
 /*
- * The Edge shelf's settings: an icon at the top right over the CDs, and a panel that slides in from the right.
- * The Edge is a touchscreen, so every control is at least 52 px high and the type is larger than in the popup.
+ * The settings of both shelves: an icon at the top right over the CDs, and a panel that slides in from the right.
+ * The Edge is a touchscreen, so every control is at least 52 px high. The popup uses the same sizes.
  */
-.shelf_edge_settings_panel_host {
-  --shelf_edge_settings_panel_width: 380px;
-  --shelf_edge_settings_control_height: 52px;
-  --shelf_edge_settings_icon_button_size: 78px;
-  --shelf_edge_settings_panel_slide_duration: 220ms;
+.shelf_settings_panel_host {
+  --shelf_settings_panel_width: 380px;
+  --shelf_settings_control_height: 52px;
+  --shelf_settings_icon_button_size: 78px;
+  --shelf_settings_panel_slide_duration: 220ms;
 }
 
-.shelf_edge_settings_icon_button {
+.shelf_settings_icon_button {
   position: absolute;
   z-index: 3;
   top: 16px;
   right: 16px;
   display: grid;
   place-items: center;
-  width: var(--shelf_edge_settings_icon_button_size);
-  height: var(--shelf_edge_settings_icon_button_size);
+  width: var(--shelf_settings_icon_button_size);
+  height: var(--shelf_settings_icon_button_size);
   padding: 0;
   border-radius: 50%;
   background: rgba(20, 20, 22, 0.72);
@@ -309,37 +267,37 @@ html.shelf_edge_page {
 }
 
 /* A tap reaches the page as a click on the element under the finger, and only HTML elements take it. */
-.shelf_edge_settings_icon_button svg {
+.shelf_settings_icon_button svg {
   width: 36px;
   height: 36px;
   pointer-events: none;
 }
 
-.shelf_edge_settings_icon_button:active {
+.shelf_settings_icon_button:active {
   color: var(--shelf_text_colour);
   background: rgba(40, 40, 44, 0.85);
 }
 
 /* Covers the shelf while the panel is open, so a tap outside the panel only closes it. */
-.shelf_edge_settings_panel_dismiss_layer {
+.shelf_settings_panel_dismiss_layer {
   position: absolute;
   inset: 0;
   z-index: 3;
   background: rgba(0, 0, 0, 0.35);
 }
 
-.shelf_edge_settings_panel_dismiss_layer[hidden] {
+.shelf_settings_panel_dismiss_layer[hidden] {
   display: none;
 }
 
 /* Above the sync overlay, so Spotify settings and Quit stay in reach during a sync. */
-.shelf_edge_settings_panel {
+.shelf_settings_panel {
   position: absolute;
   z-index: 4;
   top: 0;
   right: 0;
   bottom: 0;
-  width: var(--shelf_edge_settings_panel_width);
+  width: var(--shelf_settings_panel_width);
   box-sizing: border-box;
   display: flex;
   flex-direction: column;
@@ -352,31 +310,31 @@ html.shelf_edge_page {
   transform: translateX(100%);
   visibility: hidden;
   transition:
-    transform var(--shelf_edge_settings_panel_slide_duration) ease-in,
-    visibility 0s linear var(--shelf_edge_settings_panel_slide_duration);
+    transform var(--shelf_settings_panel_slide_duration) ease-in,
+    visibility 0s linear var(--shelf_settings_panel_slide_duration);
 }
 
-.shelf_edge_settings_panel_open .shelf_edge_settings_panel {
+.shelf_settings_panel_open .shelf_settings_panel {
   transform: translateX(0);
   visibility: visible;
   transition:
-    transform var(--shelf_edge_settings_panel_slide_duration) ease-out,
+    transform var(--shelf_settings_panel_slide_duration) ease-out,
     visibility 0s;
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .shelf_edge_settings_panel,
-  .shelf_edge_settings_panel_open .shelf_edge_settings_panel {
+  .shelf_settings_panel,
+  .shelf_settings_panel_open .shelf_settings_panel {
     transition: none;
   }
 }
 
-.shelf_edge_settings_panel section {
+.shelf_settings_panel section {
   display: flex;
   flex-direction: column;
 }
 
-.shelf_edge_settings_panel_heading {
+.shelf_settings_panel_heading {
   margin: 0 0 6px;
   font-size: 14px;
   font-weight: 600;
@@ -384,11 +342,11 @@ html.shelf_edge_page {
 }
 
 /* The sort choices are rows, not boxes: the mark shows the current one, and a press lights the row. */
-.shelf_edge_settings_panel_sort_choice {
+.shelf_settings_panel_sort_choice {
   display: flex;
   align-items: center;
   gap: 14px;
-  height: var(--shelf_edge_settings_control_height);
+  height: var(--shelf_settings_control_height);
   margin: 0 -12px;
   padding: 0 12px;
   border: none;
@@ -397,11 +355,11 @@ html.shelf_edge_page {
   text-align: left;
 }
 
-.shelf_edge_settings_panel_sort_choice:active:not(:disabled) {
+.shelf_settings_panel_sort_choice:active:not(:disabled) {
   background: var(--shelf_control_background);
 }
 
-.shelf_edge_settings_panel_sort_choice_mark {
+.shelf_settings_panel_sort_choice_mark {
   flex: none;
   width: 20px;
   height: 20px;
@@ -410,26 +368,26 @@ html.shelf_edge_page {
   border-radius: 50%;
 }
 
-.shelf_edge_settings_panel_sort_choice[aria-checked="true"] {
+.shelf_settings_panel_sort_choice[aria-checked="true"] {
   font-weight: 600;
 }
 
-.shelf_edge_settings_panel_sort_choice[aria-checked="true"] .shelf_edge_settings_panel_sort_choice_mark {
+.shelf_settings_panel_sort_choice[aria-checked="true"] .shelf_settings_panel_sort_choice_mark {
   border: 6px solid var(--shelf_accent_colour);
 }
 
-.shelf_edge_settings_panel_album_count,
-.shelf_edge_settings_panel_sync_status {
+.shelf_settings_panel_album_count,
+.shelf_settings_panel_sync_status {
   margin: 0;
   line-height: 1.4;
 }
 
-.shelf_edge_settings_panel_album_count {
+.shelf_settings_panel_album_count {
   font-weight: 600;
   font-variant-numeric: tabular-nums;
 }
 
-.shelf_edge_settings_panel_sync_status {
+.shelf_settings_panel_sync_status {
   min-height: 1.4em;
   margin-bottom: 12px;
   overflow: hidden;
@@ -439,23 +397,23 @@ html.shelf_edge_page {
   color: var(--shelf_muted_text_colour);
 }
 
-.shelf_edge_settings_panel_button {
-  height: var(--shelf_edge_settings_control_height);
+.shelf_settings_panel_button {
+  height: var(--shelf_settings_control_height);
   border-radius: 10px;
   font-size: 18px;
 }
 
-.shelf_edge_settings_panel_button:active:not(:disabled) {
+.shelf_settings_panel_button:active:not(:disabled) {
   background: rgba(255, 255, 255, 0.18);
 }
 
 /* Spotify settings and Quit sit at the foot of the panel, apart from the library controls. */
-.shelf_edge_settings_panel_app_section {
+.shelf_settings_panel_app_section {
   gap: 10px;
   margin-top: auto;
 }
 
-.shelf_edge_settings_panel_quit_button {
+.shelf_settings_panel_quit_button {
   background: none;
 }
 

@@ -13,7 +13,7 @@ import { is_uncached_guest_album } from "../library/guest_album";
 import type { SavedAlbum } from "../library/saved_album";
 import type { SavedAlbumSortOrder } from "../library/saved_album_sort_order";
 import { ShelfNowPlayingFollowController } from "../shelf/shelf_now_playing_follow";
-import type { ShelfView, ShelfViewControls, ShelfViewOptions } from "../views/shelf_view";
+import type { ShelfView, ShelfViewOptions } from "../views/shelf_view";
 import { choose_album_click_request } from "./shelf_album_click_request";
 import {
   SHELF_APP_STATE_REPLY_EVENT,
@@ -69,7 +69,7 @@ export function create_shelf_window_now_playing_follow_controller(
     clear_timeout: (timeout_handle) => clearTimeout(timeout_handle),
     bring_album_to_middle_and_open: (spotify_album_id) =>
       void get_shelf_view()?.bring_album_to_middle_and_open(spotify_album_id),
-    close_edge_settings_panel: () => get_shelf_view()?.close_edge_settings_panel(),
+    close_shelf_settings_panel: () => get_shelf_view()?.close_shelf_settings_panel(),
   });
 }
 
@@ -89,7 +89,6 @@ export function open_current_album_in_following_shelf_view(
 
 export interface ShelfWindowShelfViewOptionsParameters {
   shelf_app_state_request_client: ShelfAppStateRequestClient;
-  shelf_view_controls: ShelfViewControls;
   saved_album_sort_order: SavedAlbumSortOrder;
   /** Read at each cover and track load, because demo mode can change after the shelf view starts. */
   is_demo_mode_enabled: () => boolean;
@@ -122,7 +121,6 @@ export function create_shelf_window_shelf_view_options(parameters: ShelfWindowSh
   const send_request = (request_body: ShelfAppStateRequestBody) =>
     send_shelf_app_state_request_without_reply(shelf_app_state_request_client, request_body);
   return {
-    shelf_view_controls: parameters.shelf_view_controls,
     saved_album_sort_order: parameters.saved_album_sort_order,
     on_sort_order_change: (saved_album_sort_order) =>
       send_request({ request_kind: "change_sort_order", saved_album_sort_order }),

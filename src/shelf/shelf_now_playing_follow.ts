@@ -79,8 +79,8 @@ export interface ShelfNowPlayingFollowControllerDependencies {
   set_timeout: (callback: () => void, delay_ms: number) => ReturnType<typeof setTimeout>;
   clear_timeout: (timeout_handle: ReturnType<typeof setTimeout>) => void;
   bring_album_to_middle_and_open: (spotify_album_id: string) => void;
-  /** Closes the Edge settings panel. The popup has no such panel, so there it does nothing. */
-  close_edge_settings_panel: () => void;
+  /** Closes the settings panel of the shelf view. */
+  close_shelf_settings_panel: () => void;
 }
 
 /**
@@ -124,12 +124,12 @@ export class ShelfNowPlayingFollowController {
     return this.follower.is_following();
   }
 
-  /** Closes the Edge settings panel and brings the current album to the middle, playing or paused. */
+  /** Closes the settings panel and brings the current album to the middle, playing or paused. */
   private return_to_now_playing_album(): void {
     this.return_to_now_playing_timer = undefined;
     const album_to_return_to = this.follower.album_to_return_to(this.dependencies.now_ms());
     if (album_to_return_to !== null) {
-      this.dependencies.close_edge_settings_panel();
+      this.dependencies.close_shelf_settings_panel();
       this.dependencies.bring_album_to_middle_and_open(album_to_return_to);
     }
   }

@@ -1,16 +1,16 @@
 import type { AlbumTrack, AlbumTracksLoad } from "../library/album_tracks";
 import { insert_guest_album_into_sorted_albums, is_guest_album } from "../library/guest_album";
 import type { SavedAlbum } from "../library/saved_album";
-import { SAVED_ALBUM_SORT_ORDER_LABELS, type SavedAlbumSortOrder } from "../library/saved_album_sort_order";
+import type { SavedAlbumSortOrder } from "../library/saved_album_sort_order";
 import { ShelfAlbumSpinLayer } from "../shelf/shelf_album_spin_layer";
 import { format_shelf_frame_timing_summary, summarise_shelf_frame_timings } from "../shelf/shelf_frame_timing_summary";
 import { ShelfRenderer, type ShelfFrameTiming } from "../shelf/shelf_renderer";
 import { VerticalScrollGestureGate, type VerticalSwipeDirection } from "../shelf/vertical_scroll_gesture_gate";
 import {
-  create_shelf_edge_settings_panel,
-  type ShelfEdgeHorizontalDragTarget,
-  type ShelfEdgeSettingsPanel,
-} from "./shelf_edge_settings_panel";
+  create_shelf_settings_panel,
+  type ShelfHorizontalDragTarget,
+  type ShelfSettingsPanel,
+} from "./shelf_settings_panel";
 import {
   ShelfNowPlayingStrip,
   type ShelfNowPlayingPlaybackControlRequestKind,
@@ -18,22 +18,20 @@ import {
 } from "./shelf_now_playing_strip";
 
 /**
- * The controls of a shelf view. The popup has a toolbar above the shelf.
- * The Edge shelf view has no toolbar, and its shelf takes the full height. A settings icon over the shelf opens its settings panel.
+ * The popup and the Edge show the same shelf view. The shelf takes the full height,
+ * and a settings icon over the shelf opens its settings panel.
  */
-export type ShelfViewControls = "popup_toolbar" | "edge_settings_panel";
-
 export interface ShelfViewOptions {
-  shelf_view_controls: ShelfViewControls;
   saved_album_sort_order: SavedAlbumSortOrder;
   on_sort_order_change: (saved_album_sort_order: SavedAlbumSortOrder) => void;
   on_refresh_library: () => void;
+  /** Shows the Settings view, after a click on Spotify settings in the settings panel. */
   on_open_settings: () => void;
   on_quit: () => void;
   on_album_click: (saved_album: SavedAlbum) => void;
   /**
-   * Receives each browse interaction: a scroll, a drag, a swipe, a click on a spine, Put CD away, a sort change,
-   * and a click in the Edge settings panel or on its icon. A click that plays an album is no browse interaction.
+   * Receives each browse interaction: a scroll, a drag, a swipe, a click on a spine, a sort change,
+   * and a click in the settings panel or on its icon. A click that plays an album is no browse interaction.
    */
   on_browse_interaction: () => void;
   /**
@@ -92,11 +90,11 @@ export interface ShelfView {
   drag_shelf_by(delta_x: number): boolean;
   /**
    * What a horizontal touch drag from page point (`touch_x`, `touch_y`) moves. A drag that starts on the sync overlay,
-   * or on the Edge settings icon or the layer around the open Edge settings panel, moves nothing.
+   * or on the settings icon or the layer around the open settings panel, moves nothing.
    */
-  find_horizontal_drag_target_at(touch_x: number, touch_y: number): ShelfEdgeHorizontalDragTarget;
-  /** Closes the Edge settings panel. The popup has no such panel, so there it does nothing. */
-  close_edge_settings_panel(): void;
+  find_horizontal_drag_target_at(touch_x: number, touch_y: number): ShelfHorizontalDragTarget;
+  /** Closes the settings panel. */
+  close_shelf_settings_panel(): void;
   /** Scrolls the shelf so that the album nearest the middle is exactly in the middle. */
   settle_shelf(): void;
   /**
@@ -118,12 +116,12 @@ export interface ShelfView {
    * the centre album, its open amount and a turned album stay on screen. Albums after a joined or removed album move one place.
    */
   show_albums_keeping_centre_album(sorted_saved_albums: readonly SavedAlbum[]): void;
-  /** Shows the library's sort order in the popup's sort menu or on the Edge settings panel. */
+  /** Marks the library's sort order in the settings panel. */
   show_sort_order(saved_album_sort_order: SavedAlbumSortOrder): void;
   show_sync_status(sync_status_text: string): void;
   /**
    * While a sync runs, covers the shelf with a spinner and `sync_progress_text`, stops drawing,
-   * and disables the toolbar controls or the Edge settings panel's sort choices and Refresh,
+   * and disables the settings panel's sort choices and Refresh,
    * because the library changes under the shelf. Null ends it.
    */
   show_sync_in_progress(sync_progress_text: string | null): void;
@@ -134,7 +132,7 @@ export interface ShelfView {
 /**
  * Dev builds only: `VITE_SHELF_STRESS_TEST_ALBUM_COUNT=1200 pnpm tauri dev` repeats the library
  * to that many albums, sweeps the shelf back and forth, and reports frame timings each second
- * in the toolbar and the dev terminal.
+ * in the settings panel's sync status and the dev terminal.
  * VITE_SHELF_STRESS_TEST_WITHOUT_COVERS=1 and VITE_SHELF_STRESS_TEST_WITHOUT_JEWEL_CASE=1 leave
  * those parts out, to find what limits the frame rate.
  */
@@ -146,65 +144,13 @@ const STRESS_TEST_SWITCHES = {
   without_jewel_case: import.meta.env.DEV && import.meta.env.VITE_SHELF_STRESS_TEST_WITHOUT_JEWEL_CASE === "1",
 };
 
-const POPUP_TOOLBAR_HTML = `
-  <header class="shelf_view_toolbar">
-    <div class="shelf_view_toolbar_left_group">
-      <span class="shelf_view_album_count"></span>
-      <span class="shelf_view_sync_status" role="status"></span>
-    </div>
-    <button type="button" class="shelf_view_put_cd_away_button" title="Close the open CD" disabled>Put CD away</button>
-    <div class="shelf_view_toolbar_right_group">
-      <select class="shelf_view_sort_order" aria-label="Sort order"></select>
-      <button type="button" class="shelf_view_refresh_button" title="Refresh library">Refresh</button>
-      <button type="button" class="shelf_view_settings_button" title="Settings">Settings</button>
-      <button type="button" class="shelf_view_quit_button" title="Quit Shelf">Quit</button>
-    </div>
-  </header>`;
-
-/** The popup toolbar's elements that change after the shelf view starts. */
-interface PopupToolbarElements {
-  sort_order_select: HTMLSelectElement;
-  album_count_element: HTMLElement;
-  sync_status_element: HTMLElement;
-  put_cd_away_button: HTMLButtonElement;
-  /** The controls that a sync disables. */
-  sync_disabled_toolbar_controls: NodeListOf<HTMLButtonElement | HTMLSelectElement>;
-}
-
-/** Fills the sort order menu and connects the toolbar controls, except Put CD away, to the options. */
-function connect_popup_toolbar(container: HTMLElement, options: ShelfViewOptions): PopupToolbarElements {
-  const sort_order_select = container.querySelector<HTMLSelectElement>(".shelf_view_sort_order")!;
-  for (const [saved_album_sort_order, sort_order_label] of Object.entries(SAVED_ALBUM_SORT_ORDER_LABELS)) {
-    sort_order_select.add(new Option(sort_order_label, saved_album_sort_order));
-  }
-  sort_order_select.value = options.saved_album_sort_order;
-  sort_order_select.addEventListener("change", () => {
-    options.on_browse_interaction();
-    options.on_sort_order_change(sort_order_select.value as SavedAlbumSortOrder);
-  });
-  container.querySelector(".shelf_view_refresh_button")!.addEventListener("click", options.on_refresh_library);
-  container.querySelector(".shelf_view_settings_button")!.addEventListener("click", options.on_open_settings);
-  container.querySelector(".shelf_view_quit_button")!.addEventListener("click", options.on_quit);
-  return {
-    sort_order_select,
-    album_count_element: container.querySelector<HTMLElement>(".shelf_view_album_count")!,
-    sync_status_element: container.querySelector<HTMLElement>(".shelf_view_sync_status")!,
-    put_cd_away_button: container.querySelector<HTMLButtonElement>(".shelf_view_put_cd_away_button")!,
-    sync_disabled_toolbar_controls: container.querySelectorAll<HTMLButtonElement | HTMLSelectElement>(
-      // A sync does not disable Quit or Put CD away. Put CD away is enabled only while an album is open in the centre.
-      ".shelf_view_toolbar button:not(.shelf_view_quit_button):not(.shelf_view_put_cd_away_button), .shelf_view_toolbar select",
-    ),
-  };
-}
-
 /**
- * The library screen: the shelf, with a toolbar above it in the popup.
+ * The library screen: the shelf, with a settings icon and panel over it.
  * Create it once; the shelf keeps its GPU state between showings.
  */
 export async function create_shelf_view(container: HTMLElement, options: ShelfViewOptions): Promise<ShelfView> {
   container.innerHTML = `
     <section class="shelf_view">
-      ${options.shelf_view_controls === "popup_toolbar" ? POPUP_TOOLBAR_HTML : ""}
       <div class="shelf_view_canvas_host">
         <p class="shelf_view_message" role="alert" hidden></p>
         <div class="shelf_view_sync_overlay" hidden>
@@ -213,9 +159,6 @@ export async function create_shelf_view(container: HTMLElement, options: ShelfVi
         </div>
       </div>
     </section>`;
-
-  const popup_toolbar_elements =
-    options.shelf_view_controls === "popup_toolbar" ? connect_popup_toolbar(container, options) : null;
 
   const message_element = container.querySelector<HTMLElement>(".shelf_view_message")!;
   let message_timer: ReturnType<typeof setTimeout> | undefined;
@@ -233,24 +176,21 @@ export async function create_shelf_view(container: HTMLElement, options: ShelfVi
   let now_playing_strip_state: ShelfNowPlayingStripState | null = null;
 
   const canvas_host_element = container.querySelector<HTMLElement>(".shelf_view_canvas_host")!;
-  const shelf_edge_settings_panel: ShelfEdgeSettingsPanel | null =
-    options.shelf_view_controls === "edge_settings_panel"
-      ? create_shelf_edge_settings_panel(canvas_host_element, {
-          saved_album_sort_order: options.saved_album_sort_order,
-          on_sort_order_change: (saved_album_sort_order) => {
-            options.on_browse_interaction();
-            options.on_sort_order_change(saved_album_sort_order);
-          },
-          on_refresh_library: options.on_refresh_library,
-          on_open_spotify_settings: options.on_open_settings,
-          on_quit: options.on_quit,
-          on_settings_panel_interaction: options.on_browse_interaction,
-        })
-      : null;
+  const shelf_settings_panel: ShelfSettingsPanel = create_shelf_settings_panel(canvas_host_element, {
+    saved_album_sort_order: options.saved_album_sort_order,
+    on_sort_order_change: (saved_album_sort_order) => {
+      options.on_browse_interaction();
+      options.on_sort_order_change(saved_album_sort_order);
+    },
+    on_refresh_library: options.on_refresh_library,
+    on_open_spotify_settings: options.on_open_settings,
+    on_quit: options.on_quit,
+    on_settings_panel_interaction: options.on_browse_interaction,
+  });
   // A scroll anywhere on the shelf, its open album or a track list is a browse interaction.
   canvas_host_element.addEventListener("wheel", options.on_browse_interaction, { capture: true, passive: true });
   const vertical_scroll_gesture_gate = new VerticalScrollGestureGate();
-  /** Puts a turned album back at once and closes the centre album, as the Put CD away button does. */
+  /** Puts a turned album back at once and closes the centre album. */
   const put_cd_away = () => {
     album_spin_layer.put_album_back_at_once();
     shelf_renderer.close_centre_album();
@@ -321,11 +261,6 @@ export async function create_shelf_view(container: HTMLElement, options: ShelfVi
     load_cover_thumbnail_bitmap: options.load_cover_thumbnail_bitmap,
     on_album_click: options.on_album_click,
     on_spine_click: options.on_browse_interaction,
-    on_centre_album_open_change: (centre_album_open) => {
-      if (popup_toolbar_elements) {
-        popup_toolbar_elements.put_cd_away_button.disabled = !centre_album_open;
-      }
-    },
     on_settled_open_album_change: (settled_open_album) => {
       album_spin_layer.set_settled_open_album(settled_open_album);
       now_playing_strip.set_settled_open_album(settled_open_album);
@@ -339,11 +274,6 @@ export async function create_shelf_view(container: HTMLElement, options: ShelfVi
     stress_test_switches: STRESS_TEST_SWITCHES,
   });
 
-  popup_toolbar_elements?.put_cd_away_button.addEventListener("click", () => {
-    options.on_browse_interaction();
-    put_cd_away();
-  });
-
   if (STRESS_TEST_ALBUM_COUNT) {
     run_stress_test_sweep(
       shelf_renderer,
@@ -353,11 +283,7 @@ export async function create_shelf_view(container: HTMLElement, options: ShelfVi
         cover_load_count = 0;
         return counted_cover_loads;
       },
-      (stress_test_report) => {
-        if (popup_toolbar_elements) {
-          popup_toolbar_elements.sync_status_element.textContent = stress_test_report;
-        }
-      },
+      (stress_test_report) => shelf_settings_panel.show_sync_status(stress_test_report),
     );
   }
 
@@ -367,10 +293,7 @@ export async function create_shelf_view(container: HTMLElement, options: ShelfVi
       ? repeat_library_albums_to_count(sorted_saved_albums, STRESS_TEST_ALBUM_COUNT)
       : sorted_saved_albums;
     const library_album_count = shown_albums.filter((shown_album) => !is_guest_album(shown_album)).length;
-    if (popup_toolbar_elements) {
-      popup_toolbar_elements.album_count_element.textContent = `${library_album_count} albums`;
-    }
-    shelf_edge_settings_panel?.show_album_count(library_album_count);
+    shelf_settings_panel.show_album_count(library_album_count);
     return shown_albums;
   };
 
@@ -389,10 +312,7 @@ export async function create_shelf_view(container: HTMLElement, options: ShelfVi
       shelf_renderer.replace_albums_keeping_centre_album(prepare_shown_albums(sorted_saved_albums));
     },
     show_sort_order(saved_album_sort_order) {
-      if (popup_toolbar_elements) {
-        popup_toolbar_elements.sort_order_select.value = saved_album_sort_order;
-      }
-      shelf_edge_settings_panel?.show_sort_order(saved_album_sort_order);
+      shelf_settings_panel.show_sort_order(saved_album_sort_order);
     },
     show_message,
     set_now_playing_album: (spotify_album_id) => shelf_renderer.set_now_playing_album(spotify_album_id),
@@ -426,9 +346,9 @@ export async function create_shelf_view(container: HTMLElement, options: ShelfVi
       if (!touched_element || sync_overlay_element.contains(touched_element)) {
         return "nothing";
       }
-      return shelf_edge_settings_panel?.find_horizontal_drag_target(touched_element) ?? "shelf";
+      return shelf_settings_panel.find_horizontal_drag_target(touched_element) ?? "shelf";
     },
-    close_edge_settings_panel: () => shelf_edge_settings_panel?.close(),
+    close_shelf_settings_panel: () => shelf_settings_panel.close(),
     drag_shelf_by(delta_x) {
       options.on_browse_interaction();
       return shelf_renderer.drag_scroll_by(delta_x);
@@ -469,19 +389,16 @@ export async function create_shelf_view(container: HTMLElement, options: ShelfVi
       shelf_renderer.draw_frame_now();
     },
     show_sync_status(sync_status_text) {
-      if (popup_toolbar_elements && !STRESS_TEST_ALBUM_COUNT) {
-        popup_toolbar_elements.sync_status_element.textContent = sync_status_text;
+      // In the stress test, the sync status shows the frame timings.
+      if (!STRESS_TEST_ALBUM_COUNT) {
+        shelf_settings_panel.show_sync_status(sync_status_text);
       }
-      shelf_edge_settings_panel?.show_sync_status(sync_status_text);
     },
     show_sync_in_progress(sync_progress_text) {
       sync_in_progress = sync_progress_text !== null;
       sync_overlay_element.hidden = !sync_in_progress;
       sync_progress_element.textContent = sync_progress_text ?? "";
-      for (const toolbar_control of popup_toolbar_elements?.sync_disabled_toolbar_controls ?? []) {
-        toolbar_control.disabled = sync_in_progress;
-      }
-      shelf_edge_settings_panel?.set_sync_in_progress(sync_in_progress);
+      shelf_settings_panel.set_sync_in_progress(sync_in_progress);
       if (sync_in_progress) {
         shelf_renderer.pause();
       } else if (window_shown) {

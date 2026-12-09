@@ -405,7 +405,7 @@ describe("ShelfWindowAppState", () => {
       set_timeout: () => 0 as unknown as ReturnType<typeof setTimeout>,
       clear_timeout: () => {},
       bring_album_to_middle_and_open: () => {},
-      close_edge_settings_panel: () => {},
+      close_shelf_settings_panel: () => {},
     });
     now_playing_follow_controller.note_browse_interaction();
     shelf_window_app_state.now_playing_track = playing_track;

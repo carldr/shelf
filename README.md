@@ -86,7 +86,7 @@ Shelf appears as an icon in the menu bar, not in the Dock.
 | `pnpm test` | Runs the TypeScript tests. |
 | `pnpm typecheck` | Checks the TypeScript types. |
 | `cargo test` (in `src-tauri`) | Runs the Rust tests. |
-| `VITE_SHELF_STRESS_TEST_ALBUM_COUNT=1200 pnpm tauri dev` | Repeats the library to 1,200 albums, sweeps the shelf, and shows frame times in the toolbar. |
+| `VITE_SHELF_STRESS_TEST_ALBUM_COUNT=1200 pnpm tauri dev` | Repeats the library to 1,200 albums, sweeps the shelf, and shows frame times in the settings panel. |
 | `VITE_SHELF_EDGE_TOUCH_FRAME_TIMING=1 pnpm tauri dev` | Writes the frame times of each touch gesture on the XENEON EDGE to the terminal: duration, frames per second, median and slowest frames. |
 
 ## Use
@@ -97,7 +97,6 @@ Shelf appears as an icon in the menu bar, not in the Dock.
 | Scroll or swipe sideways | Moves along the shelf. It settles with one album in the middle. While an album is open, the album in the middle opens. |
 | Click a spine, or scroll down over it | Brings that album to the middle and opens it. |
 | Click the open album | Plays it in Spotify from its first track. A click on the album that plays or is paused does nothing. So does a click on the album of the track that ▶ on the strip resumes. |
-| Put CD away | Closes the open album, so the shelf shows only spines. |
 | Click ↻ on the open album, or scroll down over it | Turns the album round to show its track list. |
 | Scroll up over the open album | Puts it away. |
 | Scroll up over the back of the album | Turns it back to its cover. Over a track list that scrolls, it scrolls the list instead. |
@@ -108,8 +107,12 @@ Shelf appears as an icon in the menu bar, not in the Dock.
 | Click the small cover on the back | Turns the album back to its cover. |
 | Click another spine, or scroll sideways, while an album shows its back | Puts that album back at once, then opens the clicked spine or scrolls the shelf. |
 | Esc, or click elsewhere | Closes the shelf. |
-| Refresh, Settings, Quit | The buttons at the top of the shelf. |
+| Click the settings icon at the top right | Opens the settings panel. |
+| Click outside the settings panel, or drag right on it | Closes the panel. |
 | Start Shelf at login | A checkbox in Settings, on by default. Builds from `pnpm tauri dev` do not register at login. |
+
+The settings panel holds the four sort orders, the album count and sync status, **Refresh**, **Spotify settings…** and **Quit**.
+In the popup, **Spotify settings…** shows the Settings view.
 
 When the shelf opens, the album of Spotify's current track is open in the middle, playing or paused.
 A green bar on the ledge marks it while it plays. On the back of the album, a green bar marks the playing track.
@@ -118,8 +121,8 @@ If nothing plays, the shelf stays where you left it with no album open.
 
 While the shelf is open, it follows what Spotify plays: when a track of another album starts to play, the shelf moves to that album.
 A pause, or a pause and a resume of the same album, does not move the shelf.
-A scroll, a drag, a swipe, a click on a spine, Put CD away or a sort change starts browsing: the shelf stays where you put it.
-30 seconds after the last of these, the shelf goes back to the current album, playing or paused, and follows again.
+A scroll, a drag, a swipe, a click on a spine, or a click on the settings icon or in the settings panel starts browsing: the shelf stays where you put it.
+30 seconds after the last of these, the shelf closes the settings panel, goes back to the current album, playing or paused, and follows again.
 Without a current track, it goes back to the album of the track that ▶ resumes.
 A click on the open album, on a track, on the heart or on a playback button does not start browsing. The shelf follows the album that you play.
 When Spotify plays an album that is not in your library, a CD for it stands in the middle of the shelf, and a following shelf scrolls to it, as to any album.
@@ -144,18 +147,17 @@ A click on the strip outside its buttons acts as a click on the album, so it doe
 ### On a XENEON EDGE
 
 While a Corsair XENEON EDGE is attached, Shelf also shows a second shelf on it, full screen and above the macOS menu bar.
-The Edge shelf keeps its own position. It has no toolbar, so the CDs use the full height of the screen.
+The Edge shelf keeps its own position. The CDs use the full height of the screen, as in the popup.
 A mouse click on the Edge shelf works as on the popup, and the app you type in keeps the keyboard.
 The Edge shelf follows what Spotify plays by the same rule as the popup shelf.
 A tap on a spine, a drag, a flick, a swipe, or a tap or swipe on the settings icon or in the settings panel starts browsing.
-A tap on the open album, on a track, on the heart or on a playback button does not. When the Edge shelf goes back to the current album, it also closes the settings panel.
+A tap on the open album, on a track, on the heart or on a playback button does not.
 The Edge shelf shows the now-playing strip on the current album's cover, as the popup shelf does.
 A tap on the strip outside its buttons acts as a tap on the album, so it does nothing.
 Without a connected Spotify account and without demo mode, the Edge shows "Connect Spotify in Shelf's menu bar window."
 
-The settings icon at the top right of the Edge shelf opens the settings panel from the right.
-The panel holds the four sort orders, the album count and sync status, **Refresh**, **Spotify settings…** and **Quit**.
-**Spotify settings…** opens the popup on the main display on the Settings view.
+The Edge shelf has the same settings icon and panel as the popup.
+There, **Spotify settings…** opens the popup on the main display on the Settings view.
 
 With the Input Monitoring permission, the Edge shelf takes these touch gestures:
 
@@ -248,8 +250,8 @@ src/                                   TypeScript frontend
     vertical_scroll_gesture_gate.ts    Lets one trackpad swipe or wheel turn act once
     shelf_cover_thumbnail_textures.ts  Thumbnail textures for every album
   views/
-    shelf_view.ts                      Shelf, with a toolbar in the popup or a settings panel on the XENEON EDGE
-    shelf_edge_settings_panel.ts       The XENEON EDGE shelf's settings icon and panel
+    shelf_view.ts                      Shelf, with the settings icon and panel over it, in the popup and on the XENEON EDGE
+    shelf_settings_panel.ts            The settings icon and panel of both shelves
     shelf_now_playing_strip.ts         The track, artists, progress, heart and playback buttons over the open cover
     shelf_now_playing_track_like_toggle.ts  The heart's state: a tap changes it at once, and Spotify's answer and the broadcast end the change
     spotify_connection_view.ts         First-run screen and Settings
