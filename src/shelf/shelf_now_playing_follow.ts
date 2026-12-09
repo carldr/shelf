@@ -130,9 +130,14 @@ export class ShelfNowPlayingFollowController {
     this.follower.start_following(spotify_album_id);
   }
 
-  /** Forgets the album of a play that failed, and does not move the shelf. See `ShelfNowPlayingAlbumFollower.forget_failed_play`. */
+  /**
+   * Forgets the album of a play that failed, and does not move the shelf now. A failed play starts the wait
+   * before the return, as a browse interaction does. The shelf then returns to `current_album_id`.
+   * See `ShelfNowPlayingAlbumFollower.forget_failed_play`.
+   */
   forget_failed_play(current_album_id: string | null): void {
     this.follower.forget_failed_play(current_album_id);
+    this.note_browse_interaction();
   }
 
   is_following(): boolean {

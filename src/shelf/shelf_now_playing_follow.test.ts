@@ -237,18 +237,37 @@ describe("ShelfNowPlayingFollowController", () => {
     expect(timers.at(-1)!.delay_ms).toBe(SHELF_RETURN_TO_NOW_PLAYING_AFTER_MS);
   });
 
-  it("forget_failed_play_does_not_move_the_shelf_and_the_return_goes_to_the_playing_album", () => {
+  it("forget_failed_play_keeps_the_shelf_on_the_failed_album_and_returns_to_the_playing_album_30_seconds_later", () => {
     const { controller, fake_clock, timers, brought_album_ids } = create_follow_controller_with_fakes();
     controller.apply_now_playing_track(track("album_y"), null);
+    fake_clock.now_ms = 1_000;
     controller.start_following("failed_album_x");
     controller.forget_failed_play("album_y");
     controller.apply_now_playing_track(track("album_y"), null);
     expect(brought_album_ids).toEqual(["album_y"]);
-    fake_clock.now_ms = 1_000;
-    controller.note_browse_interaction();
+    expect(controller.is_following()).toBe(false);
+    expect(timers.at(-1)!.delay_ms).toBe(SHELF_RETURN_TO_NOW_PLAYING_AFTER_MS);
     fake_clock.now_ms = 31_000;
     timers.at(-1)!.callback();
     expect(brought_album_ids).toEqual(["album_y", "album_y"]);
+    expect(controller.is_following()).toBe(true);
+    controller.apply_now_playing_track(track("album_y"), null);
+    expect(brought_album_ids).toEqual(["album_y", "album_y"]);
+  });
+
+  it("forget_failed_play_without_a_current_album_stays_and_follows_again_30_seconds_later", () => {
+    const { controller, fake_clock, timers, brought_album_ids, get_close_shelf_settings_panel_count } =
+      create_follow_controller_with_fakes();
+    fake_clock.now_ms = 1_000;
+    controller.start_following("failed_album_x");
+    controller.forget_failed_play(null);
+    fake_clock.now_ms = 31_000;
+    timers.at(-1)!.callback();
+    expect(brought_album_ids).toEqual([]);
+    expect(get_close_shelf_settings_panel_count()).toBe(0);
+    expect(controller.is_following()).toBe(true);
+    controller.apply_now_playing_track(track("album_z"), null);
+    expect(brought_album_ids).toEqual(["album_z"]);
   });
 
   it("each_browse_interaction_clears_the_previous_return_timer", () => {

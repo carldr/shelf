@@ -107,7 +107,7 @@ Without a connected account and without demo mode, it shows a line that says to 
 Both shelves follow the album Spotify plays: when a track of another album starts to play, the shelf scrolls to that album.
 The popup shelf follows only while it shows. While it is hidden, it shows the current album at once.
 A browse interaction stops the following: a scroll, a drag, a swipe, a click on a spine, a click on the settings icon, or a click or swipe in the settings panel.
-`ShelfViewOptions.on_browse_interaction` reports each one. A click on another open album or on a track plays it, and the shelf follows that album. If the play fails, the shelf stays where it is, and the follower takes the real current album again.
+`ShelfViewOptions.on_browse_interaction` reports each one. A click on another open album or on a track plays it, and the shelf follows that album. If the play fails, the shelf stays where it is, and 30 s later returns to the real current album, as after a browse interaction.
 A click on the current album does nothing. A click on the heart or on a playback button of the now-playing strip is no browse interaction.
 30 seconds after the last browse interaction, the shelf closes the settings panel, scrolls back to the current album, playing or paused, and follows again.
 Only a playing track counts. A pause, or a pause and a resume of the same album, does not move the shelf.
