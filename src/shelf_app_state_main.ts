@@ -13,8 +13,11 @@ import { sync_saved_albums_library } from "./library/saved_albums_sync";
 import { SpotifyAccessTokenSession } from "./spotify/spotify_access_token_session";
 import { play_spotify_album } from "./spotify/spotify_album_playback";
 import { authorize_spotify_with_pkce } from "./spotify/spotify_pkce_auth";
-import { SpotifyWebApiClient } from "./spotify/spotify_web_api_client";
+import { SpotifyWebApiClient, SpotifyWebApiRateLimitGate } from "./spotify/spotify_web_api_client";
 import { apply_start_at_login_setting } from "./start_at_login";
+
+/** One gate for the whole app, so a new sign-in does not end Spotify's rate-limit block. */
+const spotify_web_api_rate_limit_gate = new SpotifyWebApiRateLimitGate();
 
 const shelf_app_state_owner = new ShelfAppStateOwner({
   load_app_settings,
@@ -26,7 +29,9 @@ const shelf_app_state_owner = new ShelfAppStateOwner({
     SpotifyAccessTokenSession.start_from_authorization(spotify_client_id, token_response),
   create_spotify_web_api_client: (access_token_session) =>
     // The webview's fetch cannot read Retry-After, because Spotify does not expose it to cross-origin pages.
-    new SpotifyWebApiClient(access_token_session, { fetch_function: fetch_through_tauri_http_plugin }),
+    new SpotifyWebApiClient(access_token_session, spotify_web_api_rate_limit_gate, {
+      fetch_function: fetch_through_tauri_http_plugin,
+    }),
   load_saved_albums_library,
   sync_saved_albums_library,
   cache_guest_album_cover: async (guest_album) => ({
@@ -52,6 +57,7 @@ const shelf_app_state_owner = new ShelfAppStateOwner({
   broadcast: (event_name, payload) => emit(event_name, payload),
   emit_to_window: (window_label, event_name, payload) => emitTo(window_label, event_name, payload),
   now_ms: () => Date.now(),
+  spotify_web_api_rate_limit_gate,
   set_interval: (callback, interval_ms) => setInterval(callback, interval_ms),
   clear_interval: (interval_handle) => clearInterval(interval_handle),
   set_timeout: (callback, delay_ms) => void setTimeout(callback, delay_ms),

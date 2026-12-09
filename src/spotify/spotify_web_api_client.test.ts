@@ -4,6 +4,7 @@ import {
   SpotifyRateLimitedError,
   SpotifyWebApiClient,
   SpotifyWebApiError,
+  SpotifyWebApiRateLimitGate,
   type SpotifyAccessTokenProvider,
 } from "./spotify_web_api_client";
 
@@ -33,7 +34,8 @@ function create_client_with_responses(responses: Response[], waits_need_clock_ad
   const pending_waits: { ends_at_ms: number; end_wait: () => void }[] = [];
   let fake_now_ms = START_MS;
   const access_token_provider = create_access_token_provider();
-  const spotify_web_api_client = new SpotifyWebApiClient(access_token_provider, {
+  const spotify_web_api_rate_limit_gate = new SpotifyWebApiRateLimitGate(() => fake_now_ms);
+  const spotify_web_api_client = new SpotifyWebApiClient(access_token_provider, spotify_web_api_rate_limit_gate, {
     fetch_function: async (_url, request_init) => {
       sent_authorization_headers.push(new Headers(request_init?.headers).get("Authorization")!);
       sent_request_times_ms.push(fake_now_ms - START_MS);
@@ -50,7 +52,6 @@ function create_client_with_responses(responses: Response[], waits_need_clock_ad
       await new Promise<void>((end_wait) => pending_waits.push({ ends_at_ms: fake_now_ms + milliseconds, end_wait }));
     },
     random_fraction: () => 0.5,
-    now_ms: () => fake_now_ms,
   });
   const advance_clock_milliseconds = (milliseconds: number) => {
     fake_now_ms += milliseconds;
@@ -61,6 +62,7 @@ function create_client_with_responses(responses: Response[], waits_need_clock_ad
   };
   return {
     spotify_web_api_client,
+    spotify_web_api_rate_limit_gate,
     sent_authorization_headers,
     sent_request_times_ms,
     waited_milliseconds,
@@ -166,6 +168,26 @@ describe("SpotifyWebApiClient", () => {
     advance_clock_milliseconds(10_000);
     expect(spotify_web_api_client.get_rate_limited_until_ms()).toBe(START_MS + 60_000);
     expect(answers.every((answer) => answer instanceof SpotifyRateLimitedError)).toBe(true);
+  });
+
+  it("a_block_set_through_one_client_stops_a_second_client_that_shares_the_gate", async () => {
+    const { spotify_web_api_client, spotify_web_api_rate_limit_gate, sent_request_times_ms } = create_client_with_responses([
+      rate_limit_response(3600),
+    ]);
+    await expect(spotify_web_api_client.get_json("/me")).rejects.toBeInstanceOf(SpotifyRateLimitedError);
+    let second_client_request_count = 0;
+    const second_spotify_web_api_client = new SpotifyWebApiClient(create_access_token_provider(), spotify_web_api_rate_limit_gate, {
+      fetch_function: async () => {
+        second_client_request_count += 1;
+        return ok_json_response();
+      },
+    });
+    await expect(second_spotify_web_api_client.get_json("/me")).rejects.toMatchObject({
+      rate_limited_until_ms: START_MS + 3_600_000,
+    });
+    expect(second_client_request_count).toBe(0);
+    expect(second_spotify_web_api_client.get_rate_limited_until_ms()).toBe(START_MS + 3_600_000);
+    expect(sent_request_times_ms).toEqual([0]);
   });
 
   it("backs off exponentially after 5xx responses", async () => {

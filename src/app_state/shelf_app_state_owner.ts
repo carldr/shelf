@@ -35,6 +35,7 @@ import {
   SpotifyWebApiError,
   type SpotifyAccessTokenProvider,
   type SpotifyWebApiClient,
+  type SpotifyWebApiRateLimitGate,
 } from "../spotify/spotify_web_api_client";
 import {
   SHELF_ACCOUNT_STATE_CHANGED_EVENT,
@@ -104,6 +105,8 @@ export interface ShelfAppStateOwnerDependencies {
   /** Sends the event to one window only. */
   emit_to_window: (window_label: ShelfWindowLabel, event_name: string, payload: unknown) => Promise<void>;
   now_ms: () => number;
+  /** The one rate-limit gate that every Web API client shares. The wait message comes from it, so it outlives a reconnect. */
+  spotify_web_api_rate_limit_gate: Pick<SpotifyWebApiRateLimitGate, "get_rate_limited_until_ms">;
   set_interval: (callback: () => void, interval_ms: number) => ReturnType<typeof setInterval>;
   clear_interval: (interval_handle: ReturnType<typeof setInterval>) => void;
   set_timeout: (callback: () => void, delay_ms: number) => void;
@@ -430,12 +433,11 @@ export class ShelfAppStateOwner {
   }
 
   /**
-   * Sets the wait message while the client is rate-limited, and clears it after the block ends.
+   * Sets the wait message while the rate-limit gate blocks requests, and clears it after the block ends.
    * Returns whether the message changed. The caller then broadcasts the account state.
    */
   private update_spotify_rate_limit_message(): boolean {
-    const rate_limited_until_ms =
-      this.connected_spotify_account?.spotify_web_api_client.get_rate_limited_until_ms() ?? null;
+    const rate_limited_until_ms = this.owner_dependencies.spotify_web_api_rate_limit_gate.get_rate_limited_until_ms();
     const spotify_rate_limit_message =
       rate_limited_until_ms === null ? null : describe_spotify_rate_limit(rate_limited_until_ms);
     const spotify_rate_limit_message_changed = spotify_rate_limit_message !== this.spotify_rate_limit_message;
@@ -959,7 +961,7 @@ export class ShelfAppStateOwner {
     if (
       !connected_spotify_account ||
       !now_playing_track?.is_playing ||
-      connected_spotify_account.spotify_web_api_client.get_rate_limited_until_ms() !== null
+      this.owner_dependencies.spotify_web_api_rate_limit_gate.get_rate_limited_until_ms() !== null
     ) {
       return;
     }

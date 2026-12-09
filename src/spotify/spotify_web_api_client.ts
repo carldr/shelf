@@ -17,20 +17,49 @@ export interface SpotifyAccessTokenProvider {
   refresh_access_token(): Promise<string>;
 }
 
-/** Replaceable in tests, so that retries run without real network, real waiting or the real clock. */
+/** Replaceable in tests, so that retries run without real network or real waiting. */
 export interface SpotifyWebApiClientDependencies {
   fetch_function: (url: string, request_init?: RequestInit) => Promise<Response>;
   wait_milliseconds: (milliseconds: number) => Promise<void>;
   random_fraction: () => number;
-  now_ms: () => number;
 }
 
 const DEFAULT_SPOTIFY_WEB_API_CLIENT_DEPENDENCIES: SpotifyWebApiClientDependencies = {
   fetch_function: (url, request_init) => fetch(url, request_init),
   wait_milliseconds: (milliseconds) => new Promise((resolve) => setTimeout(resolve, milliseconds)),
   random_fraction: Math.random,
-  now_ms: () => Date.now(),
 };
+
+/**
+ * Holds the end of Spotify's rate-limit block for the whole app. Every `SpotifyWebApiClient` shares one gate,
+ * so a client of a new sign-in sends no request while the block from an earlier client lasts.
+ */
+export class SpotifyWebApiRateLimitGate {
+  /** The end of the rate-limit block from the 429s so far. No client sends a request before it. */
+  private rate_limited_until_ms = 0;
+
+  /** The clock is replaceable in tests. */
+  constructor(readonly now_ms: () => number = () => Date.now()) {}
+
+  /** The end of the current rate-limit block, or null when a client can send a request now. */
+  get_rate_limited_until_ms(): number | null {
+    return this.rate_limited_until_ms > this.now_ms() ? this.rate_limited_until_ms : null;
+  }
+
+  /**
+   * Blocks requests until Retry-After ends, or for 30 s without it. Of two overlapping blocks, the later end counts.
+   * Returns the end of the block.
+   */
+  record_rate_limit_block(retry_after_header: string | null): number {
+    const retry_after_seconds = Number(retry_after_header);
+    const block_ms =
+      retry_after_header !== null && retry_after_seconds > 0
+        ? retry_after_seconds * 1000
+        : SPOTIFY_RATE_LIMIT_DEFAULT_BLOCK_MS;
+    this.rate_limited_until_ms = Math.max(this.rate_limited_until_ms, this.now_ms() + block_ms);
+    return this.rate_limited_until_ms;
+  }
+}
 
 export class SpotifyWebApiError extends Error {
   constructor(
@@ -65,16 +94,15 @@ interface SpotifyWebApiErrorBody {
 /**
  * Sends authorized requests to the Spotify Web API.
  * After a 401 it refreshes the access token once and retries. After a 5xx it backs off exponentially.
- * After a 429 it blocks every request until Retry-After ends, or for 30 s without it.
+ * After a 429 it blocks every request of every client that shares its gate, until Retry-After ends, or for 30 s without it.
  * A request waits for a block of at most 10 s. A longer block, or a QUOTA_EXCEEDED 429, makes it throw `SpotifyRateLimitedError`.
  */
 export class SpotifyWebApiClient {
   private readonly dependencies: SpotifyWebApiClientDependencies;
-  /** The end of the rate-limit block from the 429s so far. The client sends no request before it. */
-  private rate_limited_until_ms = 0;
 
   constructor(
     private readonly access_token_provider: SpotifyAccessTokenProvider,
+    private readonly rate_limit_gate: SpotifyWebApiRateLimitGate,
     dependencies: Partial<SpotifyWebApiClientDependencies> = {},
   ) {
     this.dependencies = { ...DEFAULT_SPOTIFY_WEB_API_CLIENT_DEPENDENCIES, ...dependencies };
@@ -113,9 +141,9 @@ export class SpotifyWebApiClient {
         console.warn(
           `Spotify rate limit (429${spotify_reason ? `, ${spotify_reason}` : ""}) on ${request_init.method ?? "GET"} ${url}: Retry-After ${retry_after_header ?? "missing"} s`,
         );
-        this.record_rate_limit_block(retry_after_header);
+        const rate_limited_until_ms = this.rate_limit_gate.record_rate_limit_block(retry_after_header);
         if (spotify_reason === SPOTIFY_QUOTA_EXCEEDED_REASON) {
-          throw new SpotifyRateLimitedError(this.rate_limited_until_ms);
+          throw new SpotifyRateLimitedError(rate_limited_until_ms);
         }
         // The retry waits at the top of the loop until the block ends, or throws for a long block.
         if (attempt_number < MAX_REQUEST_ATTEMPTS) {
@@ -134,19 +162,9 @@ export class SpotifyWebApiClient {
     }
   }
 
-  /** The end of the current rate-limit block, or null when the client can send a request now. */
+  /** The end of the current rate-limit block of the shared gate, or null when the client can send a request now. */
   get_rate_limited_until_ms(): number | null {
-    return this.rate_limited_until_ms > this.dependencies.now_ms() ? this.rate_limited_until_ms : null;
-  }
-
-  /** Blocks requests until Retry-After ends. Of two overlapping blocks, the later end counts. */
-  private record_rate_limit_block(retry_after_header: string | null): void {
-    const retry_after_seconds = Number(retry_after_header);
-    const block_ms =
-      retry_after_header !== null && retry_after_seconds > 0
-        ? retry_after_seconds * 1000
-        : SPOTIFY_RATE_LIMIT_DEFAULT_BLOCK_MS;
-    this.rate_limited_until_ms = Math.max(this.rate_limited_until_ms, this.dependencies.now_ms() + block_ms);
+    return this.rate_limit_gate.get_rate_limited_until_ms();
   }
 
   /**
@@ -155,12 +173,13 @@ export class SpotifyWebApiClient {
    */
   private async wait_for_rate_limit_block_end(): Promise<void> {
     for (;;) {
-      const remaining_block_ms = this.rate_limited_until_ms - this.dependencies.now_ms();
-      if (remaining_block_ms <= 0) {
+      const rate_limited_until_ms = this.rate_limit_gate.get_rate_limited_until_ms();
+      if (rate_limited_until_ms === null) {
         return;
       }
+      const remaining_block_ms = rate_limited_until_ms - this.rate_limit_gate.now_ms();
       if (remaining_block_ms > SPOTIFY_RATE_LIMIT_LONGEST_WAIT_MS) {
-        throw new SpotifyRateLimitedError(this.rate_limited_until_ms);
+        throw new SpotifyRateLimitedError(rate_limited_until_ms);
       }
       await this.dependencies.wait_milliseconds(remaining_block_ms);
     }
