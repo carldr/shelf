@@ -884,7 +884,6 @@ html.shelf_edge_page {
   font-size: var(--now_playing_strip_track_artists_font_size);
   font-weight: 500;
   line-height: 1.25;
-  opacity: 0.8;
 }
 
 /* The heart is a touch target as tall as the track name and the artists together. A click likes or unlikes the track. */
