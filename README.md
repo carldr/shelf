@@ -23,72 +23,6 @@ The idea comes from the Spine Music wall display.
 You can try Shelf without a Spotify account: click **Try the demo** on the first screen.
 The demo shows 240 made-up albums with generated covers.
 
-## Set up a Spotify app
-
-Shelf uses your own Spotify app, because Spotify only lets an app in Development Mode serve users that its owner lists.
-There is no client secret: Shelf uses the Authorization Code flow with PKCE.
-
-1. Open the [Spotify Developer Dashboard](https://developer.spotify.com/dashboard) and log in.
-2. Click **Create app**.
-3. Enter any app name and description.
-4. Add this Redirect URI: `http://127.0.0.1:43821/callback`.
-5. Select **Web API** among the APIs the app uses.
-6. Accept the terms and click **Save**.
-7. Open the app's **Settings** and copy the **Client ID**.
-8. To let someone else use your app, add their name and Spotify email under **User Management**.
-
-Then connect Shelf:
-
-1. Start Shelf and click its tray icon.
-2. Paste the Client ID and click **Connect**.
-3. Approve access in the browser that opens.
-
-Shelf then syncs your library. The first sync downloads every cover, so it takes longer than later syncs.
-
-If you connected Shelf before it could like tracks, connect it again once: click **Disconnect** in Settings, then **Connect**.
-The new sign-in gives Shelf the right to change your Liked Songs.
-
-## Build and run
-
-Install the tools, if you do not have them:
-
-1. Install the Xcode Command Line Tools: `xcode-select --install`.
-2. Install Rust with [rustup](https://rustup.rs): `curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh`.
-3. Install Node.js 22.12 or later from [nodejs.org](https://nodejs.org), or with `brew install node`.
-4. Turn on pnpm, which ships with Node.js: `corepack enable pnpm`.
-
-Set your own bundle identifier. The repository uses `com.example.shelf`; your copy keeps its own in a file that git ignores:
-
-1. Copy `src-tauri/tauri.local.conf.example.json` to `src-tauri/tauri.local.conf.json`.
-2. Change `identifier` to a reverse domain name you own, such as `com.yourname.shelf`.
-3. Change `signingIdentity` to a code signing certificate of yours. `security find-identity -v -p codesigning` lists them. Remove the `bundle` block if you have none.
-
-`pnpm tauri dev` and `pnpm tauri build` merge that file over `src-tauri/tauri.conf.json`.
-`pnpm tauri dev` also signs each dev build with `signingIdentity`, so that the Keychain remembers "Always Allow" across rebuilds.
-Without it, the Keychain asks for the refresh token again after each Rust rebuild.
-`pnpm tauri dev` also starts Shelf through a small launcher, so that macOS asks for Input Monitoring for the Shelf dev binary, not for your terminal app.
-The script compiles the launcher with `clang` on first use. If `clang` fails, the script starts Shelf directly.
-
-Then install the project's packages and start Shelf:
-
-```sh
-pnpm install
-pnpm tauri dev
-```
-
-The first `pnpm tauri dev` compiles every Rust crate, so it takes a few minutes.
-Shelf appears as an icon in the menu bar, not in the Dock.
-
-| Command | What it does |
-|---|---|
-| `pnpm tauri dev` | Runs Shelf with live reload. |
-| `pnpm tauri build` | Builds `src-tauri/target/release/bundle/macos/Shelf.app`. |
-| `pnpm test` | Runs the TypeScript tests. |
-| `pnpm typecheck` | Checks the TypeScript types. |
-| `cargo test` (in `src-tauri`) | Runs the Rust tests. |
-| `VITE_SHELF_STRESS_TEST_ALBUM_COUNT=1200 pnpm tauri dev` | Repeats the library to 1,200 albums, sweeps the shelf, and shows frame times in the settings panel. |
-| `VITE_SHELF_EDGE_TOUCH_FRAME_TIMING=1 pnpm tauri dev` | Writes the frame times of each touch gesture on the XENEON EDGE to the terminal: duration, frames per second, median and slowest frames. |
-
 ## Use
 
 | Action | Result |
@@ -181,6 +115,72 @@ With the Input Monitoring permission, the Edge shelf takes these touch gestures:
 Shelf reads the Edge's touches only with the Input Monitoring permission.
 Without it, the touchscreen works as macOS makes it work, and the Edge shows "Touch needs Input Monitoring. Open Settings".
 A tap on that line opens System Settings › Privacy & Security › Input Monitoring. Turn on Shelf there; touch starts within a few seconds.
+
+## Set up a Spotify app
+
+Shelf uses your own Spotify app, because Spotify only lets an app in Development Mode serve users that its owner lists.
+There is no client secret: Shelf uses the Authorization Code flow with PKCE.
+
+1. Open the [Spotify Developer Dashboard](https://developer.spotify.com/dashboard) and log in.
+2. Click **Create app**.
+3. Enter any app name and description.
+4. Add this Redirect URI: `http://127.0.0.1:43821/callback`.
+5. Select **Web API** among the APIs the app uses.
+6. Accept the terms and click **Save**.
+7. Open the app's **Settings** and copy the **Client ID**.
+8. To let someone else use your app, add their name and Spotify email under **User Management**.
+
+Then connect Shelf:
+
+1. Start Shelf and click its tray icon.
+2. Paste the Client ID and click **Connect**.
+3. Approve access in the browser that opens.
+
+Shelf then syncs your library. The first sync downloads every cover, so it takes longer than later syncs.
+
+If you connected Shelf before it could like tracks, connect it again once: click **Disconnect** in Settings, then **Connect**.
+The new sign-in gives Shelf the right to change your Liked Songs.
+
+## Build and run
+
+Install the tools, if you do not have them:
+
+1. Install the Xcode Command Line Tools: `xcode-select --install`.
+2. Install Rust with [rustup](https://rustup.rs): `curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh`.
+3. Install Node.js 22.12 or later from [nodejs.org](https://nodejs.org), or with `brew install node`.
+4. Turn on pnpm, which ships with Node.js: `corepack enable pnpm`.
+
+Set your own bundle identifier. The repository uses `com.example.shelf`; your copy keeps its own in a file that git ignores:
+
+1. Copy `src-tauri/tauri.local.conf.example.json` to `src-tauri/tauri.local.conf.json`.
+2. Change `identifier` to a reverse domain name you own, such as `com.yourname.shelf`.
+3. Change `signingIdentity` to a code signing certificate of yours. `security find-identity -v -p codesigning` lists them. Remove the `bundle` block if you have none.
+
+`pnpm tauri dev` and `pnpm tauri build` merge that file over `src-tauri/tauri.conf.json`.
+`pnpm tauri dev` also signs each dev build with `signingIdentity`, so that the Keychain remembers "Always Allow" across rebuilds.
+Without it, the Keychain asks for the refresh token again after each Rust rebuild.
+`pnpm tauri dev` also starts Shelf through a small launcher, so that macOS asks for Input Monitoring for the Shelf dev binary, not for your terminal app.
+The script compiles the launcher with `clang` on first use. If `clang` fails, the script starts Shelf directly.
+
+Then install the project's packages and start Shelf:
+
+```sh
+pnpm install
+pnpm tauri dev
+```
+
+The first `pnpm tauri dev` compiles every Rust crate, so it takes a few minutes.
+Shelf appears as an icon in the menu bar, not in the Dock.
+
+| Command | What it does |
+|---|---|
+| `pnpm tauri dev` | Runs Shelf with live reload. |
+| `pnpm tauri build` | Builds `src-tauri/target/release/bundle/macos/Shelf.app`. |
+| `pnpm test` | Runs the TypeScript tests. |
+| `pnpm typecheck` | Checks the TypeScript types. |
+| `cargo test` (in `src-tauri`) | Runs the Rust tests. |
+| `VITE_SHELF_STRESS_TEST_ALBUM_COUNT=1200 pnpm tauri dev` | Repeats the library to 1,200 albums, sweeps the shelf, and shows frame times in the settings panel. |
+| `VITE_SHELF_EDGE_TOUCH_FRAME_TIMING=1 pnpm tauri dev` | Writes the frame times of each touch gesture on the XENEON EDGE to the terminal: duration, frames per second, median and slowest frames. |
 
 ## How it works
 
