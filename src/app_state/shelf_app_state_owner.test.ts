@@ -1302,6 +1302,22 @@ describe("ShelfAppStateOwner start with a failed GET /me", () => {
     expect(timeout_delays).toEqual([30_000]);
   });
 
+  it("a_block_that_ended_while_no_window_showed_leaves_no_wait_message_once_a_window_shows", async () => {
+    const rate_limited_until_ms = NOW_MS + 3_600_000;
+    const { owner, send_request, broadcast_events, fake_clock } = create_owner_with_failing_current_user(
+      [new SpotifyRateLimitedError(rate_limited_until_ms)],
+      rate_limited_until_ms,
+    );
+    await owner.start();
+    await settle_promises();
+    expect(account_broadcasts(broadcast_events).at(-1)!.spotify_rate_limit_message).toBe(
+      describe_spotify_rate_limit(rate_limited_until_ms),
+    );
+    fake_clock.now_ms = rate_limited_until_ms;
+    await send_request("shelf_edge", { request_kind: "shelf_window_visibility_changed", shelf_window_visible: true }).handled;
+    expect(account_broadcasts(broadcast_events).at(-1)!.spotify_rate_limit_message).toBeNull();
+  });
+
   it("a_rate_limit_block_keeps_its_wait_message_across_a_reconnect_and_a_disconnect", async () => {
     const rate_limited_until_ms = NOW_MS + 3_600_000;
     const { owner, send_request, broadcast_events } = create_owner_with_fakes({

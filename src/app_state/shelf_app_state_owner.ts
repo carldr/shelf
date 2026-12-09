@@ -206,8 +206,8 @@ export class ShelfAppStateOwner {
   private saved_albums_library: SavedAlbumsLibrary | null = null;
   /** The error from the start of the token session, shown on the Spotify connection view. */
   private connection_status_message: string | null = null;
-  /** See `ShelfAccountState.spotify_rate_limit_message`. `update_spotify_rate_limit_message` sets it. */
-  private spotify_rate_limit_message: string | null = null;
+  /** The wait message of the last account broadcast. A recomputed message that differs from it is broadcast. */
+  private broadcast_spotify_rate_limit_message: string | null = null;
   private library_sync_in_progress = false;
   /** A sync request that arrived during a sync. One more sync runs when the current one ends. */
   private library_sync_requested_during_sync = false;
@@ -259,6 +259,8 @@ export class ShelfAppStateOwner {
     } catch (request_error) {
       reply = { request_id: request.request_id, reply_ok: false, reply_error_message: describe_error(request_error) };
     }
+    // A request can meet a 429, and a window that becomes visible needs the wait message of now.
+    this.broadcast_account_state_if_spotify_rate_limit_message_changed();
     await this.owner_dependencies.emit_to_window(request.window_label, SHELF_APP_STATE_REPLY_EVENT, reply);
   }
 
@@ -271,7 +273,7 @@ export class ShelfAppStateOwner {
     if (!now_playing_poller || this.visible_shelf_windows.has("shelf_popup") || this.recent_hover_now_playing_poll()) {
       return;
     }
-    const now_playing_track = now_playing_poller.poll_now();
+    const now_playing_track = this.poll_now_playing_track(now_playing_poller);
     this.hover_now_playing_poll = { started_at_ms: this.owner_dependencies.now_ms(), now_playing_track };
     await now_playing_track;
     this.broadcast_now_playing_state();
@@ -441,26 +443,22 @@ export class ShelfAppStateOwner {
       demo_mode_enabled: this.app_settings.demo_mode_enabled,
       start_at_login: this.app_settings.start_at_login,
       connection_status_message: this.connection_status_message,
-      spotify_rate_limit_message: this.spotify_rate_limit_message,
+      spotify_rate_limit_message: this.spotify_rate_limit_message(),
     };
   }
 
-  /**
-   * Sets the wait message while the rate-limit gate blocks requests, and clears it after the block ends.
-   * Returns whether the message changed. The caller then broadcasts the account state.
-   */
-  private update_spotify_rate_limit_message(): boolean {
+  /** See `ShelfAccountState.spotify_rate_limit_message`. It comes from the rate-limit gate, so it is current at each call. */
+  private spotify_rate_limit_message(): string | null {
     const rate_limited_until_ms = this.owner_dependencies.spotify_web_api_rate_limit_gate.get_rate_limited_until_ms();
-    const spotify_rate_limit_message =
-      rate_limited_until_ms === null ? null : describe_spotify_rate_limit(rate_limited_until_ms);
-    const spotify_rate_limit_message_changed = spotify_rate_limit_message !== this.spotify_rate_limit_message;
-    this.spotify_rate_limit_message = spotify_rate_limit_message;
-    return spotify_rate_limit_message_changed;
+    return rate_limited_until_ms === null ? null : describe_spotify_rate_limit(rate_limited_until_ms);
   }
 
-  /** Broadcasts the account state if the wait message changed. */
-  private update_spotify_rate_limit_message_and_broadcast_change(): void {
-    if (this.update_spotify_rate_limit_message()) {
+  /**
+   * Broadcasts the account state when the wait message differs from the last broadcast one.
+   * Call it after each request to Spotify and when a window shows, so a block that starts or ends shows at once.
+   */
+  private broadcast_account_state_if_spotify_rate_limit_message_changed(): void {
+    if (this.spotify_rate_limit_message() !== this.broadcast_spotify_rate_limit_message) {
       this.broadcast_account_state();
     }
   }
@@ -489,7 +487,9 @@ export class ShelfAppStateOwner {
   }
 
   private broadcast_account_state(): void {
-    this.broadcast_state_event(SHELF_ACCOUNT_STATE_CHANGED_EVENT, this.account_state());
+    const account_state = this.account_state();
+    this.broadcast_spotify_rate_limit_message = account_state.spotify_rate_limit_message;
+    this.broadcast_state_event(SHELF_ACCOUNT_STATE_CHANGED_EVENT, account_state);
   }
 
   private broadcast_state_event(event_name: string, payload: unknown): void {
@@ -665,14 +665,13 @@ export class ShelfAppStateOwner {
           void this.read_spotify_display_name_until_read(connected_spotify_account, on_display_name_read).catch(() => {}),
         retry_delay_ms,
       );
-      this.update_spotify_rate_limit_message_and_broadcast_change();
+      this.broadcast_account_state_if_spotify_rate_limit_message_changed();
       return;
     }
     if (this.connected_spotify_account !== connected_spotify_account) {
       return;
     }
     connected_spotify_account.spotify_display_name = spotify_current_user.display_name ?? spotify_current_user.id;
-    this.update_spotify_rate_limit_message();
     on_display_name_read();
     this.broadcast_account_state();
   }
@@ -691,7 +690,6 @@ export class ShelfAppStateOwner {
     }
     this.connected_spotify_account = null;
     this.connection_status_message = describe_error(failure_error);
-    this.update_spotify_rate_limit_message();
     this.update_now_playing_poll_interval();
     this.update_now_playing_guest_album_and_broadcast_change();
     this.broadcast_account_state();
@@ -712,7 +710,6 @@ export class ShelfAppStateOwner {
     const connected_spotify_account = this.create_connected_spotify_account(access_token_session);
     this.connected_spotify_account = connected_spotify_account;
     this.connection_status_message = null;
-    this.update_spotify_rate_limit_message();
     if (this.app_settings.demo_mode_enabled) {
       this.app_settings = { ...this.app_settings, demo_mode_enabled: false };
       await this.owner_dependencies.save_app_settings(this.app_settings);
@@ -730,7 +727,6 @@ export class ShelfAppStateOwner {
     await this.connected_spotify_account?.access_token_session.disconnect();
     this.connected_spotify_account = null;
     this.connection_status_message = null;
-    this.update_spotify_rate_limit_message();
     this.update_now_playing_poll_interval();
     this.update_now_playing_guest_album_and_broadcast_change();
     this.broadcast_account_state();
@@ -818,7 +814,7 @@ export class ShelfAppStateOwner {
           ? (["play_album", command_error.play_album_error] as const)
           : ([spotify_playback_command_kind, command_error] as const);
       if (failed_command_kind !== "play_album" && is_spotify_playback_command_refused(playback_error)) {
-        void now_playing_poller.poll_now();
+        void this.poll_now_playing_track(now_playing_poller);
         return;
       }
       this.send_window_message(
@@ -827,7 +823,10 @@ export class ShelfAppStateOwner {
       );
       return;
     }
-    this.owner_dependencies.set_timeout(() => void now_playing_poller.poll_now(), NOW_PLAYING_POLL_AFTER_CHANGE_DELAY_MS);
+    this.owner_dependencies.set_timeout(
+      () => void this.poll_now_playing_track(now_playing_poller),
+      NOW_PLAYING_POLL_AFTER_CHANGE_DELAY_MS,
+    );
   }
 
   /**
@@ -919,7 +918,7 @@ export class ShelfAppStateOwner {
     }
     this.library_sync_in_progress = false;
     this.sync_status_text = sync_status_text;
-    this.update_spotify_rate_limit_message_and_broadcast_change();
+    this.broadcast_account_state_if_spotify_rate_limit_message_changed();
     // After a failed sync the shelves show the library from before it.
     this.update_now_playing_guest_album_and_broadcast_change();
     this.broadcast_library_state();
@@ -959,8 +958,7 @@ export class ShelfAppStateOwner {
     if (!now_playing_poller) {
       return;
     }
-    await now_playing_poller.poll_now();
-    this.update_spotify_rate_limit_message_and_broadcast_change();
+    await this.poll_now_playing_track(now_playing_poller);
     this.check_now_playing_track_in_liked_songs_when_due();
   }
 
@@ -1076,7 +1074,10 @@ export class ShelfAppStateOwner {
       this.track_liked_songs_state = { spotify_track_uri, in_liked_songs };
       this.broadcast_now_playing_state();
     }
-    this.owner_dependencies.set_timeout(() => void now_playing_poller.poll_now(), NOW_PLAYING_POLL_AFTER_CHANGE_DELAY_MS);
+    this.owner_dependencies.set_timeout(
+      () => void this.poll_now_playing_track(now_playing_poller),
+      NOW_PLAYING_POLL_AFTER_CHANGE_DELAY_MS,
+    );
   }
 
   /** A poll that the pointer on the tray icon started just before is used, not repeated. */
@@ -1085,7 +1086,14 @@ export class ShelfAppStateOwner {
     if (!now_playing_poller) {
       return Promise.resolve(null);
     }
-    return this.recent_hover_now_playing_poll() ?? now_playing_poller.poll_now();
+    return this.recent_hover_now_playing_poll() ?? this.poll_now_playing_track(now_playing_poller);
+  }
+
+  /** Polls the player, then broadcasts a changed wait message, because the poll can meet a 429 or outlast a block. */
+  private async poll_now_playing_track(now_playing_poller: SpotifyNowPlayingPoller): Promise<SpotifyNowPlayingTrack | null> {
+    const now_playing_track = await now_playing_poller.poll_now();
+    this.broadcast_account_state_if_spotify_rate_limit_message_changed();
+    return now_playing_track;
   }
 
   /** The hover poll, if it started recently enough to serve now, or null. */
