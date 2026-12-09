@@ -28,7 +28,11 @@ import {
   SpotifyNowPlayingPoller,
   type SpotifyNowPlayingTrack,
 } from "../spotify/spotify_now_playing_poller";
-import { SpotifyRefreshTokenRejectedError, type SpotifyTokenResponse } from "../spotify/spotify_pkce_auth";
+import {
+  SpotifyRefreshTokenRejectedError,
+  SpotifyTokenRequestError,
+  type SpotifyTokenResponse,
+} from "../spotify/spotify_pkce_auth";
 import {
   describe_spotify_rate_limit,
   SpotifyRateLimitedError,
@@ -70,7 +74,7 @@ export type ShelfSpotifyWebApiClient = Pick<
 export interface ShelfAppStateOwnerDependencies {
   load_app_settings: () => Promise<AppSettings>;
   save_app_settings: (app_settings: AppSettings) => Promise<void>;
-  /** Returns null when the Keychain holds no refresh token. */
+  /** Returns null when the Keychain holds no refresh token. It sends no token request. */
   start_access_token_session_from_keychain: (spotify_client_id: string) => Promise<ShelfSpotifyAccessTokenSession | null>;
   /** Opens Spotify's consent page in the browser and returns tokens once the user approves. */
   authorize_spotify_with_pkce: (spotify_client_id: string) => Promise<SpotifyTokenResponse>;
@@ -116,7 +120,7 @@ export interface ShelfAppStateOwnerDependencies {
 interface ConnectedSpotifyAccount {
   access_token_session: ShelfSpotifyAccessTokenSession;
   spotify_web_api_client: ShelfSpotifyWebApiClient;
-  /** Null until `GET /me` succeeds. The account counts as connected before that, because its refresh token works. */
+  /** Null until `GET /me` succeeds. The account counts as connected before that, so the shelves show the stored library. */
   spotify_display_name: string | null;
   now_playing_poller: SpotifyNowPlayingPoller;
   /** See `ShelfNowPlayingState.resumable_paused_track`. */
@@ -143,7 +147,7 @@ const NOW_PLAYING_POLL_AFTER_CHANGE_DELAY_MS = 1_000;
 const HOVER_NOW_PLAYING_POLL_REUSE_MS = 2_500;
 /** While a track plays, Shelf checks again this long after the last check whether the track is in Liked Songs. */
 const LIKED_SONGS_RECHECK_INTERVAL_MS = 30_000;
-/** After a `GET /me` that failed with a 5xx or a network error, Shelf tries again this long later. */
+/** After a `GET /me` or a token refresh that failed with a 5xx or a network error, Shelf tries again this long later. */
 const SPOTIFY_CURRENT_USER_RETRY_DELAY_MS = 30_000;
 /** Previous restarts the current track once it has played this long, as the Spotify app does. */
 const PREVIOUS_TRACK_RESTARTS_TRACK_AFTER_MS = 5_000;
@@ -169,10 +173,11 @@ function describe_error(error: unknown): string {
 
 /**
  * Whether a failed `GET /me` can succeed later without a new sign-in: a rate limit, a 5xx or a network error.
+ * The failure can come from `GET /me` or from the token refresh before it.
  * Another HTTP error lasts, for example a 403 for a user who is not on the app's allowlist.
  */
 function is_spotify_current_user_failure_temporary(current_user_error: unknown): boolean {
-  if (current_user_error instanceof SpotifyWebApiError) {
+  if (current_user_error instanceof SpotifyWebApiError || current_user_error instanceof SpotifyTokenRequestError) {
     return current_user_error.http_status === 429 || current_user_error.http_status >= 500;
   }
   return !(current_user_error instanceof SpotifyRefreshTokenRejectedError);
@@ -299,10 +304,8 @@ export class ShelfAppStateOwner {
       }
       this.connected_spotify_account = this.create_connected_spotify_account(access_token_session);
     } catch (start_error) {
-      console.warn("Shelf could not start the Spotify session", start_error);
-      if (start_error instanceof SpotifyRefreshTokenRejectedError) {
-        await this.owner_dependencies.delete_spotify_refresh_token();
-      }
+      // The session start only reads the Keychain. The token refresh runs with the first `GET /me`.
+      console.warn("Shelf could not read the Spotify refresh token from the Keychain", start_error);
       this.connection_status_message = describe_error(start_error);
       return;
     }

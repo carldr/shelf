@@ -24,6 +24,16 @@ export interface SpotifyTokenResponse {
 /** Spotify refused the refresh token, for example because the user removed Shelf's access. */
 export class SpotifyRefreshTokenRejectedError extends Error {}
 
+/** A token request failed with an HTTP error other than a rejected refresh token. A 5xx can succeed later. */
+export class SpotifyTokenRequestError extends Error {
+  constructor(
+    readonly http_status: number,
+    message: string,
+  ) {
+    super(message);
+  }
+}
+
 export function generate_pkce_code_verifier(): string {
   const random_bytes = crypto.getRandomValues(new Uint8Array(64));
   return Array.from(random_bytes, (random_byte) => PKCE_UNRESERVED_CHARACTERS[random_byte % 66]).join("");
@@ -126,7 +136,8 @@ async function request_spotify_tokens(token_request_form: Record<string, string>
   if (token_request_form.grant_type === "refresh_token" && token_error.error === "invalid_grant") {
     throw new SpotifyRefreshTokenRejectedError("Spotify no longer accepts Shelf's saved login. Connect again.");
   }
-  throw new Error(
+  throw new SpotifyTokenRequestError(
+    token_response.status,
     `Spotify token request failed (${token_response.status}): ${token_error.error_description ?? token_error.error ?? "no detail"}`,
   );
 }

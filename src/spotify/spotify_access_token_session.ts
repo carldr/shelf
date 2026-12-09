@@ -19,15 +19,17 @@ export class SpotifyAccessTokenSession {
     private spotify_refresh_token: string,
   ) {}
 
-  /** Returns null when the Keychain holds no refresh token, i.e. Shelf has never connected. */
+  /**
+   * Returns null when the Keychain holds no refresh token, i.e. Shelf has never connected.
+   * It sends no token request. The first `get_access_token` refreshes the token, so the caller sees a network error
+   * or a rejected refresh token on its first Web API request, and can retry that request.
+   */
   static async start_from_keychain(spotify_client_id: string): Promise<SpotifyAccessTokenSession | null> {
     const spotify_refresh_token = await invoke<string | null>("load_spotify_refresh_token");
     if (!spotify_refresh_token) {
       return null;
     }
-    const session = new SpotifyAccessTokenSession(spotify_client_id, spotify_refresh_token);
-    await session.refresh_access_token();
-    return session;
+    return new SpotifyAccessTokenSession(spotify_client_id, spotify_refresh_token);
   }
 
   /** Starts a session from the tokens of a completed authorization and saves the refresh token. */

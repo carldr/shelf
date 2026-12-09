@@ -9,7 +9,7 @@ import {
 import type { SavedAlbumsSyncProgress } from "../library/saved_albums_sync";
 import { describe_spotify_playback_error } from "../spotify/spotify_album_playback";
 import type { SpotifyPlayerState } from "../spotify/spotify_now_playing_poller";
-import { SpotifyRefreshTokenRejectedError } from "../spotify/spotify_pkce_auth";
+import { SpotifyRefreshTokenRejectedError, SpotifyTokenRequestError } from "../spotify/spotify_pkce_auth";
 import {
   describe_spotify_rate_limit,
   SpotifyRateLimitedError,
@@ -1316,6 +1316,38 @@ describe("ShelfAppStateOwner start with a failed GET /me", () => {
     fake_clock.now_ms = rate_limited_until_ms;
     await send_request("shelf_edge", { request_kind: "shelf_window_visibility_changed", shelf_window_visible: true }).handled;
     expect(account_broadcasts(broadcast_events).at(-1)!.spotify_rate_limit_message).toBeNull();
+  });
+
+  it("a_5xx_of_the_token_refresh_before_get_me_keeps_the_account_connected_and_retries_after_30_seconds", async () => {
+    const { owner, send_request, window_events, broadcast_events, timeout_delays, run_pending_timeouts, read_sync_count } =
+      create_owner_with_failing_current_user([
+        new SpotifyTokenRequestError(503, "Spotify token request failed (503): no detail"),
+      ]);
+    await owner.start();
+    await settle_promises();
+    const snapshot = await request_state_snapshot(send_request, window_events);
+    expect(snapshot.account).toMatchObject({ spotify_account_connected: true, connection_status_message: null });
+    expect(snapshot.library.sorted_saved_albums.map((saved_album) => saved_album.spotify_album_id)).toEqual(["album_1"]);
+    expect(timeout_delays).toEqual([30_000]);
+    run_pending_timeouts();
+    await settle_promises();
+    expect(account_broadcasts(broadcast_events).at(-1)!.connected_spotify_display_name).toBe("User One");
+    expect(read_sync_count()).toBe(1);
+  });
+
+  it("a_4xx_of_the_token_refresh_other_than_a_rejected_refresh_token_disconnects_and_keeps_the_refresh_token", async () => {
+    const token_request_error = new SpotifyTokenRequestError(400, "Spotify token request failed (400): invalid_client");
+    const { owner, send_request, window_events, timeout_delays, read_deleted_refresh_token_count } =
+      create_owner_with_failing_current_user([token_request_error]);
+    await owner.start();
+    await settle_promises();
+    const snapshot = await request_state_snapshot(send_request, window_events);
+    expect(snapshot.account).toMatchObject({
+      spotify_account_connected: false,
+      connection_status_message: token_request_error.message,
+    });
+    expect(read_deleted_refresh_token_count()).toBe(0);
+    expect(timeout_delays).toEqual([]);
   });
 
   it("a_rate_limit_block_keeps_its_wait_message_across_a_reconnect_and_a_disconnect", async () => {
