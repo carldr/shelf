@@ -85,6 +85,7 @@ function create_owner_with_fakes(fake_overrides: Partial<ShelfAppStateOwnerDepen
     get_access_token: async () => "access_token",
     refresh_access_token: async () => "access_token",
     disconnect: async () => {},
+    stop_background_refresh: () => {},
   };
   const fake_spotify_web_api_client: ShelfSpotifyWebApiClient = {
     get_json: async <ResponseBody>() => ({ id: "user_1", display_name: "User One" }) as ResponseBody,
@@ -1242,6 +1243,63 @@ describe("ShelfAppStateOwner start with a failed GET /me", () => {
     expect(snapshot.library.album_view_available).toBe(false);
     expect(read_deleted_refresh_token_count()).toBe(1);
     expect(timeout_delays).toEqual([]);
+  });
+
+  it("a_403_at_start_disconnects_shows_the_error_keeps_the_refresh_token_and_does_not_retry", async () => {
+    const forbidden_error = new SpotifyWebApiError(403, null, "Spotify Web API request failed (403): Forbidden");
+    const { owner, send_request, window_events, broadcast_events, timeout_delays, read_deleted_refresh_token_count } =
+      create_owner_with_failing_current_user([forbidden_error]);
+    await owner.start();
+    await settle_promises();
+    const snapshot = await request_state_snapshot(send_request, window_events);
+    expect(snapshot.account).toMatchObject({
+      spotify_account_connected: false,
+      connection_status_message: forbidden_error.message,
+    });
+    expect(snapshot.library.album_view_available).toBe(false);
+    expect(account_broadcasts(broadcast_events).at(-1)!.spotify_account_connected).toBe(false);
+    expect(read_deleted_refresh_token_count()).toBe(0);
+    expect(timeout_delays).toEqual([]);
+  });
+
+  it("a_403_at_connect_makes_connect_fail_with_the_error_and_leaves_the_account_disconnected", async () => {
+    const forbidden_error = new SpotifyWebApiError(403, null, "Spotify Web API request failed (403): Forbidden");
+    let deleted_refresh_token_count = 0;
+    const { owner, send_request, window_events, broadcast_events, timeout_delays } = create_owner_with_fakes(
+      {
+        create_spotify_web_api_client: () =>
+          create_spotify_web_api_client_with_failing_current_user([forbidden_error], { now_ms: NOW_MS }, null)
+            .spotify_web_api_client,
+        authorize_spotify_with_pkce: async () => ({ access_token: "access_token_2", expires_in: 3600, refresh_token: "refresh_token_2" }),
+        delete_spotify_refresh_token: async () => {
+          deleted_refresh_token_count += 1;
+        },
+      },
+      { spotify_client_id: null },
+    );
+    await owner.start();
+    const connect_request = send_request("shelf_popup", { request_kind: "connect_spotify", spotify_client_id: "client_id_1" });
+    await connect_request.handled;
+    const connect_reply = window_events.find(
+      (window_event) => (window_event.payload as ShelfAppStateReply).request_id === connect_request.request_id,
+    )!.payload as ShelfAppStateReply;
+    expect(connect_reply).toMatchObject({ reply_ok: false, reply_error_message: forbidden_error.message });
+    expect(account_broadcasts(broadcast_events).at(-1)).toMatchObject({
+      spotify_account_connected: false,
+      connection_status_message: forbidden_error.message,
+    });
+    expect(deleted_refresh_token_count).toBe(0);
+    expect(timeout_delays).toEqual([]);
+  });
+
+  it("a_5xx_at_start_keeps_the_account_connected_and_retries_after_30_seconds", async () => {
+    const { owner, send_request, window_events, timeout_delays } = create_owner_with_failing_current_user([
+      new SpotifyWebApiError(503, null, "Spotify Web API request failed (503): Service Unavailable"),
+    ]);
+    await owner.start();
+    const snapshot = await request_state_snapshot(send_request, window_events);
+    expect(snapshot.account).toMatchObject({ spotify_account_connected: true, connection_status_message: null });
+    expect(timeout_delays).toEqual([30_000]);
   });
 
   it("a_rate_limit_block_keeps_its_wait_message_across_a_reconnect_and_a_disconnect", async () => {

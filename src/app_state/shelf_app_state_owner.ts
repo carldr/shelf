@@ -57,7 +57,8 @@ import {
 } from "./shelf_app_state_protocol";
 
 /** The parts of `SpotifyAccessTokenSession` that the owner uses. */
-export type ShelfSpotifyAccessTokenSession = SpotifyAccessTokenProvider & Pick<SpotifyAccessTokenSession, "disconnect">;
+export type ShelfSpotifyAccessTokenSession = SpotifyAccessTokenProvider &
+  Pick<SpotifyAccessTokenSession, "disconnect" | "stop_background_refresh">;
 
 /** The parts of `SpotifyWebApiClient` that the owner and the functions it calls use. */
 export type ShelfSpotifyWebApiClient = Pick<
@@ -142,7 +143,7 @@ const NOW_PLAYING_POLL_AFTER_CHANGE_DELAY_MS = 1_000;
 const HOVER_NOW_PLAYING_POLL_REUSE_MS = 2_500;
 /** While a track plays, Shelf checks again this long after the last check whether the track is in Liked Songs. */
 const LIKED_SONGS_RECHECK_INTERVAL_MS = 30_000;
-/** After a `GET /me` that failed for a reason other than a rate limit, Shelf tries again this long later. */
+/** After a `GET /me` that failed with a 5xx or a network error, Shelf tries again this long later. */
 const SPOTIFY_CURRENT_USER_RETRY_DELAY_MS = 30_000;
 /** Previous restarts the current track once it has played this long, as the Spotify app does. */
 const PREVIOUS_TRACK_RESTARTS_TRACK_AFTER_MS = 5_000;
@@ -164,6 +165,17 @@ const DEMO_LIBRARY_STATUS_TEXT = "Demo library. Connect Spotify in Settings to s
 
 function describe_error(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
+}
+
+/**
+ * Whether a failed `GET /me` can succeed later without a new sign-in: a rate limit, a 5xx or a network error.
+ * Another HTTP error lasts, for example a 403 for a user who is not on the app's allowlist.
+ */
+function is_spotify_current_user_failure_temporary(current_user_error: unknown): boolean {
+  if (current_user_error instanceof SpotifyWebApiError) {
+    return current_user_error.http_status === 429 || current_user_error.http_status >= 500;
+  }
+  return !(current_user_error instanceof SpotifyRefreshTokenRejectedError);
 }
 
 /** The resumable paused track for `now_playing_track` at `track_progress_ms`. */
@@ -294,12 +306,13 @@ export class ShelfAppStateOwner {
     }
     this.saved_albums_library = await this.owner_dependencies.load_saved_albums_library();
     // The sync waits for `GET /me`, so that it sends no request while Spotify's rate limit blocks Shelf.
+    // A lasting failure of `GET /me` shows its error on the connection view, so the throw needs no handling here.
     await this.read_spotify_display_name_until_read(this.connected_spotify_account, () => {
       if (is_saved_albums_library_stale(this.saved_albums_library, this.owner_dependencies.now_ms())) {
         // At start it runs before the shelf shows, so the shelf opens behind the sync spinner.
         void this.sync_library();
       }
-    });
+    }).catch(() => {});
   }
 
   private async answer_request(request: ShelfAppStateRequest): Promise<unknown> {
@@ -619,8 +632,9 @@ export class ShelfAppStateOwner {
 
   /**
    * Reads the display name with `GET /me`, then calls `on_display_name_read` and broadcasts the account state.
-   * A rejected refresh token disconnects the account. After any other failure, the account stays connected,
-   * and the owner tries again when the rate-limit block ends, or 30 s later. It stops when the account is no longer current.
+   * After a rate limit, a 5xx or a network error, the account stays connected, and the owner tries again
+   * when the rate-limit block ends, or 30 s later. It stops when the account is no longer current.
+   * After any other failure, it disconnects the account, shows the error, and throws it.
    */
   private async read_spotify_display_name_until_read(
     connected_spotify_account: ConnectedSpotifyAccount,
@@ -637,16 +651,18 @@ export class ShelfAppStateOwner {
         return;
       }
       console.warn("Shelf could not read the Spotify account with GET /me", current_user_error);
-      if (current_user_error instanceof SpotifyRefreshTokenRejectedError) {
-        await this.disconnect_spotify_account_after_refresh_token_rejection(current_user_error);
-        return;
+      if (!is_spotify_current_user_failure_temporary(current_user_error)) {
+        await this.disconnect_spotify_account_after_lasting_failure(connected_spotify_account, current_user_error);
+        throw current_user_error;
       }
       const retry_delay_ms =
         current_user_error instanceof SpotifyRateLimitedError
           ? Math.max(current_user_error.rate_limited_until_ms - this.owner_dependencies.now_ms(), 0)
           : SPOTIFY_CURRENT_USER_RETRY_DELAY_MS;
       this.owner_dependencies.set_timeout(
-        () => void this.read_spotify_display_name_until_read(connected_spotify_account, on_display_name_read),
+        () =>
+          // A lasting failure of the retry already shows its error, so the throw needs no handling here.
+          void this.read_spotify_display_name_until_read(connected_spotify_account, on_display_name_read).catch(() => {}),
         retry_delay_ms,
       );
       this.update_spotify_rate_limit_message_and_broadcast_change();
@@ -661,11 +677,20 @@ export class ShelfAppStateOwner {
     this.broadcast_account_state();
   }
 
-  /** Deletes the refresh token that Spotify rejected, and shows the connection view with the error. */
-  private async disconnect_spotify_account_after_refresh_token_rejection(rejection_error: unknown): Promise<void> {
-    await this.owner_dependencies.delete_spotify_refresh_token();
+  /**
+   * Shows the connection view with the error. Only a rejected refresh token deletes the Keychain item.
+   * After another error, the next start tries the stored refresh token again.
+   */
+  private async disconnect_spotify_account_after_lasting_failure(
+    connected_spotify_account: ConnectedSpotifyAccount,
+    failure_error: unknown,
+  ): Promise<void> {
+    connected_spotify_account.access_token_session.stop_background_refresh();
+    if (failure_error instanceof SpotifyRefreshTokenRejectedError) {
+      await this.owner_dependencies.delete_spotify_refresh_token();
+    }
     this.connected_spotify_account = null;
-    this.connection_status_message = describe_error(rejection_error);
+    this.connection_status_message = describe_error(failure_error);
     this.update_spotify_rate_limit_message();
     this.update_now_playing_poll_interval();
     this.update_now_playing_guest_album_and_broadcast_change();

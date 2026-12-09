@@ -68,9 +68,14 @@ export class SpotifyAccessTokenSession {
     return this.pending_refresh;
   }
 
+  /** Stops the background refresh. The refresh token stays in the Keychain. */
+  stop_background_refresh(): void {
+    clearTimeout(this.background_refresh_timer);
+  }
+
   /** Stops the background refresh and removes the refresh token from the Keychain. */
   async disconnect(): Promise<void> {
-    clearTimeout(this.background_refresh_timer);
+    this.stop_background_refresh();
     await invoke("delete_spotify_refresh_token");
   }
 
