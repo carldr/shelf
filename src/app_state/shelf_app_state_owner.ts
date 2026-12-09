@@ -114,7 +114,8 @@ export interface ShelfAppStateOwnerDependencies {
   spotify_web_api_rate_limit_gate: Pick<SpotifyWebApiRateLimitGate, "get_rate_limited_until_ms" | "get_rate_limit_block">;
   set_interval: (callback: () => void, interval_ms: number) => ReturnType<typeof setInterval>;
   clear_interval: (interval_handle: ReturnType<typeof setInterval>) => void;
-  set_timeout: (callback: () => void, delay_ms: number) => void;
+  set_timeout: (callback: () => void, delay_ms: number) => ReturnType<typeof setTimeout>;
+  clear_timeout: (timeout_handle: ReturnType<typeof setTimeout>) => void;
 }
 
 interface ConnectedSpotifyAccount {
@@ -221,6 +222,11 @@ export class ShelfAppStateOwner {
   private connection_status_message: string | null = null;
   /** The rate-limit block of the last account broadcast. A block with another end or reason is broadcast. */
   private broadcast_spotify_rate_limit_block: SpotifyRateLimitBlock | null = null;
+  /** The timeout at the end of the broadcast rate-limit block. It broadcasts the state without the block. */
+  private spotify_rate_limit_block_end_timeout: {
+    rate_limited_until_ms: number;
+    timeout_handle: ReturnType<typeof setTimeout>;
+  } | null = null;
   private library_sync_in_progress = false;
   /** A sync request that arrived during a sync. One more sync runs when the current one ends. */
   private library_sync_requested_during_sync = false;
@@ -474,6 +480,31 @@ export class ShelfAppStateOwner {
     }
   }
 
+  /**
+   * Starts one timeout for the end of the broadcast block, so the shelves stop showing it at that time
+   * without a request or a poll. A block with a new end replaces the timeout. No block stops it.
+   */
+  private start_spotify_rate_limit_block_end_timeout(spotify_rate_limit_block: SpotifyRateLimitBlock | null): void {
+    if (this.spotify_rate_limit_block_end_timeout?.rate_limited_until_ms === spotify_rate_limit_block?.rate_limited_until_ms) {
+      return;
+    }
+    if (this.spotify_rate_limit_block_end_timeout) {
+      this.owner_dependencies.clear_timeout(this.spotify_rate_limit_block_end_timeout.timeout_handle);
+      this.spotify_rate_limit_block_end_timeout = null;
+    }
+    if (!spotify_rate_limit_block) {
+      return;
+    }
+    const { rate_limited_until_ms } = spotify_rate_limit_block;
+    const timeout_handle = this.owner_dependencies.set_timeout(() => {
+      this.spotify_rate_limit_block_end_timeout = null;
+      this.broadcast_account_state_if_spotify_rate_limit_block_changed();
+      // A timer that runs a little early finds the block still there. Then a new timeout waits for the rest.
+      this.start_spotify_rate_limit_block_end_timeout(this.broadcast_spotify_rate_limit_block);
+    }, Math.max(rate_limited_until_ms - this.owner_dependencies.now_ms(), 0));
+    this.spotify_rate_limit_block_end_timeout = { rate_limited_until_ms, timeout_handle };
+  }
+
   private broadcast_every_state(): void {
     // `app_settings` is unset only when loading the settings failed; then there is no state to send.
     if (!this.app_settings) {
@@ -500,6 +531,7 @@ export class ShelfAppStateOwner {
   private broadcast_account_state(): void {
     const account_state = this.account_state();
     this.broadcast_spotify_rate_limit_block = account_state.spotify_rate_limit_block;
+    this.start_spotify_rate_limit_block_end_timeout(account_state.spotify_rate_limit_block);
     this.broadcast_state_event(SHELF_ACCOUNT_STATE_CHANGED_EVENT, account_state);
   }
 

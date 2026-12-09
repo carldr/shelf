@@ -86,7 +86,8 @@ const shelf_app_state_owner = new ShelfAppStateOwner({
   spotify_web_api_rate_limit_gate,
   set_interval: (callback, interval_ms) => setInterval(callback, interval_ms),
   clear_interval: (interval_handle) => clearInterval(interval_handle),
-  set_timeout: (callback, delay_ms) => void setTimeout(callback, delay_ms),
+  set_timeout: (callback, delay_ms) => setTimeout(callback, delay_ms),
+  clear_timeout: (timeout_handle) => clearTimeout(timeout_handle),
 });
 
 /**

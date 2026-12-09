@@ -78,8 +78,9 @@ function create_owner_with_fakes(fake_overrides: Partial<ShelfAppStateOwnerDepen
   const interval_callbacks = new Map<number, () => void>();
   const timeout_delays: number[] = [];
   /** The timeouts that did not run yet. Tests run them with `run_pending_timeouts`. */
-  const pending_timeouts: { callback: () => void; delay_ms: number }[] = [];
+  const pending_timeouts: { callback: () => void; delay_ms: number; timeout_handle: number }[] = [];
   let next_interval_handle = 1;
+  let next_timeout_handle = 1;
   const call_counts = { start_access_token_session_from_keychain: 0, create_spotify_web_api_client: 0 };
   const fake_access_token_session: ShelfSpotifyAccessTokenSession = {
     get_access_token: async () => "access_token",
@@ -141,7 +142,17 @@ function create_owner_with_fakes(fake_overrides: Partial<ShelfAppStateOwnerDepen
     },
     set_timeout: (callback, delay_ms) => {
       timeout_delays.push(delay_ms);
-      pending_timeouts.push({ callback, delay_ms });
+      const timeout_handle = next_timeout_handle++;
+      pending_timeouts.push({ callback, delay_ms, timeout_handle });
+      return timeout_handle as unknown as ReturnType<typeof setTimeout>;
+    },
+    clear_timeout: (timeout_handle) => {
+      const pending_timeout_index = pending_timeouts.findIndex(
+        (pending_timeout) => pending_timeout.timeout_handle === (timeout_handle as unknown as number),
+      );
+      if (pending_timeout_index >= 0) {
+        pending_timeouts.splice(pending_timeout_index, 1);
+      }
     },
     ...fake_overrides,
   };
@@ -1202,7 +1213,8 @@ describe("ShelfAppStateOwner start with a failed GET /me", () => {
     expect(snapshot.library.album_view_available).toBe(true);
     expect(snapshot.library.sorted_saved_albums.map((saved_album) => saved_album.spotify_album_id)).toEqual(["album_1"]);
     expect(read_sync_count()).toBe(0);
-    expect(timeout_delays).toEqual([3_600_000]);
+    // The retry of GET /me, and the end of the broadcast block.
+    expect(timeout_delays).toEqual([3_600_000, 3_600_000]);
 
     fake_clock.now_ms = rate_limited_until_ms;
     run_pending_timeouts();
@@ -1398,6 +1410,53 @@ describe("ShelfAppStateOwner start with a failed GET /me", () => {
     });
     const snapshot = await request_state_snapshot(send_request, window_events);
     expect(snapshot.account.spotify_account_connected).toBe(true);
+  });
+
+  /** An owner in demo mode whose gate reports `spotify_rate_limit_block` until the fake clock reaches its end. */
+  function create_demo_mode_owner_with_rate_limit_block(spotify_rate_limit_block: SpotifyRateLimitBlock) {
+    const fake_clock = { now_ms: NOW_MS };
+    const fake_rate_limit = { spotify_rate_limit_block };
+    const owner_with_fakes = create_owner_with_fakes(
+      {
+        now_ms: () => fake_clock.now_ms,
+        spotify_web_api_rate_limit_gate: create_fake_spotify_web_api_rate_limit_gate(() =>
+          fake_rate_limit.spotify_rate_limit_block.rate_limited_until_ms > fake_clock.now_ms
+            ? fake_rate_limit.spotify_rate_limit_block
+            : null,
+        ),
+      },
+      { demo_mode_enabled: true },
+    );
+    return { ...owner_with_fakes, fake_clock, fake_rate_limit };
+  }
+
+  it("a_rate_limit_block_in_demo_mode_clears_at_its_end_without_a_request_or_a_poll", async () => {
+    const { owner, broadcast_events, fake_clock, run_pending_timeouts } = create_demo_mode_owner_with_rate_limit_block({
+      rate_limited_until_ms: NOW_MS + 300_000,
+      quota_exceeded: false,
+    });
+    await owner.start();
+    expect(account_broadcasts(broadcast_events).at(-1)!.spotify_rate_limit_block).not.toBeNull();
+    fake_clock.now_ms = NOW_MS + 300_000;
+    run_pending_timeouts();
+    expect(account_broadcasts(broadcast_events).at(-1)!.spotify_rate_limit_block).toBeNull();
+  });
+
+  it("a_rate_limit_block_extended_by_a_second_429_clears_at_the_later_end", async () => {
+    const { owner, send_request, broadcast_events, fake_clock, fake_rate_limit, run_pending_timeouts } =
+      create_demo_mode_owner_with_rate_limit_block({ rate_limited_until_ms: NOW_MS + 60_000, quota_exceeded: false });
+    await owner.start();
+    fake_rate_limit.spotify_rate_limit_block = { rate_limited_until_ms: NOW_MS + 120_000, quota_exceeded: false };
+    await send_request("shelf_popup", { request_kind: "get_state_snapshot" }).handled;
+    fake_clock.now_ms = NOW_MS + 60_000;
+    run_pending_timeouts();
+    expect(account_broadcasts(broadcast_events).at(-1)!.spotify_rate_limit_block).toEqual({
+      rate_limited_until_ms: NOW_MS + 120_000,
+      quota_exceeded: false,
+    });
+    fake_clock.now_ms = NOW_MS + 120_000;
+    run_pending_timeouts();
+    expect(account_broadcasts(broadcast_events).at(-1)!.spotify_rate_limit_block).toBeNull();
   });
 
   it("broadcasts_the_account_state_only_when_the_end_or_the_reason_of_the_rate_limit_block_changes", async () => {
