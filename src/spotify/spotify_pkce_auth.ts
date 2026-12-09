@@ -162,7 +162,7 @@ async function request_spotify_tokens(
   if (token_response.status === 429) {
     const retry_after_header = token_response.headers.get("Retry-After");
     console.warn(`Spotify rate limit (429) on POST ${SPOTIFY_TOKEN_URL}: Retry-After ${retry_after_header ?? "missing"} s`);
-    throw new SpotifyRateLimitedError(spotify_web_api_rate_limit_gate.record_rate_limit_block(retry_after_header));
+    throw new SpotifyRateLimitedError(spotify_web_api_rate_limit_gate.record_rate_limit_block(retry_after_header, null));
   }
   const token_error = (await token_response.json().catch(() => ({}))) as {
     error?: string;

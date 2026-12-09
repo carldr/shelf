@@ -119,7 +119,7 @@ describe("refresh_spotify_access_token", () => {
   it("sends_no_token_request_while_a_long_block_lasts", async () => {
     const { token_request_dependencies, spotify_web_api_rate_limit_gate, sent_token_request_urls } =
       create_token_request_dependencies_with_responses([]);
-    spotify_web_api_rate_limit_gate.record_rate_limit_block("3600");
+    spotify_web_api_rate_limit_gate.record_rate_limit_block("3600", null);
     await expect(
       refresh_spotify_access_token("client_id_1", "refresh_token_1", token_request_dependencies),
     ).rejects.toMatchObject({ rate_limited_until_ms: TOKEN_TEST_START_MS + 3_600_000 });
@@ -131,7 +131,7 @@ describe("refresh_spotify_access_token", () => {
       create_token_request_dependencies_with_responses([
         new Response(JSON.stringify({ access_token: "access_token_2", expires_in: 3600 }), { status: 200 }),
       ]);
-    spotify_web_api_rate_limit_gate.record_rate_limit_block("5");
+    spotify_web_api_rate_limit_gate.record_rate_limit_block("5", null);
     await expect(
       refresh_spotify_access_token("client_id_1", "refresh_token_1", token_request_dependencies),
     ).resolves.toMatchObject({ access_token: "access_token_2" });

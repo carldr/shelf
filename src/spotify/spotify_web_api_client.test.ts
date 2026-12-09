@@ -240,6 +240,44 @@ describe("SpotifyWebApiClient", () => {
   });
 });
 
+describe("SpotifyWebApiRateLimitGate", () => {
+  it("get_rate_limit_block_reports_the_reason_of_the_429_that_set_the_latest_end", () => {
+    let fake_now_ms = START_MS;
+    const spotify_web_api_rate_limit_gate = new SpotifyWebApiRateLimitGate(() => fake_now_ms);
+    expect(spotify_web_api_rate_limit_gate.get_rate_limit_block()).toBeNull();
+    spotify_web_api_rate_limit_gate.record_rate_limit_block("3600", "QUOTA_EXCEEDED");
+    expect(spotify_web_api_rate_limit_gate.get_rate_limit_block()).toEqual({
+      rate_limited_until_ms: START_MS + 3_600_000,
+      quota_exceeded: true,
+    });
+    // A plain 429 that ends earlier does not change the block or its reason.
+    spotify_web_api_rate_limit_gate.record_rate_limit_block("60", null);
+    expect(spotify_web_api_rate_limit_gate.get_rate_limit_block()).toEqual({
+      rate_limited_until_ms: START_MS + 3_600_000,
+      quota_exceeded: true,
+    });
+    // A plain 429 that ends later sets the end and its reason.
+    spotify_web_api_rate_limit_gate.record_rate_limit_block("7200", null);
+    expect(spotify_web_api_rate_limit_gate.get_rate_limit_block()).toEqual({
+      rate_limited_until_ms: START_MS + 7_200_000,
+      quota_exceeded: false,
+    });
+    fake_now_ms = START_MS + 7_200_000;
+    expect(spotify_web_api_rate_limit_gate.get_rate_limit_block()).toBeNull();
+  });
+
+  it("a_QUOTA_EXCEEDED_429_from_a_request_marks_the_block_as_quota_exceeded", async () => {
+    const { spotify_web_api_client, spotify_web_api_rate_limit_gate } = create_client_with_responses([
+      rate_limit_response(3600, "QUOTA_EXCEEDED"),
+    ]);
+    await expect(spotify_web_api_client.get_json("/me")).rejects.toBeInstanceOf(SpotifyRateLimitedError);
+    expect(spotify_web_api_rate_limit_gate.get_rate_limit_block()).toEqual({
+      rate_limited_until_ms: START_MS + 3_600_000,
+      quota_exceeded: true,
+    });
+  });
+});
+
 describe("describe_spotify_rate_limit", () => {
   it("names_the_local_time_rounded_up_to_the_minute", () => {
     const rate_limited_until = new Date(2026, 11, 9, 14, 31, 20);
