@@ -134,6 +134,8 @@ const NOW_PLAYING_POLL_AFTER_CHANGE_DELAY_MS = 1_000;
 
 /** A poll that the pointer on the tray icon starts serves a showing within this time, and blocks another such poll. */
 const HOVER_NOW_PLAYING_POLL_REUSE_MS = 2_500;
+/** While a track plays, Shelf checks again this long after the last check whether the track is in Liked Songs. */
+const LIKED_SONGS_RECHECK_INTERVAL_MS = 30_000;
 /** Previous restarts the current track once it has played this long, as the Spotify app does. */
 const PREVIOUS_TRACK_RESTARTS_TRACK_AFTER_MS = 5_000;
 
@@ -198,6 +200,8 @@ export class ShelfAppStateOwner {
   private now_playing_guest_album: GuestAlbum | null = null;
   /** The Liked Songs state of the last track that Shelf checked. It counts only while that track is current. */
   private track_liked_songs_state: SpotifyTrackLikedSongsState | null = null;
+  /** The track of the last Liked Songs check that Shelf started, and when it started. */
+  private last_liked_songs_check: { spotify_track_uri: string; checked_at_ms: number } | null = null;
   /** Counts the likes and unlikes that completed. A check that started before one of them drops its answer. */
   private completed_liked_songs_change_count = 0;
   /** The last poll that the pointer on the tray icon started, and when. */
@@ -829,30 +833,53 @@ export class ShelfAppStateOwner {
   }
 
   /**
-   * The interval poll. It also checks Liked Songs, so that a like made in another app reaches the shelves.
-   * A poll that reports a change skips the check, because the change handler checks already.
+   * The interval poll. It also checks Liked Songs every 30 s while a track plays,
+   * so that a like made in another app reaches the shelves.
    */
   private async poll_now_playing_and_check_liked_songs(): Promise<void> {
     const now_playing_poller = this.connected_spotify_account?.now_playing_poller;
     if (!now_playing_poller) {
       return;
     }
-    const reported_track_before_poll = now_playing_poller.last_now_playing_track;
     await now_playing_poller.poll_now();
-    // The poller keeps a new object for each report, so the same object means no change was reported.
-    if (now_playing_poller.last_now_playing_track === reported_track_before_poll) {
-      await this.check_now_playing_track_in_liked_songs();
-    }
+    this.check_now_playing_track_in_liked_songs_when_due();
   }
 
   /**
-   * Broadcasts the new track and the guest album at once, with the Liked Songs state unknown if it is a new track,
-   * then checks that state.
+   * Broadcasts the new track and the guest album at once, with the Liked Songs state unknown if it is a new track.
+   * It then checks that state if the track is new and plays.
    */
   private handle_now_playing_track_change(): void {
     this.update_resumable_paused_track();
     this.update_now_playing_guest_album();
     this.broadcast_now_playing_state();
+    this.check_now_playing_track_in_liked_songs_when_due();
+  }
+
+  /**
+   * Checks Liked Songs for a playing track that Shelf did not check yet, or that it checked 30 s ago or more.
+   * A paused track, no track, or a rate-limit block gets no check, and the heart keeps its last state.
+   * So a pause, a resume or a seek of the same track within 30 s does not check again.
+   */
+  private check_now_playing_track_in_liked_songs_when_due(): void {
+    const connected_spotify_account = this.connected_spotify_account;
+    const now_playing_track = connected_spotify_account?.now_playing_poller.last_now_playing_track;
+    if (
+      !connected_spotify_account ||
+      !now_playing_track?.is_playing ||
+      connected_spotify_account.spotify_web_api_client.get_rate_limited_until_ms() !== null
+    ) {
+      return;
+    }
+    const now_ms = this.owner_dependencies.now_ms();
+    const last_liked_songs_check = this.last_liked_songs_check;
+    if (
+      last_liked_songs_check?.spotify_track_uri === now_playing_track.spotify_track_uri &&
+      now_ms - last_liked_songs_check.checked_at_ms < LIKED_SONGS_RECHECK_INTERVAL_MS
+    ) {
+      return;
+    }
+    this.last_liked_songs_check = { spotify_track_uri: now_playing_track.spotify_track_uri, checked_at_ms: now_ms };
     void this.check_now_playing_track_in_liked_songs();
   }
 

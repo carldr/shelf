@@ -171,6 +171,7 @@ pnpm tauri dev
 
 The first `pnpm tauri dev` compiles every Rust crate, so it takes a few minutes.
 Shelf appears as an icon in the menu bar, not in the Dock.
+Quit the installed Shelf while `pnpm tauri dev` runs, because both use the same Spotify app and share its rate limit.
 
 | Command | What it does |
 |---|---|
@@ -189,7 +190,7 @@ Shelf appears as an icon in the menu bar, not in the Dock.
 3. **Cover cache.** Shelf downloads each cover once. It asks Spotify's image server for the 2000 px version, and falls back to the 640 px version that the Web API lists. The Rust side then decodes each new cover once, writes a 256 px thumbnail, and samples the dominant colour for the spine. Shelf caches the cover of a playing album that is not in your library in the same way, and keeps it until the first sync after the album stops. While a sync runs, a spinner covers the shelf.
 4. **The shelf.** PixiJS draws the shelf with WebGL. Only the albums on screen have display objects, so a library of 1,000 albums scrolls at 60 frames per second. An opening album shows its thumbnail at once. When an album stays in the middle for 100 ms, its full cover loads and fades in over the thumbnail.
 5. **Playing.** A click sends `PUT /me/player/play` with the album. Shelf picks the active Spotify device, or else the Spotify app on this Mac. If neither is available, Shelf opens the album in Spotify, waits for this Mac to appear as a device, and then plays.
-6. **Now playing.** While the popup shelf is open, or the XENEON EDGE is attached and awake, Shelf reads `GET /me/player` every 5 seconds. Shelf also checks with `GET /me/library/contains` whether the track is in your Liked Songs, so a like made in another app reaches the shelf within 5 seconds. It stops when neither shelf shows.
+6. **Now playing.** While the popup shelf is open, or the XENEON EDGE is attached and awake, Shelf reads `GET /me/player` every 5 seconds. Shelf also reads it 1 second after a Shelf command, when the popup opens, and when the pointer moves over the menu bar icon. Shelf checks with `GET /me/library/contains` whether the track is in your Liked Songs when a new track starts, and again every 30 seconds while it plays. While the track is paused, Shelf does not check, and the heart keeps its last state. So a like made in another app reaches the shelf within 35 seconds. The poll stops when neither shelf shows. After a 429, Shelf sends no request until the time in Spotify's `Retry-After` ends.
 7. **One app state, two shelves.** A hidden window, `shelf_app_state`, holds the Spotify session, the library, sync and the now-playing poll. The popup shelf and the Edge shelf each draw their own shelf and send their clicks to it. So both shelves show the same library, and only one copy refreshes the Spotify token.
 8. **Touch on the XENEON EDGE.** macOS treats the Edge's touchscreen as a mouse and moves the pointer on the main display. Shelf takes the touch controller over exclusively, reads each finger's position itself, and sends it only to the Edge shelf. The pointer does not move, and the app you type in keeps the keyboard.
 9. **Drawing only on change.** Both shelves stop drawing when nothing on them moves, so the Edge shelf uses almost no GPU while you are not using it.

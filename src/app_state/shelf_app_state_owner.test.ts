@@ -356,19 +356,68 @@ describe("ShelfAppStateOwner", () => {
     ]);
   });
 
-  it("interval_poll_checks_the_liked_state_once", async () => {
+  it("liked_songs_check_runs_on_a_new_playing_track_then_every_30_seconds_and_never_while_paused_or_without_a_track", async () => {
+    const fake_clock = { now_ms: NOW_MS };
+    const fake_player = { player_state: null as SpotifyPlayerState | null };
     const fake_client = create_spotify_web_api_client_with_player([false]);
+    fake_client.spotify_web_api_client.get_json_or_null = async <ResponseBody>() => fake_player.player_state as ResponseBody;
     const { owner, send_request, tick_intervals } = create_owner_with_fakes({
+      load_saved_albums_library: async () => create_fresh_saved_albums_library([create_saved_album("a1", "2024-01-01T00:00:00Z")]),
       create_spotify_web_api_client: () => fake_client.spotify_web_api_client,
+      now_ms: () => fake_clock.now_ms,
     });
     await owner.start();
     await send_request("shelf_popup", { request_kind: "shelf_window_visibility_changed", shelf_window_visible: true })
       .handled;
-    await send_request("shelf_popup", { request_kind: "poll_now_playing" }).handled;
-    await settle_promises();
-    fake_client.contains_request_paths.length = 0;
-    tick_intervals();
-    await settle_promises();
+    const liked_songs_checks: string[] = [];
+    // 5 minutes of 5 s ticks: t1 plays for 1 minute, pauses for 2 minutes, no track for 1 minute, then t2 plays.
+    for (let elapsed_seconds = 0; elapsed_seconds < 300; elapsed_seconds += 5) {
+      fake_clock.now_ms = NOW_MS + elapsed_seconds * 1000;
+      if (elapsed_seconds < 60) {
+        fake_player.player_state = create_player_state_of_track("t1", true, elapsed_seconds * 1000);
+      } else if (elapsed_seconds < 180) {
+        fake_player.player_state = create_player_state_of_track("t1", false, 60_000);
+      } else if (elapsed_seconds < 240) {
+        fake_player.player_state = null;
+      } else {
+        fake_player.player_state = create_player_state_of_track("t2", true, (elapsed_seconds - 240) * 1000);
+      }
+      const check_count_before_tick = fake_client.contains_request_paths.length;
+      tick_intervals();
+      await settle_promises();
+      for (const contains_request_path of fake_client.contains_request_paths.slice(check_count_before_tick)) {
+        liked_songs_checks.push(`${elapsed_seconds} s ${decodeURIComponent(contains_request_path.split("uris=")[1])}`);
+      }
+    }
+    expect(liked_songs_checks).toEqual([
+      "0 s spotify:track:t1",
+      "30 s spotify:track:t1",
+      "240 s spotify:track:t2",
+      "270 s spotify:track:t2",
+    ]);
+  });
+
+  it("pause_resume_and_seek_of_the_same_track_within_30_seconds_do_not_check_liked_songs_again", async () => {
+    const fake_clock = { now_ms: NOW_MS };
+    const fake_player = { player_state: create_player_state_of_track("t1", true, 0) };
+    const fake_client = create_spotify_web_api_client_with_player([false]);
+    fake_client.spotify_web_api_client.get_json_or_null = async <ResponseBody>() => fake_player.player_state as ResponseBody;
+    const { owner, send_request } = create_owner_with_fakes({
+      load_saved_albums_library: async () => create_fresh_saved_albums_library([create_saved_album("a1", "2024-01-01T00:00:00Z")]),
+      create_spotify_web_api_client: () => fake_client.spotify_web_api_client,
+      now_ms: () => fake_clock.now_ms,
+    });
+    await owner.start();
+    const poll_at = async (elapsed_seconds: number, spotify_player_state: SpotifyPlayerState) => {
+      fake_clock.now_ms = NOW_MS + elapsed_seconds * 1000;
+      fake_player.player_state = spotify_player_state;
+      await send_request("shelf_popup", { request_kind: "poll_now_playing" }).handled;
+      await settle_promises();
+    };
+    await poll_at(0, create_player_state_of_track("t1", true, 0));
+    await poll_at(5, create_player_state_of_track("t1", false, 5_000));
+    await poll_at(10, create_player_state_of_track("t1", true, 5_000));
+    await poll_at(15, create_player_state_of_track("t1", true, 120_000));
     expect(fake_client.contains_request_paths).toEqual(["/me/library/contains?uris=spotify%3Atrack%3At1"]);
   });
 
@@ -1140,6 +1189,20 @@ const PLAYER_STATE_WITH_TRACK_T1: SpotifyPlayerState = {
 };
 
 const LIBRARY_ALBUM = create_saved_album("library_album", "2026-01-01T00:00:00Z");
+
+/** GET /me/player has track `spotify_track_id` of album a1, playing or paused, `progress_ms` into the track. */
+function create_player_state_of_track(spotify_track_id: string, is_playing: boolean, progress_ms: number): SpotifyPlayerState {
+  return {
+    is_playing,
+    progress_ms,
+    item: {
+      ...PLAYER_STATE_WITH_TRACK_T1.item!,
+      id: spotify_track_id,
+      uri: `spotify:track:${spotify_track_id}`,
+      name: `Track ${spotify_track_id}`,
+    },
+  };
+}
 
 /** GET /me/player plays track t1 of the album `spotify_album_id`. */
 function create_player_state_of_album(spotify_album_id: string): SpotifyPlayerState {
