@@ -1350,6 +1350,27 @@ describe("ShelfAppStateOwner start with a failed GET /me", () => {
     expect(timeout_delays).toEqual([]);
   });
 
+  it("sends_no_now_playing_poll_until_the_first_get_me_succeeds", async () => {
+    const { owner, send_request, active_interval_handles, tick_intervals, run_pending_timeouts, fake_client } =
+      create_owner_with_failing_current_user([new TypeError("Load failed")]);
+    await owner.start();
+    await settle_promises();
+    await send_request("shelf_edge", { request_kind: "shelf_window_visibility_changed", shelf_window_visible: true }).handled;
+    expect(active_interval_handles.size).toBe(0);
+    await send_request("shelf_edge", { request_kind: "poll_now_playing" }).handled;
+    await owner.handle_tray_icon_hovered();
+    await send_request("shelf_edge", { request_kind: "pause_playback" }).handled;
+    run_pending_timeouts();
+    await settle_promises();
+    // The pause went through, and the retry of GET /me ran. Its delayed poll ran before GET /me succeeded.
+    expect(fake_client.read_other_request_count()).toBe(0);
+    expect(fake_client.read_current_user_request_count()).toBe(2);
+    expect(active_interval_handles.size).toBe(1);
+    tick_intervals();
+    await settle_promises();
+    expect(fake_client.read_other_request_count()).toBe(1);
+  });
+
   it("a_rate_limit_block_keeps_its_wait_message_across_a_reconnect_and_a_disconnect", async () => {
     const rate_limited_until_ms = NOW_MS + 3_600_000;
     const { owner, send_request, broadcast_events } = create_owner_with_fakes({
@@ -1448,23 +1469,34 @@ function create_spotify_web_api_client_with_failing_current_user(
   rate_limited_until_ms: number | null,
 ) {
   let current_user_request_count = 0;
+  /** Every request but `GET /me`: player reads and Liked Songs or library checks. */
+  let other_request_count = 0;
   const spotify_web_api_client: ShelfSpotifyWebApiClient = {
     get_json: async <ResponseBody>(path: string) => {
-      if (path === "/me") {
-        current_user_request_count += 1;
-        const current_user_error = current_user_errors.shift();
-        if (current_user_error) {
-          throw current_user_error;
-        }
+      if (path !== "/me") {
+        other_request_count += 1;
+        return [false] as ResponseBody;
+      }
+      current_user_request_count += 1;
+      const current_user_error = current_user_errors.shift();
+      if (current_user_error) {
+        throw current_user_error;
       }
       return { id: "user_1", display_name: "User One" } as ResponseBody;
     },
-    get_json_or_null: async () => null,
+    get_json_or_null: async () => {
+      other_request_count += 1;
+      return null;
+    },
     get_rate_limited_until_ms: () =>
       rate_limited_until_ms !== null && rate_limited_until_ms > fake_clock.now_ms ? rate_limited_until_ms : null,
     send_request: async () => new Response(null, { status: 204 }),
   };
-  return { spotify_web_api_client, read_current_user_request_count: () => current_user_request_count };
+  return {
+    spotify_web_api_client,
+    read_current_user_request_count: () => current_user_request_count,
+    read_other_request_count: () => other_request_count,
+  };
 }
 
 /** Sends `get_state_snapshot` and returns the snapshot of the reply. */

@@ -59,6 +59,24 @@ export class SpotifyWebApiRateLimitGate {
     this.rate_limited_until_ms = Math.max(this.rate_limited_until_ms, this.now_ms() + block_ms);
     return this.rate_limited_until_ms;
   }
+
+  /**
+   * Waits until the rate-limit block ends, if it ends within `SPOTIFY_RATE_LIMIT_LONGEST_WAIT_MS`.
+   * It throws `SpotifyRateLimitedError` for a longer block. A 429 of another request during the wait can extend the block.
+   */
+  async wait_for_rate_limit_block_end(wait_milliseconds: (milliseconds: number) => Promise<void>): Promise<void> {
+    for (;;) {
+      const rate_limited_until_ms = this.get_rate_limited_until_ms();
+      if (rate_limited_until_ms === null) {
+        return;
+      }
+      const remaining_block_ms = rate_limited_until_ms - this.now_ms();
+      if (remaining_block_ms > SPOTIFY_RATE_LIMIT_LONGEST_WAIT_MS) {
+        throw new SpotifyRateLimitedError(rate_limited_until_ms);
+      }
+      await wait_milliseconds(remaining_block_ms);
+    }
+  }
 }
 
 export class SpotifyWebApiError extends Error {
@@ -125,7 +143,7 @@ export class SpotifyWebApiClient {
     let access_token_was_refreshed = false;
 
     for (let attempt_number = 1; ; attempt_number += 1) {
-      await this.wait_for_rate_limit_block_end();
+      await this.rate_limit_gate.wait_for_rate_limit_block_end(this.dependencies.wait_milliseconds);
       const response = await this.fetch_with_access_token(url, request_init, access_token);
 
       if (response.status === 401 && !access_token_was_refreshed) {
@@ -165,24 +183,6 @@ export class SpotifyWebApiClient {
   /** The end of the current rate-limit block of the shared gate, or null when the client can send a request now. */
   get_rate_limited_until_ms(): number | null {
     return this.rate_limit_gate.get_rate_limited_until_ms();
-  }
-
-  /**
-   * Waits until the rate-limit block ends, if it ends within `SPOTIFY_RATE_LIMIT_LONGEST_WAIT_MS`.
-   * It throws `SpotifyRateLimitedError` for a longer block. A 429 of another request during the wait can extend the block.
-   */
-  private async wait_for_rate_limit_block_end(): Promise<void> {
-    for (;;) {
-      const rate_limited_until_ms = this.rate_limit_gate.get_rate_limited_until_ms();
-      if (rate_limited_until_ms === null) {
-        return;
-      }
-      const remaining_block_ms = rate_limited_until_ms - this.rate_limit_gate.now_ms();
-      if (remaining_block_ms > SPOTIFY_RATE_LIMIT_LONGEST_WAIT_MS) {
-        throw new SpotifyRateLimitedError(rate_limited_until_ms);
-      }
-      await this.dependencies.wait_milliseconds(remaining_block_ms);
-    }
   }
 
   private compute_backoff_delay_milliseconds(attempt_number: number): number {

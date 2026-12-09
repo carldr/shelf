@@ -1,4 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
+import { SpotifyRateLimitedError, type SpotifyWebApiRateLimitGate } from "./spotify_web_api_client";
 
 /** Must match OAUTH_LOOPBACK_CALLBACK_PORT and the path in oauth_loopback_callback_server.rs. */
 export const SPOTIFY_REDIRECT_URI = "http://127.0.0.1:43821/callback";
@@ -19,6 +20,16 @@ export interface SpotifyTokenResponse {
   expires_in: number;
   /** Spotify can omit this on refresh; the previous refresh token then stays valid. */
   refresh_token?: string;
+}
+
+/**
+ * What a token request uses. `shelf_app_state_main.ts` gives the fetch of tauri-plugin-http, because the webview's
+ * fetch cannot read Retry-After. The gate is the one that every Web API client shares. Tests give fakes.
+ */
+export interface SpotifyTokenRequestDependencies {
+  fetch_function: (url: string, request_init?: RequestInit) => Promise<Response>;
+  wait_milliseconds: (milliseconds: number) => Promise<void>;
+  spotify_web_api_rate_limit_gate: SpotifyWebApiRateLimitGate;
 }
 
 /** Spotify refused the refresh token, for example because the user removed Shelf's access. */
@@ -88,7 +99,10 @@ export function read_spotify_authorization_code_from_callback(callback_query_str
 }
 
 /** Opens Spotify's consent page in the browser and returns tokens once the user approves. */
-export async function authorize_spotify_with_pkce(spotify_client_id: string): Promise<SpotifyTokenResponse> {
+export async function authorize_spotify_with_pkce(
+  spotify_client_id: string,
+  token_request_dependencies: SpotifyTokenRequestDependencies,
+): Promise<SpotifyTokenResponse> {
   const code_verifier = generate_pkce_code_verifier();
   const state = generate_pkce_code_verifier();
   const spotify_authorize_url = build_spotify_authorize_url({
@@ -100,34 +114,55 @@ export async function authorize_spotify_with_pkce(spotify_client_id: string): Pr
     spotifyAuthorizeUrl: spotify_authorize_url,
   });
   const authorization_code = read_spotify_authorization_code_from_callback(callback_query_string, state);
-  return request_spotify_tokens({
-    grant_type: "authorization_code",
-    code: authorization_code,
-    redirect_uri: SPOTIFY_REDIRECT_URI,
-    client_id: spotify_client_id,
-    code_verifier,
-  });
+  return request_spotify_tokens(
+    {
+      grant_type: "authorization_code",
+      code: authorization_code,
+      redirect_uri: SPOTIFY_REDIRECT_URI,
+      client_id: spotify_client_id,
+      code_verifier,
+    },
+    token_request_dependencies,
+  );
 }
 
 export async function refresh_spotify_access_token(
   spotify_client_id: string,
   spotify_refresh_token: string,
+  token_request_dependencies: SpotifyTokenRequestDependencies,
 ): Promise<SpotifyTokenResponse> {
-  return request_spotify_tokens({
-    grant_type: "refresh_token",
-    refresh_token: spotify_refresh_token,
-    client_id: spotify_client_id,
-  });
+  return request_spotify_tokens(
+    {
+      grant_type: "refresh_token",
+      refresh_token: spotify_refresh_token,
+      client_id: spotify_client_id,
+    },
+    token_request_dependencies,
+  );
 }
 
-async function request_spotify_tokens(token_request_form: Record<string, string>): Promise<SpotifyTokenResponse> {
-  const token_response = await fetch(SPOTIFY_TOKEN_URL, {
+/**
+ * Sends a token request through the shared rate-limit gate, as a Web API request goes.
+ * A 429 blocks the gate until Retry-After ends, or for 30 s without it, and throws `SpotifyRateLimitedError`.
+ */
+async function request_spotify_tokens(
+  token_request_form: Record<string, string>,
+  token_request_dependencies: SpotifyTokenRequestDependencies,
+): Promise<SpotifyTokenResponse> {
+  const { fetch_function, wait_milliseconds, spotify_web_api_rate_limit_gate } = token_request_dependencies;
+  await spotify_web_api_rate_limit_gate.wait_for_rate_limit_block_end(wait_milliseconds);
+  const token_response = await fetch_function(SPOTIFY_TOKEN_URL, {
     method: "POST",
     headers: { "Content-Type": "application/x-www-form-urlencoded" },
     body: new URLSearchParams(token_request_form),
   });
   if (token_response.ok) {
     return (await token_response.json()) as SpotifyTokenResponse;
+  }
+  if (token_response.status === 429) {
+    const retry_after_header = token_response.headers.get("Retry-After");
+    console.warn(`Spotify rate limit (429) on POST ${SPOTIFY_TOKEN_URL}: Retry-After ${retry_after_header ?? "missing"} s`);
+    throw new SpotifyRateLimitedError(spotify_web_api_rate_limit_gate.record_rate_limit_block(retry_after_header));
   }
   const token_error = (await token_response.json().catch(() => ({}))) as {
     error?: string;

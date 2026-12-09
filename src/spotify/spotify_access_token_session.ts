@@ -1,5 +1,9 @@
 import { invoke } from "@tauri-apps/api/core";
-import { refresh_spotify_access_token, type SpotifyTokenResponse } from "./spotify_pkce_auth";
+import {
+  refresh_spotify_access_token,
+  type SpotifyTokenRequestDependencies,
+  type SpotifyTokenResponse,
+} from "./spotify_pkce_auth";
 
 /** Refresh this long before Spotify's stated expiry, so that no request carries an expired token. */
 const ACCESS_TOKEN_REFRESH_MARGIN_MS = 60_000;
@@ -17,6 +21,7 @@ export class SpotifyAccessTokenSession {
   private constructor(
     private readonly spotify_client_id: string,
     private spotify_refresh_token: string,
+    private readonly token_request_dependencies: SpotifyTokenRequestDependencies,
   ) {}
 
   /**
@@ -24,23 +29,27 @@ export class SpotifyAccessTokenSession {
    * It sends no token request. The first `get_access_token` refreshes the token, so the caller sees a network error
    * or a rejected refresh token on its first Web API request, and can retry that request.
    */
-  static async start_from_keychain(spotify_client_id: string): Promise<SpotifyAccessTokenSession | null> {
+  static async start_from_keychain(
+    spotify_client_id: string,
+    token_request_dependencies: SpotifyTokenRequestDependencies,
+  ): Promise<SpotifyAccessTokenSession | null> {
     const spotify_refresh_token = await invoke<string | null>("load_spotify_refresh_token");
     if (!spotify_refresh_token) {
       return null;
     }
-    return new SpotifyAccessTokenSession(spotify_client_id, spotify_refresh_token);
+    return new SpotifyAccessTokenSession(spotify_client_id, spotify_refresh_token, token_request_dependencies);
   }
 
   /** Starts a session from the tokens of a completed authorization and saves the refresh token. */
   static async start_from_authorization(
     spotify_client_id: string,
     token_response: SpotifyTokenResponse,
+    token_request_dependencies: SpotifyTokenRequestDependencies,
   ): Promise<SpotifyAccessTokenSession> {
     if (!token_response.refresh_token) {
       throw new Error("Spotify's authorization response had no refresh token.");
     }
-    const session = new SpotifyAccessTokenSession(spotify_client_id, token_response.refresh_token);
+    const session = new SpotifyAccessTokenSession(spotify_client_id, token_response.refresh_token, token_request_dependencies);
     await invoke("save_spotify_refresh_token", { spotifyRefreshToken: token_response.refresh_token });
     session.accept_token_response(token_response);
     return session;
@@ -55,7 +64,11 @@ export class SpotifyAccessTokenSession {
 
   /** Concurrent callers share one refresh request. Call this after a 401 from the Web API. */
   refresh_access_token(): Promise<string> {
-    this.pending_refresh ??= refresh_spotify_access_token(this.spotify_client_id, this.spotify_refresh_token)
+    this.pending_refresh ??= refresh_spotify_access_token(
+      this.spotify_client_id,
+      this.spotify_refresh_token,
+      this.token_request_dependencies,
+    )
       .then(async (token_response) => {
         if (token_response.refresh_token && token_response.refresh_token !== this.spotify_refresh_token) {
           this.spotify_refresh_token = token_response.refresh_token;

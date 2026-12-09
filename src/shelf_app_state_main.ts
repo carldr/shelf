@@ -12,21 +12,29 @@ import { load_saved_albums_library } from "./library/saved_albums_library_store"
 import { sync_saved_albums_library } from "./library/saved_albums_sync";
 import { SpotifyAccessTokenSession } from "./spotify/spotify_access_token_session";
 import { play_spotify_album } from "./spotify/spotify_album_playback";
-import { authorize_spotify_with_pkce } from "./spotify/spotify_pkce_auth";
+import { authorize_spotify_with_pkce, type SpotifyTokenRequestDependencies } from "./spotify/spotify_pkce_auth";
 import { SpotifyWebApiClient, SpotifyWebApiRateLimitGate } from "./spotify/spotify_web_api_client";
 import { apply_start_at_login_setting } from "./start_at_login";
 
 /** One gate for the whole app, so a new sign-in does not end Spotify's rate-limit block. */
 const spotify_web_api_rate_limit_gate = new SpotifyWebApiRateLimitGate();
 
+/** The token requests read Retry-After and share the gate, as the Web API requests do. */
+const spotify_token_request_dependencies: SpotifyTokenRequestDependencies = {
+  fetch_function: fetch_through_tauri_http_plugin,
+  wait_milliseconds: (milliseconds) => new Promise((resolve) => setTimeout(resolve, milliseconds)),
+  spotify_web_api_rate_limit_gate,
+};
+
 const shelf_app_state_owner = new ShelfAppStateOwner({
   load_app_settings,
   save_app_settings,
   start_access_token_session_from_keychain: (spotify_client_id) =>
-    SpotifyAccessTokenSession.start_from_keychain(spotify_client_id),
-  authorize_spotify_with_pkce,
+    SpotifyAccessTokenSession.start_from_keychain(spotify_client_id, spotify_token_request_dependencies),
+  authorize_spotify_with_pkce: (spotify_client_id) =>
+    authorize_spotify_with_pkce(spotify_client_id, spotify_token_request_dependencies),
   start_access_token_session_from_authorization: (spotify_client_id, token_response) =>
-    SpotifyAccessTokenSession.start_from_authorization(spotify_client_id, token_response),
+    SpotifyAccessTokenSession.start_from_authorization(spotify_client_id, token_response, spotify_token_request_dependencies),
   create_spotify_web_api_client: (access_token_session) =>
     // The webview's fetch cannot read Retry-After, because Spotify does not expose it to cross-origin pages.
     new SpotifyWebApiClient(access_token_session, spotify_web_api_rate_limit_gate, {

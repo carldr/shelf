@@ -15,7 +15,7 @@
         "os:allow-hostname",
         {
           "identifier": "http:default",
-          "allow": [{ "url": "https://api.spotify.com/*" }]
+          "allow": [{ "url": "https://api.spotify.com/*" }, { "url": "https://accounts.spotify.com/*" }]
         },
         "autostart:allow-enable",
         "autostart:allow-disable",

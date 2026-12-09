@@ -90,9 +90,11 @@ The start does not wait for `GET /me`: the account counts as connected without a
 It syncs the library when the stored copy is older than 6 hours, after `GET /me` succeeds.
 After a rate limit, a 5xx or a network error of `GET /me` or of its token refresh, the account stays connected.
 The owner then tries `GET /me` again when the rate-limit block ends, or 30 s later.
+Until the first `GET /me` succeeds, the owner sends no now-playing poll, no Liked Songs check and no guest-album check. User commands still go through.
 Any other error disconnects the account and sets `connection_status_message`. Only `SpotifyRefreshTokenRejectedError` deletes the refresh token.
 At `connect_spotify`, the owner waits for the first `GET /me`, so such an error makes the request fail.
 `shelf_app_state_main.ts` creates one `SpotifyWebApiRateLimitGate` and gives it to every Web API client, so a reconnect does not end a block.
+The token requests in `spotify_pkce_auth.ts` use the same gate and the fetch of tauri-plugin-http, so a 429 of the token endpoint blocks too.
 While the block lasts, `ShelfAccountState.spotify_rate_limit_message` carries the wait message, and both shelf views show it.
 The owner computes the message from the gate, and broadcasts a change after each request, each poll and each window that shows.
 It broadcasts each state change and answers the requests of the shelf windows. `app_state/shelf_app_state_protocol.ts` defines the events.

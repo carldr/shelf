@@ -127,6 +127,14 @@ interface ConnectedSpotifyAccount {
   resumable_paused_track: ShelfResumablePausedTrack | null;
 }
 
+/**
+ * Whether the first `GET /me` of the account succeeded. Before it, only the `GET /me` retries and the user's
+ * commands send requests, so a failing token endpoint gets no request from a poll or a check.
+ */
+function is_spotify_current_user_read(connected_spotify_account: ConnectedSpotifyAccount): boolean {
+  return connected_spotify_account.spotify_display_name !== null;
+}
+
 /** The play that a resume without an active device falls back to failed. Its error is a play error. */
 class ResumeFallbackPlayAlbumError extends Error {
   constructor(readonly play_album_error: unknown) {
@@ -568,11 +576,11 @@ export class ShelfAppStateOwner {
         this.update_current_guest_album(guest_album.spotify_album_id, { guest_cover_cached: true, cover_image_url: null });
       },
     );
-    const spotify_web_api_client = this.connected_spotify_account?.spotify_web_api_client;
-    if (!spotify_web_api_client) {
+    const connected_spotify_account = this.connected_spotify_account;
+    if (!connected_spotify_account || !is_spotify_current_user_read(connected_spotify_account)) {
       return;
     }
-    check_spotify_library_contains_uris(spotify_web_api_client, [guest_album.spotify_album_uri]).then(
+    check_spotify_library_contains_uris(connected_spotify_account.spotify_web_api_client, [guest_album.spotify_album_uri]).then(
       ([saved_in_spotify_library_since_sync]) => {
         const guest_album_is_current = this.update_current_guest_album(guest_album.spotify_album_id, {
           saved_in_spotify_library_since_sync,
@@ -675,6 +683,7 @@ export class ShelfAppStateOwner {
       return;
     }
     connected_spotify_account.spotify_display_name = spotify_current_user.display_name ?? spotify_current_user.id;
+    this.update_now_playing_poll_interval();
     on_display_name_read();
     this.broadcast_account_state();
   }
@@ -938,9 +947,15 @@ export class ShelfAppStateOwner {
     this.broadcast_sync_state();
   }
 
-  /** The poller runs while a Spotify account is connected and one or more shelf windows is visible. */
+  /**
+   * The poller runs while one or more shelf windows is visible and a Spotify account is connected,
+   * after the first `GET /me` of that account succeeded.
+   */
   private update_now_playing_poll_interval(): void {
-    const now_playing_poll_should_run = this.visible_shelf_windows.size > 0 && this.connected_spotify_account !== null;
+    const now_playing_poll_should_run =
+      this.visible_shelf_windows.size > 0 &&
+      this.connected_spotify_account !== null &&
+      is_spotify_current_user_read(this.connected_spotify_account);
     if (now_playing_poll_should_run && this.now_playing_poll_interval_handle === null) {
       this.now_playing_poll_interval_handle = this.owner_dependencies.set_interval(
         () => void this.poll_now_playing_and_check_liked_songs(),
@@ -986,6 +1001,7 @@ export class ShelfAppStateOwner {
     const now_playing_track = connected_spotify_account?.now_playing_poller.last_now_playing_track;
     if (
       !connected_spotify_account ||
+      !is_spotify_current_user_read(connected_spotify_account) ||
       !now_playing_track?.is_playing ||
       this.owner_dependencies.spotify_web_api_rate_limit_gate.get_rate_limited_until_ms() !== null
     ) {
@@ -1092,8 +1108,18 @@ export class ShelfAppStateOwner {
     return this.recent_hover_now_playing_poll() ?? this.poll_now_playing_track(now_playing_poller);
   }
 
-  /** Polls the player, then broadcasts a changed wait message, because the poll can meet a 429 or outlast a block. */
+  /**
+   * Polls the player, then broadcasts a changed wait message, because the poll can meet a 429 or outlast a block.
+   * It sends no poll for an account that is no longer current, or before the first `GET /me` of the account succeeded.
+   */
   private async poll_now_playing_track(now_playing_poller: SpotifyNowPlayingPoller): Promise<SpotifyNowPlayingTrack | null> {
+    const connected_spotify_account = this.connected_spotify_account;
+    if (
+      connected_spotify_account?.now_playing_poller !== now_playing_poller ||
+      !is_spotify_current_user_read(connected_spotify_account)
+    ) {
+      return now_playing_poller.last_now_playing_track;
+    }
     const now_playing_track = await now_playing_poller.poll_now();
     this.broadcast_account_state_if_spotify_rate_limit_message_changed();
     return now_playing_track;
