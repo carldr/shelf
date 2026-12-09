@@ -194,10 +194,13 @@ code {
   font-variant-numeric: tabular-nums;
 }
 
-/* Above the turned album, so a playback error from a track click shows. */
+/*
+ * Above the turned album and the rate-limit dim layer, so a playback error shows also during a block.
+ * It comes before the settings in the page, so at the same z-index the settings icon and panel cover it.
+ */
 .shelf_view_message {
   position: absolute;
-  z-index: 2;
+  z-index: 3;
   left: 50%;
   bottom: 24px;
   transform: translateX(-50%);
