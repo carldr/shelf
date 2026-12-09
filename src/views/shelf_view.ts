@@ -452,7 +452,6 @@ export async function create_shelf_view(container: HTMLElement, options: ShelfVi
     set_spotify_rate_limit_block(spotify_rate_limit_block) {
       spotify_rate_limit_block_lasts = spotify_rate_limit_block !== null;
       spotify_rate_limit_panel.show_rate_limit_block(spotify_rate_limit_block);
-      shelf_renderer.request_frames();
     },
     set_now_playing_album: (spotify_album_id) => shelf_renderer.set_now_playing_album(spotify_album_id),
     set_now_playing_track: (spotify_track_id) => album_spin_layer.set_now_playing_track(spotify_track_id),
