@@ -99,6 +99,7 @@ Shelf appears as an icon in the menu bar, not in the Dock.
 | Click the open album | Plays it in Spotify from its first track. A click on the album that plays or is paused does nothing. So does a click on the album of the track that ▶ on the strip resumes. |
 | Click ↻ on the open album, or scroll down over it | Turns the album round to show its track list. |
 | Scroll up over the open album | Puts it away. |
+| Scroll up over a spine while no album is open | Closes the shelf. |
 | Scroll up over the back of the album | Turns it back to its cover. Over a track list that scrolls, it scrolls the list instead. |
 | Click a track | Plays the album from that track in Spotify. |
 | Click the heart on the now-playing strip | Adds the track to your Liked Songs, or removes it. |
@@ -171,6 +172,7 @@ With the Input Monitoring permission, the Edge shelf takes these touch gestures:
 | Swipe down over the open album | Turns the album round to show its track list. |
 | Swipe up over the back of the album | Turns it back to its cover. |
 | Swipe up over the open album | Puts it away. |
+| Swipe up over a spine while no album is open | Does nothing: the Edge shelf stays on screen. |
 | Drag up or down in a track list that scrolls | Scrolls the list. |
 | Tap outside the settings panel, or swipe right on it | Closes the panel. |
 
@@ -249,6 +251,7 @@ src/                                   TypeScript frontend
     shelf_frame_timing_summary.ts      Frame-time figures for the stress test and the XENEON EDGE touch log
     shelf_edge_touch_gesture_frame_timing_recorder.ts  Writes one line of frame times for each XENEON EDGE touch gesture
     vertical_scroll_gesture_gate.ts    Lets one trackpad swipe or wheel turn act once
+    shelf_vertical_swipe_action.ts     What a swipe up or down over an album does, and when a swipe up closes the popup
     shelf_cover_thumbnail_textures.ts  Thumbnail textures for every album
   views/
     shelf_view.ts                      Shelf, with the settings icon and panel over it, in the popup and on the XENEON EDGE

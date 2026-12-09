@@ -171,6 +171,7 @@ It is pure: it takes events and a clock, and returns actions, so tests drive it 
 | Vertical drag in the track list | Scrolls the list |
 
 A swipe down goes spine → open cover → back, and a swipe up goes back → cover → put away.
+In the popup, one more scroll up with no album open hides the popup, as Esc does. On the Edge, that swipe does nothing, because the Edge shelf has no window to hide. (User's decision, 2026-12-09.)
 The user tunes the thresholds after testing on the Edge.
 
 ### Input Monitoring in dev builds

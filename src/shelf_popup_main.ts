@@ -117,9 +117,8 @@ async function show_library_view(): Promise<void> {
 }
 
 function create_popup_shelf_view(library_state: ShelfLibraryState): Promise<ShelfView> {
-  return create_shelf_view(
-    shelf_view_root,
-    create_shelf_window_shelf_view_options({
+  return create_shelf_view(shelf_view_root, {
+    ...create_shelf_window_shelf_view_options({
       shelf_app_state_request_client,
       saved_album_sort_order: library_state.saved_album_sort_order,
       is_demo_mode_enabled: () => shelf_window_app_state.shelf_library_state?.demo_mode_enabled ?? false,
@@ -134,7 +133,9 @@ function create_popup_shelf_view(library_state: ShelfLibraryState): Promise<Shel
       shelf_window_app_state,
       now_playing_follow_controller: shelf_popup_now_playing_follow_controller,
     }),
-  );
+    // A swipe up with no album open hides the popup, as Esc does.
+    hide_shelf_popup_window: () => void invoke("hide_shelf_popup_command"),
+  });
 }
 
 /**

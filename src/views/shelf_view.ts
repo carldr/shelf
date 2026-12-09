@@ -5,6 +5,7 @@ import type { SavedAlbumSortOrder } from "../library/saved_album_sort_order";
 import { ShelfAlbumSpinLayer } from "../shelf/shelf_album_spin_layer";
 import { format_shelf_frame_timing_summary, summarise_shelf_frame_timings } from "../shelf/shelf_frame_timing_summary";
 import { ShelfRenderer, type ShelfFrameTiming } from "../shelf/shelf_renderer";
+import { choose_shelf_vertical_swipe_action } from "../shelf/shelf_vertical_swipe_action";
 import { VerticalScrollGestureGate, type VerticalSwipeDirection } from "../shelf/vertical_scroll_gesture_gate";
 import {
   create_shelf_settings_panel,
@@ -51,6 +52,11 @@ export interface ShelfViewOptions {
   load_cover_bitmap: (saved_album: SavedAlbum, size_px: number) => Promise<ImageBitmap | null>;
   /** Cached Spotify cover thumbnails, or generated ones in demo mode. */
   load_cover_thumbnail_bitmap: (saved_album: SavedAlbum) => Promise<ImageBitmap | null>;
+  /**
+   * Popup only: hides the popup window, after a swipe or scroll up over the shelf with no album open.
+   * The Edge shelf has no window to hide, so it leaves this out, and there such a swipe does nothing.
+   */
+  hide_shelf_popup_window?: () => void;
   /** Dev builds only: receives the timing of each frame the shelf draws. The stress test replaces it. */
   on_frame?: (shelf_frame_timing: ShelfFrameTiming) => void;
 }
@@ -197,26 +203,36 @@ export async function create_shelf_view(container: HTMLElement, options: ShelfVi
   };
   /**
    * A swipe down over the open cover turns it to its back, and a swipe up puts it away.
-   * A swipe down over a spine opens that album, as a click does. Returns whether the swipe acted.
+   * A swipe down over a spine opens that album, as a click does. In the popup, a swipe up with no album open
+   * hides the popup. Returns whether the swipe acted.
    */
   const act_on_vertical_swipe_over_album = (
     swipe_direction: VerticalSwipeDirection,
     saved_album: SavedAlbum,
     album_is_open: boolean,
   ): boolean => {
-    if (album_is_open && swipe_direction === "down" && album_spin_layer.can_turn_to_back()) {
-      void album_spin_layer.turn_to_back();
-      return true;
+    const vertical_swipe_action = choose_shelf_vertical_swipe_action({
+      swipe_direction,
+      swiped_album_is_open: album_is_open,
+      centre_album_is_open: shelf_renderer.centre_album_is_open,
+      album_can_turn_to_back: album_spin_layer.can_turn_to_back(),
+      shelf_popup_window_can_hide: options.hide_shelf_popup_window !== undefined,
+    });
+    switch (vertical_swipe_action) {
+      case "turn_album_to_back":
+        void album_spin_layer.turn_to_back();
+        break;
+      case "put_cd_away":
+        put_cd_away();
+        break;
+      case "open_album":
+        shelf_renderer.open_album(saved_album.spotify_album_id);
+        break;
+      case "hide_shelf_popup_window":
+        options.hide_shelf_popup_window?.();
+        break;
     }
-    if (album_is_open && swipe_direction === "up") {
-      put_cd_away();
-      return true;
-    }
-    if (!album_is_open && swipe_direction === "down") {
-      shelf_renderer.open_album(saved_album.spotify_album_id);
-      return true;
-    }
-    return false;
+    return vertical_swipe_action !== null;
   };
   /** A trackpad swipe sends many wheel events, so the gate lets each swipe act once. */
   const handle_vertical_scroll_over_album = (delta_y: number, saved_album: SavedAlbum, album_is_open: boolean) => {

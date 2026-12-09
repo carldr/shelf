@@ -546,6 +546,11 @@ export class ShelfRenderer {
     this.scroll_to(compute_scroll_x_centring_album(album_index, this.application.screen.width, this.shelf_geometry));
   }
 
+  /** Whether an album is open in the middle, or opens there. */
+  get centre_album_is_open(): boolean {
+    return this.centre_album_open;
+  }
+
   get scroll_x_range(): ScrollXRange {
     const compute_scroll_x_range = this.centre_album_open
       ? compute_scroll_x_range_with_centre_album_open
