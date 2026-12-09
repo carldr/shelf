@@ -10,6 +10,13 @@ import type { VerticalScrollGestureGate } from "./vertical_scroll_gesture_gate";
 const ALBUM_SPIN_DURATION_MS = 400;
 /** The spin button sits this far in from the top left corner of the cover. */
 const SPIN_BUTTON_INSET = 8;
+/** A clockwise arrow, drawn with the stroke of the settings icon, so the two round buttons match. */
+const SPIN_BUTTON_ICON_SVG = `
+  <svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true" fill="none" stroke="currentColor"
+       stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+    <polyline points="23 4 23 10 17 10"/>
+    <path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/>
+  </svg>`;
 /** The thumbnail on the back, as a share of the cover size. It matches `--album_back_thumbnail_size` in styles.css. */
 const ALBUM_BACK_THUMBNAIL_SIZE_TO_COVER_SIZE_RATIO = 0.13;
 
@@ -57,7 +64,7 @@ export class ShelfAlbumSpinLayer {
     this.spin_button.className = "shelf_album_spin_button";
     this.spin_button.title = "Spin to see the tracks";
     this.spin_button.setAttribute("aria-label", "Spin to see the tracks");
-    this.spin_button.textContent = "↻";
+    this.spin_button.innerHTML = SPIN_BUTTON_ICON_SVG;
     this.spin_button.hidden = true;
     this.spin_button.addEventListener("click", () => void this.turn_to_back());
     // The button sits on the cover, so a vertical scroll over it acts as one over the cover.
