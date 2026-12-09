@@ -9,9 +9,9 @@ With a Corsair XENEON EDGE attached, Shelf also shows the shelf permanently on i
 
 The idea comes from the Spine Music wall display.
 
-![Shelf showing a row of CD spines with one album open](docs/shelf_album_front_screenshot.png)
+![Shelf showing a row of CD spines with the playing album open, and the now-playing strip with the track, progress and playback buttons over its cover](docs/shelf_album_front_with_now_playing_strip_screenshot.png)
 
-![The open album turned round, showing its track list with the playing track marked](docs/shelf_album_back_screenshot.png)
+![The open album turned round, showing its track list with the playing track marked](docs/shelf_album_back_track_list_screenshot.png)
 
 ## Requirements
 
@@ -147,6 +147,8 @@ The strip hides while the shelf scrolls, while another album is open, and while 
 A click on the strip outside its buttons acts as a click on the album, so it does nothing.
 
 ### On a XENEON EDGE
+
+![Shelf running full screen on a Corsair XENEON EDGE on a desk, with the playing album open and the now-playing strip over its cover](docs/shelf_on_xeneon_edge_photo.jpg)
 
 While a Corsair XENEON EDGE is attached, Shelf also shows a second shelf on it, full screen and above the macOS menu bar.
 The Edge shelf keeps its own position. The CDs use the full height of the screen, as in the popup.
