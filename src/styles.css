@@ -855,7 +855,8 @@ html.shelf_edge_page {
   justify-content: center;
   box-sizing: border-box;
   padding: 0 calc(var(--now_playing_strip_cover_size) * 0.055);
-  background: var(--now_playing_strip_spine_colour);
+  /* 80% opaque, so the album art shows through a little. */
+  background: color-mix(in srgb, var(--now_playing_strip_spine_colour) 80%, transparent);
   box-shadow: 0 -1px 0 color-mix(in srgb, var(--now_playing_strip_label_colour) 14%, transparent);
   color: var(--now_playing_strip_label_colour);
   font-family: -apple-system, BlinkMacSystemFont, "Helvetica Neue", sans-serif;
