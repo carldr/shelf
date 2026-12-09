@@ -93,7 +93,7 @@ describe("block_shelf_touch_gestures_while_spotify_rate_limited", () => {
 });
 
 describe("is_shelf_dom_event_dropped_while_spotify_rate_limited", () => {
-  it("drops_clicks_wheel_events_and_keys_outside_the_settings_during_a_block_but_never_Escape", () => {
+  it("drops_clicks_wheel_events_and_keys_outside_the_settings_during_a_block_but_never_Escape_or_Tab", () => {
     const is_dropped = (
       shelf_input_blocked: boolean,
       event_target_is_shelf_settings_element: boolean,
@@ -104,6 +104,8 @@ describe("is_shelf_dom_event_dropped_while_spotify_rate_limited", () => {
     expect(is_dropped(true, false, " ")).toBe(true);
     expect(is_dropped(true, false, "ArrowLeft")).toBe(true);
     expect(is_dropped(true, false, "Escape")).toBe(false);
+    // Tab and Shift+Tab both have the key "Tab". They move the focus, for example to the settings icon.
+    expect(is_dropped(true, false, "Tab")).toBe(false);
     expect(is_dropped(true, true, null)).toBe(false);
     expect(is_dropped(true, true, "Enter")).toBe(false);
     expect(is_dropped(false, false, null)).toBe(false);

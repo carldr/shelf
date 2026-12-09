@@ -58,7 +58,8 @@ export function block_shelf_touch_gestures_while_spotify_rate_limited(
 
 /**
  * Whether the shelf view drops a DOM click, key press or wheel event during the rate-limit block.
- * It drops each one outside the settings icon and panel. A key press of Escape always passes, so Esc still hides the popup.
+ * It drops each one outside the settings icon and panel. Escape always passes, so Esc still hides the popup.
+ * Tab and Shift+Tab always pass, so the focus can move to the settings icon.
  * A dropped click or wheel event is no browse interaction.
  */
 export function is_shelf_dom_event_dropped_while_spotify_rate_limited(shelf_dom_event: {
@@ -70,6 +71,7 @@ export function is_shelf_dom_event_dropped_while_spotify_rate_limited(shelf_dom_
   return (
     shelf_dom_event.shelf_input_blocked &&
     !shelf_dom_event.event_target_is_shelf_settings_element &&
-    shelf_dom_event.pressed_key !== "Escape"
+    shelf_dom_event.pressed_key !== "Escape" &&
+    shelf_dom_event.pressed_key !== "Tab"
   );
 }
