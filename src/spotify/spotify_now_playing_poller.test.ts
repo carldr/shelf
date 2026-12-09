@@ -93,7 +93,7 @@ describe("compute_now_playing_track_progress_ms", () => {
 function create_poller_with_fakes(player_states: (SpotifyPlayerState | null)[], poll_times_ms: number[] = []) {
   const reported_tracks: (SpotifyNowPlayingTrack | null)[] = [];
   const now_playing_poller = new SpotifyNowPlayingPoller(
-    { get_json_or_null: async <ResponseBody>() => player_states.shift() as ResponseBody },
+    { get_json_or_null: async <ResponseBody>() => player_states.shift() as ResponseBody, get_rate_limited_until_ms: () => null },
     (now_playing_track) => reported_tracks.push(now_playing_track),
     () => poll_times_ms.shift() ?? 0,
   );
@@ -130,5 +130,50 @@ describe("SpotifyNowPlayingPoller", () => {
       await now_playing_poller.poll_now();
     }
     expect(reported_tracks.map((track) => track?.track_progress_ms)).toEqual([0, 60_000]);
+  });
+
+  it("a_poll_during_a_poll_in_flight_sends_no_request_and_gets_the_same_answer", async () => {
+    let request_count = 0;
+    let answer_player_request: (spotify_player_state: SpotifyPlayerState) => void = () => {};
+    const now_playing_poller = new SpotifyNowPlayingPoller(
+      {
+        get_json_or_null: <ResponseBody>() => {
+          request_count += 1;
+          return new Promise<ResponseBody>((resolve) => (answer_player_request = (state) => resolve(state as ResponseBody)));
+        },
+        get_rate_limited_until_ms: () => null,
+      },
+      () => {},
+      () => 0,
+    );
+    const first_poll = now_playing_poller.poll_now();
+    const second_poll = now_playing_poller.poll_now();
+    expect(second_poll).toBe(first_poll);
+    expect(request_count).toBe(1);
+    answer_player_request(player_state_with_track("t1", "a1", 0));
+    expect((await second_poll)?.spotify_track_id).toBe("t1");
+    void now_playing_poller.poll_now();
+    expect(request_count).toBe(2);
+  });
+
+  it("a_poll_while_rate_limited_sends_nothing_and_keeps_the_last_reading", async () => {
+    let rate_limited_until_ms: number | null = null;
+    let request_count = 0;
+    const now_playing_poller = new SpotifyNowPlayingPoller(
+      {
+        get_json_or_null: async <ResponseBody>() => {
+          request_count += 1;
+          return player_state_with_track("t1", "a1", 0) as ResponseBody;
+        },
+        get_rate_limited_until_ms: () => rate_limited_until_ms,
+      },
+      () => {},
+      () => 0,
+    );
+    await now_playing_poller.poll_now();
+    rate_limited_until_ms = 3_600_000;
+    expect((await now_playing_poller.poll_now())?.spotify_track_id).toBe("t1");
+    expect(request_count).toBe(1);
+    expect(now_playing_poller.last_now_playing_track?.spotify_track_id).toBe("t1");
   });
 });

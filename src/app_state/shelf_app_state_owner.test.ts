@@ -80,6 +80,7 @@ function create_owner_with_fakes(fake_overrides: Partial<ShelfAppStateOwnerDepen
   const fake_spotify_web_api_client: ShelfSpotifyWebApiClient = {
     get_json: async <ResponseBody>() => ({ id: "user_1", display_name: "User One" }) as ResponseBody,
     get_json_or_null: async () => null,
+    get_rate_limited_until_ms: () => null,
     send_request: async () => new Response(null, { status: 204 }),
   };
   const owner_dependencies: ShelfAppStateOwnerDependencies = {
@@ -1048,6 +1049,7 @@ describe("ShelfAppStateOwner", () => {
       create_spotify_web_api_client: () => ({
         get_json: async <ResponseBody>() => ({}) as ResponseBody,
         get_json_or_null: async () => null,
+        get_rate_limited_until_ms: () => null,
         send_request: async () => {
           sent_request_count += 1;
           return new Response(null, { status: 204 });
@@ -1194,6 +1196,7 @@ function create_spotify_web_api_client_with_player(
       return { id: "user_1", display_name: "User One" } as ResponseBody;
     },
     get_json_or_null: async <ResponseBody>() => player_state as ResponseBody,
+    get_rate_limited_until_ms: () => null,
     send_request: async (path, request_init) => {
       sent_requests.push({ path, method: request_init.method, body: request_init.body });
       return new Response(null, { status: 200 });

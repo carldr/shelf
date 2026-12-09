@@ -57,7 +57,10 @@ import {
 export type ShelfSpotifyAccessTokenSession = SpotifyAccessTokenProvider & Pick<SpotifyAccessTokenSession, "disconnect">;
 
 /** The parts of `SpotifyWebApiClient` that the owner and the functions it calls use. */
-export type ShelfSpotifyWebApiClient = Pick<SpotifyWebApiClient, "get_json" | "get_json_or_null" | "send_request">;
+export type ShelfSpotifyWebApiClient = Pick<
+  SpotifyWebApiClient,
+  "get_json" | "get_json_or_null" | "send_request" | "get_rate_limited_until_ms"
+>;
 
 /** The side effects of the owner. `shelf_app_state_main.ts` gives the real ones, and tests give fakes. */
 export interface ShelfAppStateOwnerDependencies {

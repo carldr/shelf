@@ -1,4 +1,4 @@
-import type { SpotifyWebApiClient } from "./spotify_web_api_client";
+import { SpotifyRateLimitedError, type SpotifyWebApiClient } from "./spotify_web_api_client";
 
 /** Spotify has no push channel for player state, so Shelf asks this often while a shelf window is visible. */
 export const NOW_PLAYING_POLL_INTERVAL_MS = 5_000;
@@ -131,13 +131,16 @@ function is_now_playing_track_change(
 /**
  * Polls GET /me/player on each `poll_now`. It reports when the track, its album or the play state changes,
  * or when the progress jumps, as after a seek in another app.
+ * One poll runs at a time. While the client is rate-limited, a poll sends nothing and keeps the last reading.
  */
 export class SpotifyNowPlayingPoller {
   /** The last reported track. Undefined before the first successful poll. */
   private now_playing_track: SpotifyNowPlayingTrack | null | undefined;
+  /** The poll that is in flight, or null. A `poll_now` during it gets the same promise. */
+  private in_flight_poll: Promise<SpotifyNowPlayingTrack | null> | null = null;
 
   constructor(
-    private readonly spotify_web_api_client: Pick<SpotifyWebApiClient, "get_json_or_null">,
+    private readonly spotify_web_api_client: Pick<SpotifyWebApiClient, "get_json_or_null" | "get_rate_limited_until_ms">,
     private readonly on_now_playing_track_change: (now_playing_track: SpotifyNowPlayingTrack | null) => void,
     private readonly now_ms: () => number,
   ) {}
@@ -148,7 +151,24 @@ export class SpotifyNowPlayingPoller {
   }
 
   /** Returns the current track, or null; reports it if it changed since the last report. */
-  async poll_now(): Promise<SpotifyNowPlayingTrack | null> {
+  poll_now(): Promise<SpotifyNowPlayingTrack | null> {
+    if (this.in_flight_poll) {
+      return this.in_flight_poll;
+    }
+    if (this.spotify_web_api_client.get_rate_limited_until_ms() !== null) {
+      return Promise.resolve(this.last_now_playing_track);
+    }
+    const poll = this.read_player_state_and_report_change();
+    this.in_flight_poll = poll;
+    void poll.finally(() => {
+      if (this.in_flight_poll === poll) {
+        this.in_flight_poll = null;
+      }
+    });
+    return poll;
+  }
+
+  private async read_player_state_and_report_change(): Promise<SpotifyNowPlayingTrack | null> {
     try {
       const spotify_player_state = await this.spotify_web_api_client.get_json_or_null<SpotifyPlayerState>("/me/player");
       const now_playing_track = read_now_playing_spotify_track(spotify_player_state, this.now_ms());
@@ -158,8 +178,11 @@ export class SpotifyNowPlayingPoller {
       }
       return now_playing_track;
     } catch (poll_error) {
-      console.warn("Shelf could not read the Spotify player state", poll_error);
-      return this.now_playing_track ?? null;
+      // The client already logged the 429 that started the block, so a rate-limited poll logs nothing more.
+      if (!(poll_error instanceof SpotifyRateLimitedError)) {
+        console.warn("Shelf could not read the Spotify player state", poll_error);
+      }
+      return this.last_now_playing_track;
     }
   }
 }
