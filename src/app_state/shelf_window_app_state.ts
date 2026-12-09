@@ -56,6 +56,11 @@ export interface ShelfWindowViewHooks {
   show_view_for_current_state(): Promise<void>;
   /** The window's own now-playing behaviour. It runs after the green bars are set. */
   apply_now_playing_track(now_playing_track: SpotifyNowPlayingTrack | null): void;
+  /**
+   * Makes the window's follower forget the album of a play that failed, without a move of the shelf.
+   * `current_album_id` is the album of the current track, else of the resumable paused track, else null.
+   */
+  forget_failed_play(current_album_id: string | null): void;
   /** Only a window that shows the account state gives it. `ShelfWindowAppState` calls it after it applies the state. */
   apply_shelf_account_state?: (account_state: ShelfAccountState) => void;
   /** Starts the listeners for the events that only this window receives. */
@@ -264,13 +269,14 @@ export class ShelfWindowAppState {
 
   /**
    * Shows a message from `shelf_app_state` in the shelf view. The owner sends one when a play fails, and then no
-   * broadcast follows. So the message drops a provisional strip state and gives the current track to the window again.
-   * The window hook then shows the strip of the current track, and the shelf stops following the album that did not play.
+   * broadcast follows. So the message drops a provisional strip state, and the strip shows the current track again.
+   * The follower forgets the album that did not play, so the shelf stays where it is and later returns to the current album.
    */
   apply_shelf_window_message(window_message: ShelfWindowMessage): void {
     this.view_hooks.get_shelf_view()?.show_message(window_message.message_text);
     this.provisional_now_playing_strip_state = null;
-    this.view_hooks.apply_now_playing_track(this.now_playing_track);
+    this.view_hooks.forget_failed_play(this.current_or_resumable_paused_album_id);
+    this.show_now_playing_strip_in_shelf_view();
   }
 
   /** As for a library broadcast, only a shown shelf view gets the list. Another one gets it when it shows the library. */

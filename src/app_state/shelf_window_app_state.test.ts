@@ -88,6 +88,7 @@ function create_shelf_window_app_state_with_fakes(
     },
     apply_now_playing_track: (now_playing_track) =>
       calls.push(`apply_now_playing_track ${now_playing_track?.spotify_album_id ?? null}`),
+    forget_failed_play: (current_album_id) => calls.push(`forget_failed_play ${current_album_id}`),
     listen_to_window_events: () => [],
     open_now_playing_album_in_new_shelf_view,
     after_album_list_reset: with_after_album_list_reset ? () => calls.push("after_album_list_reset") : undefined,
@@ -545,7 +546,6 @@ describe("ShelfWindowAppState", () => {
     shelf_window_app_state.show_provisional_now_playing_strip(create_saved_album_with_first_track("album_2", "First"));
     shelf_window_app_state.show_now_playing_strip_in_shelf_view();
     shelf_window_app_state.apply_shelf_window_message({ message_text: "Spotify could not play the album." });
-    shelf_window_app_state.show_now_playing_strip_in_shelf_view();
     expect(calls.filter((call) => call.startsWith("show_now_playing_strip") || call.startsWith("show_message"))).toEqual([
       "show_now_playing_strip First",
       "show_message Spotify could not play the album.",
@@ -553,12 +553,16 @@ describe("ShelfWindowAppState", () => {
     ]);
   });
 
-  it("window_message_gives_the_current_track_to_the_window_again_so_the_shelf_no_longer_follows_the_failed_album", () => {
+  it("window_message_makes_the_follower_forget_the_failed_play_and_shows_the_strip_without_a_move", () => {
     const { shelf_window_app_state, calls } = create_shelf_window_app_state_with_fakes("shelf_view");
     shelf_window_app_state.now_playing_track = playing_track;
+    shelf_window_app_state.show_provisional_now_playing_strip(create_saved_album_with_first_track("album_2", "First"));
+    calls.length = 0;
     shelf_window_app_state.apply_shelf_window_message({ message_text: "Spotify could not play the album." });
-    expect(calls.filter((call) => call.startsWith("apply_now_playing_track"))).toEqual([
-      `apply_now_playing_track ${playing_track.spotify_album_id}`,
+    expect(calls).toEqual([
+      "show_message Spotify could not play the album.",
+      `forget_failed_play ${playing_track.spotify_album_id}`,
+      "show_now_playing_strip Track track_1",
     ]);
   });
 });

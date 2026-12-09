@@ -222,6 +222,7 @@ const shelf_window_app_state = new ShelfWindowAppState(shelf_app_state_request_c
   get_shelf_view: () => shelf_view,
   show_view_for_current_state,
   apply_now_playing_track,
+  forget_failed_play: (current_album_id) => shelf_popup_now_playing_follow_controller.forget_failed_play(current_album_id),
   after_album_list_reset: open_current_album_after_album_list_reset,
   apply_shelf_account_state,
   listen_to_window_events: () => [

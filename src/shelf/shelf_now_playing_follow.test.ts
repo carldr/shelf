@@ -163,11 +163,22 @@ describe("ShelfNowPlayingAlbumFollower start_following", () => {
     expect(follower.album_to_follow(track("album_1"), null)).toBe("album_1");
   });
 
-  it("a_failed_play_then_browsing_returns_to_the_real_current_album_not_the_failed_one", () => {
+  it("forget_failed_play_makes_the_real_current_album_current_again", () => {
     const follower = new ShelfNowPlayingAlbumFollower();
-    follower.start_following("failed_album");
-    // The window gives the current state again after the failure message. Nothing plays.
-    follower.album_to_follow(null, null);
+    expect(follower.album_to_follow(track("album_y"), null)).toBe("album_y");
+    follower.start_following("failed_album_x");
+    follower.forget_failed_play("album_y");
+    expect(follower.is_following()).toBe(true);
+    // A later poll of the album that plays all along is no new album.
+    expect(follower.album_to_follow(track("album_y"), null)).toBeNull();
+    follower.note_interaction(1_000);
+    expect(follower.album_to_return_to(1_000 + SHELF_RETURN_TO_NOW_PLAYING_AFTER_MS)).toBe("album_y");
+  });
+
+  it("forget_failed_play_without_a_current_album_returns_nowhere", () => {
+    const follower = new ShelfNowPlayingAlbumFollower();
+    follower.start_following("failed_album_x");
+    follower.forget_failed_play(null);
     follower.note_interaction(1_000);
     expect(follower.album_to_return_to(1_000 + SHELF_RETURN_TO_NOW_PLAYING_AFTER_MS)).toBeNull();
   });
@@ -224,6 +235,20 @@ describe("ShelfNowPlayingFollowController", () => {
     expect(brought_album_ids).toEqual(["album_1", "album_2"]);
     expect(get_close_shelf_settings_panel_count()).toBe(1);
     expect(timers.at(-1)!.delay_ms).toBe(SHELF_RETURN_TO_NOW_PLAYING_AFTER_MS);
+  });
+
+  it("forget_failed_play_does_not_move_the_shelf_and_the_return_goes_to_the_playing_album", () => {
+    const { controller, fake_clock, timers, brought_album_ids } = create_follow_controller_with_fakes();
+    controller.apply_now_playing_track(track("album_y"), null);
+    controller.start_following("failed_album_x");
+    controller.forget_failed_play("album_y");
+    controller.apply_now_playing_track(track("album_y"), null);
+    expect(brought_album_ids).toEqual(["album_y"]);
+    fake_clock.now_ms = 1_000;
+    controller.note_browse_interaction();
+    fake_clock.now_ms = 31_000;
+    timers.at(-1)!.callback();
+    expect(brought_album_ids).toEqual(["album_y", "album_y"]);
   });
 
   it("each_browse_interaction_clears_the_previous_return_timer", () => {

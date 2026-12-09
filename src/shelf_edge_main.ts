@@ -351,6 +351,7 @@ const shelf_window_app_state = new ShelfWindowAppState(shelf_app_state_request_c
     );
     shelf_window_app_state.show_now_playing_strip_in_shelf_view();
   },
+  forget_failed_play: (current_album_id) => shelf_edge_now_playing_follow_controller.forget_failed_play(current_album_id),
   after_album_list_reset: () =>
     open_current_album_in_following_shelf_view(
       shelf_view,

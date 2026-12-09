@@ -52,6 +52,16 @@ export class ShelfNowPlayingAlbumFollower {
     this.current_album_id = spotify_album_id;
   }
 
+  /**
+   * Forgets the album of a play that failed. The shelf stays where it is. `current_album_id` becomes the current
+   * and the last playing album, so the return goes to it, and a later play of it is no new album.
+   * `current_album_id` is the album of the current track, else of the resumable paused track, else null.
+   */
+  forget_failed_play(current_album_id: string | null): void {
+    this.last_playing_album_id = current_album_id;
+    this.current_album_id = current_album_id;
+  }
+
   is_following(): boolean {
     return this.last_interaction_ms === null;
   }
@@ -118,6 +128,11 @@ export class ShelfNowPlayingFollowController {
   start_following(spotify_album_id: string | null): void {
     this.clear_return_to_now_playing_timer();
     this.follower.start_following(spotify_album_id);
+  }
+
+  /** Forgets the album of a play that failed, and does not move the shelf. See `ShelfNowPlayingAlbumFollower.forget_failed_play`. */
+  forget_failed_play(current_album_id: string | null): void {
+    this.follower.forget_failed_play(current_album_id);
   }
 
   is_following(): boolean {
