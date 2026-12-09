@@ -545,10 +545,20 @@ describe("ShelfWindowAppState", () => {
     shelf_window_app_state.show_provisional_now_playing_strip(create_saved_album_with_first_track("album_2", "First"));
     shelf_window_app_state.show_now_playing_strip_in_shelf_view();
     shelf_window_app_state.apply_shelf_window_message({ message_text: "Spotify could not play the album." });
+    shelf_window_app_state.show_now_playing_strip_in_shelf_view();
     expect(calls.filter((call) => call.startsWith("show_now_playing_strip") || call.startsWith("show_message"))).toEqual([
       "show_now_playing_strip First",
       "show_message Spotify could not play the album.",
       "show_now_playing_strip Track track_1",
+    ]);
+  });
+
+  it("window_message_gives_the_current_track_to_the_window_again_so_the_shelf_no_longer_follows_the_failed_album", () => {
+    const { shelf_window_app_state, calls } = create_shelf_window_app_state_with_fakes("shelf_view");
+    shelf_window_app_state.now_playing_track = playing_track;
+    shelf_window_app_state.apply_shelf_window_message({ message_text: "Spotify could not play the album." });
+    expect(calls.filter((call) => call.startsWith("apply_now_playing_track"))).toEqual([
+      `apply_now_playing_track ${playing_track.spotify_album_id}`,
     ]);
   });
 });

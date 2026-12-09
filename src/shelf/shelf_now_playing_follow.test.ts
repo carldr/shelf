@@ -163,6 +163,15 @@ describe("ShelfNowPlayingAlbumFollower start_following", () => {
     expect(follower.album_to_follow(track("album_1"), null)).toBe("album_1");
   });
 
+  it("a_failed_play_then_browsing_returns_to_the_real_current_album_not_the_failed_one", () => {
+    const follower = new ShelfNowPlayingAlbumFollower();
+    follower.start_following("failed_album");
+    // The window gives the current state again after the failure message. Nothing plays.
+    follower.album_to_follow(null, null);
+    follower.note_interaction(1_000);
+    expect(follower.album_to_return_to(1_000 + SHELF_RETURN_TO_NOW_PLAYING_AFTER_MS)).toBeNull();
+  });
+
   it("browsing_after_start_following_returns_to_that_album", () => {
     const follower = new ShelfNowPlayingAlbumFollower();
     follower.start_following("album_1");
