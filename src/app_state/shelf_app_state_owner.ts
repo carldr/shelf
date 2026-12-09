@@ -13,6 +13,7 @@ import {
   pause_spotify_playback,
   resume_spotify_playback,
   skip_spotify_playback_to_next_track,
+  seek_spotify_playback_to_track_start,
   skip_spotify_playback_to_previous_track,
 } from "../spotify/spotify_album_playback";
 import {
@@ -130,6 +131,8 @@ const NOW_PLAYING_POLL_AFTER_CHANGE_DELAY_MS = 1_000;
 
 /** A poll that the pointer on the tray icon starts serves a showing within this time, and blocks another such poll. */
 const HOVER_NOW_PLAYING_POLL_REUSE_MS = 2_500;
+/** Previous restarts the current track once it has played this long, as the Spotify app does. */
+const PREVIOUS_TRACK_RESTARTS_TRACK_AFTER_MS = 5_000;
 
 /** A play, pause, resume or skip that the owner sends to Spotify. */
 type SpotifyPlaybackCommandKind = "play_album" | "pause" | "resume" | "next_track" | "previous_track";
@@ -308,7 +311,7 @@ export class ShelfAppStateOwner {
         );
       case "skip_to_previous_track":
         return this.send_spotify_playback_command(request.window_label, "previous_track", (connected_spotify_account) =>
-          skip_spotify_playback_to_previous_track(connected_spotify_account.spotify_web_api_client),
+          this.restart_track_or_skip_to_previous_track(connected_spotify_account),
         );
       case "load_album_tracks":
         return this.read_remaining_album_tracks(request.spotify_album_id, request.start_offset);
@@ -732,6 +735,22 @@ export class ShelfAppStateOwner {
   }
 
   /** The current track at its progress now, or the resumable paused track when Spotify reports no current track. */
+  /**
+   * Restarts the current track when it has played for more than `PREVIOUS_TRACK_RESTARTS_TRACK_AFTER_MS`,
+   * as the Spotify app does. Otherwise it skips to the previous track.
+   */
+  private async restart_track_or_skip_to_previous_track(connected_spotify_account: ConnectedSpotifyAccount): Promise<void> {
+    const now_playing_track = connected_spotify_account.now_playing_poller.last_now_playing_track;
+    const track_progress_ms = now_playing_track
+      ? compute_now_playing_track_progress_ms(now_playing_track, this.owner_dependencies.now_ms())
+      : 0;
+    if (track_progress_ms > PREVIOUS_TRACK_RESTARTS_TRACK_AFTER_MS) {
+      await seek_spotify_playback_to_track_start(connected_spotify_account.spotify_web_api_client);
+    } else {
+      await skip_spotify_playback_to_previous_track(connected_spotify_account.spotify_web_api_client);
+    }
+  }
+
   private find_resume_fallback_track(
     connected_spotify_account: ConnectedSpotifyAccount,
   ): ShelfResumablePausedTrack | null {

@@ -103,7 +103,7 @@ Shelf appears as an icon in the menu bar, not in the Dock.
 | Scroll up over the back of the album | Turns it back to its cover. Over a track list that scrolls, it scrolls the list instead. |
 | Click a track | Plays the album from that track in Spotify. |
 | Click the heart on the now-playing strip | Adds the track to your Liked Songs, or removes it. |
-| Click ⏮ or ⏭ on the now-playing strip | Skips to the previous or the next track. |
+| Click ⏮ or ⏭ on the now-playing strip | Skips to the previous or the next track. After the first 5 seconds of a track, ⏮ restarts the track, as in the Spotify app. |
 | Click ⏸ or ▶ on the now-playing strip | Pauses the track, or resumes it from the same place. If Spotify quit while it was paused, ▶ starts Spotify and plays the same track from the same place. |
 | Click the small cover on the back | Turns the album back to its cover. |
 | Click another spine, or scroll sideways, while an album shows its back | Puts that album back at once, then opens the clicked spine or scrolls the shelf. |

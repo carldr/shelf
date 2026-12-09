@@ -955,6 +955,34 @@ describe("ShelfAppStateOwner", () => {
     expect(timeout_delays).toEqual([1_000, 1_000]);
   });
 
+  it("previous_after_more_than_5_seconds_of_the_track_restarts_it", async () => {
+    const fake_client = create_spotify_web_api_client_with_player([false], PAUSED_PLAYER_STATE_WITH_TRACK_T3_AT_61_SECONDS);
+    const { owner, send_request, timeout_delays } = create_owner_with_fakes({
+      create_spotify_web_api_client: () => fake_client.spotify_web_api_client,
+    });
+    await owner.start();
+    await send_request("shelf_popup", { request_kind: "poll_now_playing" }).handled;
+    await send_request("shelf_popup", { request_kind: "skip_to_previous_track" }).handled;
+    expect(fake_client.sent_requests).toEqual([
+      { path: "/me/player/seek?position_ms=0", method: "PUT", body: undefined },
+    ]);
+    expect(timeout_delays).toContain(1_000);
+  });
+
+  it("previous_within_5_seconds_of_the_track_skips_to_the_previous_track", async () => {
+    const fake_client = create_spotify_web_api_client_with_player([false], {
+      ...PAUSED_PLAYER_STATE_WITH_TRACK_T3_AT_61_SECONDS,
+      progress_ms: 5_000,
+    });
+    const { owner, send_request } = create_owner_with_fakes({
+      create_spotify_web_api_client: () => fake_client.spotify_web_api_client,
+    });
+    await owner.start();
+    await send_request("shelf_popup", { request_kind: "poll_now_playing" }).handled;
+    await send_request("shelf_popup", { request_kind: "skip_to_previous_track" }).handled;
+    expect(fake_client.sent_requests).toEqual([{ path: "/me/player/previous", method: "POST", body: undefined }]);
+  });
+
   it("premium_required_names_next_and_previous", async () => {
     const fake_client = create_spotify_web_api_client_with_player([false]);
     fake_client.spotify_web_api_client.send_request = async () => {

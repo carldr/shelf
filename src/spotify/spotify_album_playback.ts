@@ -128,6 +128,13 @@ export async function skip_spotify_playback_to_next_track(
   await spotify_web_api_client.send_request("/me/player/next", { method: "POST" });
 }
 
+/** Moves the current track on the active device back to its start. */
+export async function seek_spotify_playback_to_track_start(
+  spotify_web_api_client: Pick<SpotifyWebApiClient, "send_request">,
+): Promise<void> {
+  await spotify_web_api_client.send_request("/me/player/seek?position_ms=0", { method: "PUT" });
+}
+
 /** Skips to the previous track in the queue on the active device. */
 export async function skip_spotify_playback_to_previous_track(
   spotify_web_api_client: Pick<SpotifyWebApiClient, "send_request">,
