@@ -785,6 +785,7 @@ export class ShelfAppStateOwner {
     try {
       await spotify_playback_command(connected_spotify_account);
     } catch (command_error) {
+      console.warn(`Shelf could not send ${spotify_playback_command_kind} to Spotify`, command_error);
       const [failed_command_kind, playback_error] =
         command_error instanceof ResumeFallbackPlayAlbumError
           ? (["play_album", command_error.play_album_error] as const)
