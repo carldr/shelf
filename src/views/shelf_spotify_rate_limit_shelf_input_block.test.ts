@@ -31,6 +31,10 @@ function create_guarded_touch_gesture_methods_with_fakes() {
       inner_calls.push(`swipe_vertically_at ${swipe_direction}`);
     },
     find_scrolling_track_list_at: () => ({ fake_element_name: "track_list" }) as unknown as HTMLElement,
+    scroll_track_list_by: (_scrolling_track_list, delta_y) => {
+      inner_calls.push(`scroll_track_list_by ${delta_y}`);
+      return true;
+    },
   };
   const guarded_touch_gesture_methods = block_shelf_touch_gestures_while_spotify_rate_limited(inner_touch_gesture_methods, {
     is_shelf_input_blocked: () => shelf_input_blocked,
@@ -80,6 +84,15 @@ describe("block_shelf_touch_gestures_while_spotify_rate_limited", () => {
     expect(guarded_touch_gesture_methods.find_horizontal_drag_target_at(50, 10)).toBe("nothing");
     guarded_touch_gesture_methods.settle_shelf();
     expect(inner_calls).toEqual(["tap_at 50", "settle_shelf"]);
+  });
+
+  it("a_block_that_starts_while_a_finger_scrolls_a_track_list_stops_the_scroll_at_the_next_move", () => {
+    const { guarded_touch_gesture_methods, inner_calls, set_blocked } = create_guarded_touch_gesture_methods_with_fakes();
+    const scrolling_track_list = guarded_touch_gesture_methods.find_scrolling_track_list_at(500, 10)!;
+    expect(guarded_touch_gesture_methods.scroll_track_list_by(scrolling_track_list, 12)).toBe(true);
+    set_blocked(true);
+    expect(guarded_touch_gesture_methods.scroll_track_list_by(scrolling_track_list, 12)).toBe(false);
+    expect(inner_calls).toEqual(["scroll_track_list_by 12"]);
   });
 
   it("acts_again_on_the_shelf_once_the_block_ends", () => {

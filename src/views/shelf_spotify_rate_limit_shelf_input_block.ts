@@ -9,6 +9,7 @@ export type ShelfViewTouchGestureMethods = Pick<
   | "settle_shelf"
   | "swipe_vertically_at"
   | "find_scrolling_track_list_at"
+  | "scroll_track_list_by"
 >;
 
 export interface ShelfSpotifyRateLimitShelfInputBlockOptions {
@@ -52,6 +53,10 @@ export function block_shelf_touch_gestures_while_spotify_rate_limited(
     },
     find_scrolling_track_list_at(touch_x, touch_y) {
       return is_shelf_input_blocked() ? null : shelf_touch_gesture_methods.find_scrolling_track_list_at(touch_x, touch_y);
+    },
+    // The Edge finds the track list once per touch, so a block that starts during the touch stops it here, at each move.
+    scroll_track_list_by(scrolling_track_list, delta_y) {
+      return is_shelf_input_blocked() ? false : shelf_touch_gesture_methods.scroll_track_list_by(scrolling_track_list, delta_y);
     },
   };
 }

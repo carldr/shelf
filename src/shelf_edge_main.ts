@@ -195,9 +195,8 @@ function apply_touch_gesture_action(touch_gesture_action: ShelfEdgeTouchGestureA
       break;
     case "scroll_track_list_by": {
       const scrolling_track_list = find_touch_scrolling_track_list(shown_shelf_view, touch_gesture_action);
-      if (scrolling_track_list) {
+      if (scrolling_track_list && shown_shelf_view.scroll_track_list_by(scrolling_track_list, touch_gesture_action.delta_y)) {
         shelf_edge_now_playing_follow_controller.note_browse_interaction();
-        scrolling_track_list.scrollTop += touch_gesture_action.delta_y;
       }
       break;
     }

@@ -123,6 +123,11 @@ export interface ShelfView {
   /** The track list on the back of a turned album at a page point, if it has more tracks than it shows. Else null. */
   find_scrolling_track_list_at(touch_x: number, touch_y: number): HTMLElement | null;
   /**
+   * Scrolls a track list that `find_scrolling_track_list_at` found, by one touch move.
+   * Returns false when it did not scroll, because a rate-limit block started during the touch.
+   */
+  scroll_track_list_by(scrolling_track_list: HTMLElement, delta_y: number): boolean;
+  /**
    * Without animation, puts the album in the middle and opens it, or closes the centre album for null
    * or an album not in the album list. Draws the result at once, also while the shelf is hidden.
    */
@@ -414,6 +419,10 @@ export async function create_shelf_view(container: HTMLElement, options: ShelfVi
     find_scrolling_track_list_at(touch_x, touch_y) {
       const touched_element = document.elementFromPoint(touch_x, touch_y);
       return touched_element ? album_spin_layer.find_scrolling_track_list_containing(touched_element) : null;
+    },
+    scroll_track_list_by(scrolling_track_list, delta_y) {
+      scrolling_track_list.scrollTop += delta_y;
+      return true;
     },
   };
 
