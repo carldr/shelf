@@ -3,11 +3,16 @@
 // stays out of the repository. Tauri merges the local file over tauri.conf.json.
 // On macOS, a successful release `build` also installs Shelf.app in /Applications.
 import { execFileSync, spawnSync } from "node:child_process";
-import { cpSync, existsSync, rmSync } from "node:fs";
+import { cpSync, existsSync, rmSync, statSync } from "node:fs";
+import path from "node:path";
 
 const TAURI_LOCAL_CONFIG_PATH = "src-tauri/tauri.local.conf.json";
 const SUBCOMMANDS_THAT_READ_CONFIG = new Set(["dev", "build"]);
-const BUILT_SHELF_APP_PATH = "src-tauri/target/release/bundle/macos/Shelf.app";
+/** Cargo writes to CARGO_TARGET_DIR when it is set, so the bundle is there too. */
+const BUILT_SHELF_APP_PATH = path.join(
+  process.env.CARGO_TARGET_DIR ?? "src-tauri/target",
+  "release/bundle/macos/Shelf.app",
+);
 const INSTALLED_SHELF_APP_PATH = "/Applications/Shelf.app";
 const INSTALLED_SHELF_EXECUTABLE_PATH = `${INSTALLED_SHELF_APP_PATH}/Contents/MacOS/shelf`;
 
@@ -16,12 +21,29 @@ if (SUBCOMMANDS_THAT_READ_CONFIG.has(tauri_arguments[0]) && existsSync(TAURI_LOC
   tauri_arguments.push("--config", TAURI_LOCAL_CONFIG_PATH);
 }
 
+// The bundler runs `xattr -cr`. Put /usr/bin first, because another `xattr` on PATH, such as the one from the
+// Python xattr package, does not accept -r and makes the bundle step fail.
+const tauri_environment =
+  process.platform === "darwin" ? { ...process.env, PATH: `/usr/bin:${process.env.PATH ?? ""}` } : process.env;
+
 // pnpm puts node_modules/.bin on PATH for package scripts, so "tauri" is the project's CLI.
-const tauri_result = spawnSync("tauri", tauri_arguments, { stdio: "inherit", shell: process.platform === "win32" });
+const build_start_ms = Date.now();
+const tauri_result = spawnSync("tauri", tauri_arguments, {
+  stdio: "inherit",
+  shell: process.platform === "win32",
+  env: tauri_environment,
+});
 const tauri_exit_status = tauri_result.status ?? 1;
 
+// The bundle must come from this build. An older bundle from a failed build is not installed.
 const is_release_build = tauri_arguments[0] === "build" && !tauri_arguments.includes("--debug");
-if (tauri_exit_status === 0 && is_release_build && process.platform === "darwin" && existsSync(BUILT_SHELF_APP_PATH)) {
+if (
+  tauri_exit_status === 0 &&
+  is_release_build &&
+  process.platform === "darwin" &&
+  existsSync(BUILT_SHELF_APP_PATH) &&
+  statSync(BUILT_SHELF_APP_PATH).mtimeMs >= build_start_ms
+) {
   install_built_shelf_app();
 }
 process.exit(tauri_exit_status);
