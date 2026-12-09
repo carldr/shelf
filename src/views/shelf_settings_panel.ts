@@ -31,6 +31,8 @@ export interface ShelfSettingsPanel {
    * Returns null for an element that is not part of the settings.
    */
   find_horizontal_drag_target(touched_element: Element): ShelfHorizontalDragTarget | null;
+  /** True for the settings icon, the panel, the layer that closes the panel, and each element in them. */
+  contains_element(element: Element): boolean;
 }
 
 const SETTINGS_ICON_SVG = `
@@ -169,6 +171,7 @@ export function create_shelf_settings_panel(
       }
       return null;
     },
+    contains_element: (element) => panel_host_element.contains(element),
   };
 }
 

@@ -2,6 +2,7 @@ import type { AlbumTrack, AlbumTracksLoad } from "../library/album_tracks";
 import { insert_guest_album_into_sorted_albums, is_guest_album } from "../library/guest_album";
 import type { SavedAlbum } from "../library/saved_album";
 import type { SavedAlbumSortOrder } from "../library/saved_album_sort_order";
+import type { SpotifyRateLimitBlock } from "../spotify/spotify_web_api_client";
 import { ShelfAlbumSpinLayer } from "../shelf/shelf_album_spin_layer";
 import { format_shelf_frame_timing_summary, summarise_shelf_frame_timings } from "../shelf/shelf_frame_timing_summary";
 import { ShelfRenderer, type ShelfFrameTiming } from "../shelf/shelf_renderer";
@@ -12,6 +13,12 @@ import {
   type ShelfHorizontalDragTarget,
   type ShelfSettingsPanel,
 } from "./shelf_settings_panel";
+import { ShelfSpotifyRateLimitPanel } from "./shelf_spotify_rate_limit_panel";
+import {
+  block_shelf_touch_gestures_while_spotify_rate_limited,
+  is_shelf_dom_event_dropped_while_spotify_rate_limited,
+  type ShelfViewTouchGestureMethods,
+} from "./shelf_spotify_rate_limit_shelf_input_block";
 import {
   ShelfNowPlayingStrip,
   type ShelfNowPlayingPlaybackControlRequestKind,
@@ -68,10 +75,10 @@ export interface ShelfView {
   /** Shows a short message over the shelf, such as a playback error. */
   show_message(message_text: string): void;
   /**
-   * Shows a message over the shelf in the same line until a call with null, such as the wait for Spotify's rate limit.
-   * A short message replaces it for its time, then the lasting message shows again.
+   * Shows the rate-limit panel over a dimmed shelf while the block lasts. The shelf then ignores every input,
+   * but the settings icon and panel keep working. Null removes the panel and the dim layer at once.
    */
-  show_lasting_message(message_text: string | null): void;
+  set_spotify_rate_limit_block(spotify_rate_limit_block: SpotifyRateLimitBlock | null): void;
   set_now_playing_album(spotify_album_id: string | null): void;
   /** Marks the playing track on the back of a turned album. Null clears the mark. */
   set_now_playing_track(spotify_track_id: string | null): void;
@@ -172,21 +179,12 @@ export async function create_shelf_view(container: HTMLElement, options: ShelfVi
     </section>`;
 
   const message_element = container.querySelector<HTMLElement>(".shelf_view_message")!;
-  /** Set while a short message shows. */
   let message_timer: ReturnType<typeof setTimeout> | undefined;
-  let lasting_message_text: string | null = null;
-  const show_lasting_message_or_hide_message = () => {
-    message_element.textContent = lasting_message_text ?? "";
-    message_element.hidden = lasting_message_text === null;
-  };
   const show_message = (message_text: string) => {
     message_element.textContent = message_text;
     message_element.hidden = false;
     clearTimeout(message_timer);
-    message_timer = setTimeout(() => {
-      message_timer = undefined;
-      show_lasting_message_or_hide_message();
-    }, SHELF_MESSAGE_DURATION_MS);
+    message_timer = setTimeout(() => (message_element.hidden = true), SHELF_MESSAGE_DURATION_MS);
   };
   const sync_overlay_element = container.querySelector<HTMLElement>(".shelf_view_sync_overlay")!;
   const sync_progress_element = container.querySelector<HTMLElement>(".shelf_view_sync_progress")!;
@@ -207,8 +205,48 @@ export async function create_shelf_view(container: HTMLElement, options: ShelfVi
     on_quit: options.on_quit,
     on_settings_panel_interaction: options.on_browse_interaction,
   });
-  // A scroll anywhere on the shelf, its open album or a track list is a browse interaction.
-  canvas_host_element.addEventListener("wheel", options.on_browse_interaction, { capture: true, passive: true });
+  // After the settings panel, so that the rate-limit dim layer covers the sync overlay but not the settings.
+  const spotify_rate_limit_panel = new ShelfSpotifyRateLimitPanel(canvas_host_element);
+  let spotify_rate_limit_block_lasts = false;
+  /** During a rate-limit block, a click, a key press or a wheel event outside the settings stops here. */
+  const is_dom_event_dropped_while_spotify_rate_limited = (dom_event: Event, pressed_key: string | null) =>
+    is_shelf_dom_event_dropped_while_spotify_rate_limited({
+      shelf_input_blocked: spotify_rate_limit_block_lasts,
+      event_target_is_shelf_settings_element:
+        dom_event.target instanceof Element && shelf_settings_panel.contains_element(dom_event.target),
+      pressed_key,
+    });
+  // The dim layer takes the pointer over the shelf. But a key press on a focused button of the shelf makes a click,
+  // and a key press can scroll a focused track list. These two listeners stop both before they reach the shelf.
+  canvas_host_element.addEventListener(
+    "click",
+    (click_event) => {
+      if (is_dom_event_dropped_while_spotify_rate_limited(click_event, null)) {
+        click_event.stopPropagation();
+        click_event.preventDefault();
+      }
+    },
+    { capture: true },
+  );
+  canvas_host_element.addEventListener(
+    "keydown",
+    (keyboard_event) => {
+      if (is_dom_event_dropped_while_spotify_rate_limited(keyboard_event, keyboard_event.key)) {
+        keyboard_event.preventDefault();
+      }
+    },
+    { capture: true },
+  );
+  // A scroll anywhere on the shelf, its open album or a track list is a browse interaction, except during a block.
+  canvas_host_element.addEventListener(
+    "wheel",
+    (wheel_event) => {
+      if (!is_dom_event_dropped_while_spotify_rate_limited(wheel_event, null)) {
+        options.on_browse_interaction();
+      }
+    },
+    { capture: true, passive: true },
+  );
   const vertical_scroll_gesture_gate = new VerticalScrollGestureGate();
   /** Puts a turned album back at once and closes the centre album. */
   const put_cd_away = () => {
@@ -327,47 +365,8 @@ export async function create_shelf_view(container: HTMLElement, options: ShelfVi
     return shown_albums;
   };
 
-  return {
-    show_albums(sorted_saved_albums) {
-      const shown_albums = prepare_shown_albums(sorted_saved_albums);
-      album_spin_layer.put_album_back_at_once();
-      shelf_renderer.set_albums(shown_albums);
-      if (STRESS_TEST_ALBUM_COUNT) {
-        // The sweep measures the shelf with an album opening in the middle, as a user sees it while scrolling.
-        shelf_renderer.open_centre_album();
-      }
-    },
-    show_albums_keeping_centre_album(sorted_saved_albums) {
-      // The turned album keeps its id, so the renderer keeps it hidden and the spin layer keeps drawing it.
-      shelf_renderer.replace_albums_keeping_centre_album(prepare_shown_albums(sorted_saved_albums));
-    },
-    show_sort_order(saved_album_sort_order) {
-      shelf_settings_panel.show_sort_order(saved_album_sort_order);
-    },
-    show_message,
-    show_lasting_message(message_text) {
-      lasting_message_text = message_text;
-      if (message_timer === undefined) {
-        show_lasting_message_or_hide_message();
-      }
-    },
-    set_now_playing_album: (spotify_album_id) => shelf_renderer.set_now_playing_album(spotify_album_id),
-    set_now_playing_track: (spotify_track_id) => album_spin_layer.set_now_playing_track(spotify_track_id),
-    show_now_playing_strip(strip_state) {
-      now_playing_strip_state = strip_state;
-      if (window_shown) {
-        now_playing_strip.show_strip_state(strip_state);
-      }
-    },
-    jump_to_album(spotify_album_id) {
-      album_spin_layer.put_album_back_at_once();
-      return shelf_renderer.jump_to_album(spotify_album_id);
-    },
-    bring_album_to_middle_and_open(spotify_album_id) {
-      album_spin_layer.put_album_back_at_once();
-      return shelf_renderer.open_album(spotify_album_id);
-    },
-    close_centre_album: put_cd_away,
+  /** The Edge gestures without the rate-limit block. `block_shelf_touch_gestures_while_spotify_rate_limited` wraps them. */
+  const shelf_touch_gesture_methods: ShelfViewTouchGestureMethods = {
     tap_at(touch_x, touch_y) {
       const tapped_element = document.elementFromPoint(touch_x, touch_y);
       if (tapped_element === shelf_renderer.canvas) {
@@ -384,7 +383,6 @@ export async function create_shelf_view(container: HTMLElement, options: ShelfVi
       }
       return shelf_settings_panel.find_horizontal_drag_target(touched_element) ?? "shelf";
     },
-    close_shelf_settings_panel: () => shelf_settings_panel.close(),
     drag_shelf_by(delta_x) {
       options.on_browse_interaction();
       return shelf_renderer.drag_scroll_by(delta_x);
@@ -417,6 +415,54 @@ export async function create_shelf_view(container: HTMLElement, options: ShelfVi
       const touched_element = document.elementFromPoint(touch_x, touch_y);
       return touched_element ? album_spin_layer.find_scrolling_track_list_containing(touched_element) : null;
     },
+  };
+
+  return {
+    ...block_shelf_touch_gestures_while_spotify_rate_limited(shelf_touch_gesture_methods, {
+      is_shelf_input_blocked: () => spotify_rate_limit_block_lasts,
+      find_element_at: (touch_x, touch_y) => document.elementFromPoint(touch_x, touch_y),
+      is_shelf_settings_element: (element) => shelf_settings_panel.contains_element(element),
+    }),
+    show_albums(sorted_saved_albums) {
+      const shown_albums = prepare_shown_albums(sorted_saved_albums);
+      album_spin_layer.put_album_back_at_once();
+      shelf_renderer.set_albums(shown_albums);
+      if (STRESS_TEST_ALBUM_COUNT) {
+        // The sweep measures the shelf with an album opening in the middle, as a user sees it while scrolling.
+        shelf_renderer.open_centre_album();
+      }
+    },
+    show_albums_keeping_centre_album(sorted_saved_albums) {
+      // The turned album keeps its id, so the renderer keeps it hidden and the spin layer keeps drawing it.
+      shelf_renderer.replace_albums_keeping_centre_album(prepare_shown_albums(sorted_saved_albums));
+    },
+    show_sort_order(saved_album_sort_order) {
+      shelf_settings_panel.show_sort_order(saved_album_sort_order);
+    },
+    show_message,
+    set_spotify_rate_limit_block(spotify_rate_limit_block) {
+      spotify_rate_limit_block_lasts = spotify_rate_limit_block !== null;
+      spotify_rate_limit_panel.show_rate_limit_block(spotify_rate_limit_block);
+      shelf_renderer.request_frames();
+    },
+    set_now_playing_album: (spotify_album_id) => shelf_renderer.set_now_playing_album(spotify_album_id),
+    set_now_playing_track: (spotify_track_id) => album_spin_layer.set_now_playing_track(spotify_track_id),
+    show_now_playing_strip(strip_state) {
+      now_playing_strip_state = strip_state;
+      if (window_shown) {
+        now_playing_strip.show_strip_state(strip_state);
+      }
+    },
+    jump_to_album(spotify_album_id) {
+      album_spin_layer.put_album_back_at_once();
+      return shelf_renderer.jump_to_album(spotify_album_id);
+    },
+    bring_album_to_middle_and_open(spotify_album_id) {
+      album_spin_layer.put_album_back_at_once();
+      return shelf_renderer.open_album(spotify_album_id);
+    },
+    close_centre_album: put_cd_away,
+    close_shelf_settings_panel: () => shelf_settings_panel.close(),
     show_now_playing_album_at_once(spotify_album_id) {
       album_spin_layer.put_album_back_at_once();
       if (!spotify_album_id || !shelf_renderer.jump_to_album(spotify_album_id)) {

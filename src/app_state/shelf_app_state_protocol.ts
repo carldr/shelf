@@ -3,6 +3,7 @@ import type { GuestAlbum } from "../library/guest_album";
 import type { SavedAlbum } from "../library/saved_album";
 import type { SavedAlbumSortOrder } from "../library/saved_album_sort_order";
 import type { SpotifyNowPlayingTrack } from "../spotify/spotify_now_playing_poller";
+import type { SpotifyRateLimitBlock } from "../spotify/spotify_web_api_client";
 
 /**
  * The events between the hidden `shelf_app_state` window, which owns the app state,
@@ -71,8 +72,8 @@ export interface ShelfAccountState {
   demo_mode_enabled: boolean;
   start_at_login: boolean;
   connection_status_message: string | null;
-  /** "Spotify asked Shelf to wait until HH:MM." while Spotify's rate limit blocks requests, else null. The shelf views show it. */
-  spotify_rate_limit_message: string | null;
+  /** Spotify's rate-limit block while it lasts, else null. The shelf views show the rate-limit panel for it. */
+  spotify_rate_limit_block: SpotifyRateLimitBlock | null;
 }
 
 /** The reply value of the `get_state_snapshot` request. */

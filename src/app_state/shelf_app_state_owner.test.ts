@@ -11,9 +11,9 @@ import { describe_spotify_playback_error } from "../spotify/spotify_album_playba
 import type { SpotifyPlayerState } from "../spotify/spotify_now_playing_poller";
 import { SpotifyRefreshTokenRejectedError, SpotifyTokenRequestError } from "../spotify/spotify_pkce_auth";
 import {
-  describe_spotify_rate_limit,
   SpotifyRateLimitedError,
   SpotifyWebApiError,
+  type SpotifyRateLimitBlock,
 } from "../spotify/spotify_web_api_client";
 import {
   SHELF_ACCOUNT_STATE_CHANGED_EVENT,
@@ -128,7 +128,7 @@ function create_owner_with_fakes(fake_overrides: Partial<ShelfAppStateOwnerDepen
       window_events.push({ window_label, event_name, payload });
     },
     now_ms: () => NOW_MS,
-    spotify_web_api_rate_limit_gate: { get_rate_limited_until_ms: () => null },
+    spotify_web_api_rate_limit_gate: create_fake_spotify_web_api_rate_limit_gate(() => null),
     set_interval: (callback) => {
       const interval_handle = next_interval_handle++;
       active_interval_handles.add(interval_handle);
@@ -1176,7 +1176,7 @@ describe("ShelfAppStateOwner start with a failed GET /me", () => {
         deleted_refresh_token_count += 1;
       },
       now_ms: () => fake_clock.now_ms,
-      spotify_web_api_rate_limit_gate: fake_client.spotify_web_api_client,
+      spotify_web_api_rate_limit_gate: fake_client.fake_spotify_web_api_rate_limit_gate,
     });
     return {
       ...owner_with_fakes,
@@ -1187,7 +1187,7 @@ describe("ShelfAppStateOwner start with a failed GET /me", () => {
     };
   }
 
-  it("a_429_keeps_the_account_connected_shows_the_library_and_the_wait_message_and_retries_after_the_block", async () => {
+  it("a_429_keeps_the_account_connected_shows_the_library_and_the_rate_limit_block_and_retries_after_the_block", async () => {
     const rate_limited_until_ms = NOW_MS + 3_600_000;
     const { owner, send_request, window_events, broadcast_events, timeout_delays, run_pending_timeouts, fake_clock, fake_client, read_sync_count } =
       create_owner_with_failing_current_user([new SpotifyRateLimitedError(rate_limited_until_ms)], rate_limited_until_ms);
@@ -1197,7 +1197,7 @@ describe("ShelfAppStateOwner start with a failed GET /me", () => {
       spotify_account_connected: true,
       connected_spotify_display_name: null,
       connection_status_message: null,
-      spotify_rate_limit_message: describe_spotify_rate_limit(rate_limited_until_ms),
+      spotify_rate_limit_block: { rate_limited_until_ms, quota_exceeded: false },
     });
     expect(snapshot.library.album_view_available).toBe(true);
     expect(snapshot.library.sorted_saved_albums.map((saved_album) => saved_album.spotify_album_id)).toEqual(["album_1"]);
@@ -1211,7 +1211,7 @@ describe("ShelfAppStateOwner start with a failed GET /me", () => {
     expect(account_broadcasts(broadcast_events).at(-1)).toMatchObject({
       spotify_account_connected: true,
       connected_spotify_display_name: "User One",
-      spotify_rate_limit_message: null,
+      spotify_rate_limit_block: null,
     });
     expect(read_sync_count()).toBe(1);
   });
@@ -1221,7 +1221,7 @@ describe("ShelfAppStateOwner start with a failed GET /me", () => {
       create_owner_with_failing_current_user([new TypeError("Load failed")]);
     await owner.start();
     const snapshot = await request_state_snapshot(send_request, window_events);
-    expect(snapshot.account).toMatchObject({ spotify_account_connected: true, spotify_rate_limit_message: null });
+    expect(snapshot.account).toMatchObject({ spotify_account_connected: true, spotify_rate_limit_block: null });
     expect(timeout_delays).toEqual([30_000]);
     expect(read_sync_count()).toBe(0);
     run_pending_timeouts();
@@ -1302,7 +1302,7 @@ describe("ShelfAppStateOwner start with a failed GET /me", () => {
     expect(timeout_delays).toEqual([30_000]);
   });
 
-  it("a_block_that_ended_while_no_window_showed_leaves_no_wait_message_once_a_window_shows", async () => {
+  it("a_block_that_ended_while_no_window_showed_leaves_no_rate_limit_block_once_a_window_shows", async () => {
     const rate_limited_until_ms = NOW_MS + 3_600_000;
     const { owner, send_request, broadcast_events, fake_clock } = create_owner_with_failing_current_user(
       [new SpotifyRateLimitedError(rate_limited_until_ms)],
@@ -1310,12 +1310,13 @@ describe("ShelfAppStateOwner start with a failed GET /me", () => {
     );
     await owner.start();
     await settle_promises();
-    expect(account_broadcasts(broadcast_events).at(-1)!.spotify_rate_limit_message).toBe(
-      describe_spotify_rate_limit(rate_limited_until_ms),
-    );
+    expect(account_broadcasts(broadcast_events).at(-1)!.spotify_rate_limit_block).toEqual({
+      rate_limited_until_ms,
+      quota_exceeded: false,
+    });
     fake_clock.now_ms = rate_limited_until_ms;
     await send_request("shelf_edge", { request_kind: "shelf_window_visibility_changed", shelf_window_visible: true }).handled;
-    expect(account_broadcasts(broadcast_events).at(-1)!.spotify_rate_limit_message).toBeNull();
+    expect(account_broadcasts(broadcast_events).at(-1)!.spotify_rate_limit_block).toBeNull();
   });
 
   it("a_5xx_of_the_token_refresh_before_get_me_keeps_the_account_connected_and_retries_after_30_seconds", async () => {
@@ -1399,10 +1400,40 @@ describe("ShelfAppStateOwner start with a failed GET /me", () => {
     expect(snapshot.account.spotify_account_connected).toBe(true);
   });
 
-  it("a_rate_limit_block_keeps_its_wait_message_across_a_reconnect_and_a_disconnect", async () => {
-    const rate_limited_until_ms = NOW_MS + 3_600_000;
+  it("broadcasts_the_account_state_only_when_the_end_or_the_reason_of_the_rate_limit_block_changes", async () => {
+    let spotify_rate_limit_block: SpotifyRateLimitBlock | null = null;
     const { owner, send_request, broadcast_events } = create_owner_with_fakes({
-      spotify_web_api_rate_limit_gate: { get_rate_limited_until_ms: () => rate_limited_until_ms },
+      spotify_web_api_rate_limit_gate: create_fake_spotify_web_api_rate_limit_gate(() => spotify_rate_limit_block),
+    });
+    await owner.start();
+    await settle_promises();
+    const read_broadcast_blocks_after_request = async () => {
+      await send_request("shelf_popup", { request_kind: "get_state_snapshot" }).handled;
+      return account_broadcasts(broadcast_events).map((account_state) => account_state.spotify_rate_limit_block);
+    };
+    const broadcast_count_at_start = (await read_broadcast_blocks_after_request()).length;
+    spotify_rate_limit_block = { rate_limited_until_ms: NOW_MS + 60_000, quota_exceeded: false };
+    await read_broadcast_blocks_after_request();
+    spotify_rate_limit_block = { rate_limited_until_ms: NOW_MS + 60_000, quota_exceeded: false };
+    await read_broadcast_blocks_after_request();
+    spotify_rate_limit_block = { rate_limited_until_ms: NOW_MS + 60_000, quota_exceeded: true };
+    await read_broadcast_blocks_after_request();
+    spotify_rate_limit_block = { rate_limited_until_ms: NOW_MS + 61_000, quota_exceeded: true };
+    await read_broadcast_blocks_after_request();
+    spotify_rate_limit_block = null;
+    expect((await read_broadcast_blocks_after_request()).slice(broadcast_count_at_start)).toEqual([
+      { rate_limited_until_ms: NOW_MS + 60_000, quota_exceeded: false },
+      { rate_limited_until_ms: NOW_MS + 60_000, quota_exceeded: true },
+      { rate_limited_until_ms: NOW_MS + 61_000, quota_exceeded: true },
+      null,
+    ]);
+  });
+
+  it("a_rate_limit_block_stays_in_the_account_state_across_a_reconnect_and_a_disconnect", async () => {
+    const rate_limited_until_ms = NOW_MS + 3_600_000;
+    const spotify_rate_limit_block = { rate_limited_until_ms, quota_exceeded: true };
+    const { owner, send_request, broadcast_events } = create_owner_with_fakes({
+      spotify_web_api_rate_limit_gate: create_fake_spotify_web_api_rate_limit_gate(() => spotify_rate_limit_block),
       // Each new client gets the block only from the shared gate.
       create_spotify_web_api_client: () =>
         create_spotify_web_api_client_with_failing_current_user(
@@ -1413,14 +1444,17 @@ describe("ShelfAppStateOwner start with a failed GET /me", () => {
       authorize_spotify_with_pkce: async () => ({ access_token: "access_token_2", expires_in: 3600, refresh_token: "refresh_token_2" }),
     });
     await owner.start();
-    const wait_message = describe_spotify_rate_limit(rate_limited_until_ms);
-    expect(account_broadcasts(broadcast_events).at(-1)!.spotify_rate_limit_message).toBe(wait_message);
+    expect(account_broadcasts(broadcast_events).at(-1)!.spotify_rate_limit_block).toEqual(spotify_rate_limit_block);
     await send_request("shelf_popup", { request_kind: "connect_spotify", spotify_client_id: "client_id_1" }).handled;
-    expect(account_broadcasts(broadcast_events).every((account_state) => account_state.spotify_rate_limit_message === wait_message)).toBe(true);
+    expect(
+      account_broadcasts(broadcast_events).every(
+        (account_state) => account_state.spotify_rate_limit_block?.quota_exceeded === true,
+      ),
+    ).toBe(true);
     await send_request("shelf_popup", { request_kind: "disconnect_spotify" }).handled;
     expect(account_broadcasts(broadcast_events).at(-1)).toMatchObject({
       spotify_account_connected: false,
-      spotify_rate_limit_message: wait_message,
+      spotify_rate_limit_block: spotify_rate_limit_block,
     });
   });
 
@@ -1487,6 +1521,16 @@ describe("ShelfAppStateOwner start with a failed GET /me", () => {
   });
 });
 
+/** A rate-limit gate that reports the block of `read_spotify_rate_limit_block`. */
+function create_fake_spotify_web_api_rate_limit_gate(
+  read_spotify_rate_limit_block: () => SpotifyRateLimitBlock | null,
+): ShelfAppStateOwnerDependencies["spotify_web_api_rate_limit_gate"] {
+  return {
+    get_rate_limit_block: read_spotify_rate_limit_block,
+    get_rate_limited_until_ms: () => read_spotify_rate_limit_block()?.rate_limited_until_ms ?? null,
+  };
+}
+
 /**
  * A Web API client whose GET /me throws each of `current_user_errors` in turn, then answers "User One".
  * It reports a rate-limit block while `rate_limited_until_ms` is later than the fake clock.
@@ -1499,6 +1543,8 @@ function create_spotify_web_api_client_with_failing_current_user(
   let current_user_request_count = 0;
   /** Every request but `GET /me`: player reads and Liked Songs or library checks. */
   let other_request_count = 0;
+  const read_rate_limited_until_ms = () =>
+    rate_limited_until_ms !== null && rate_limited_until_ms > fake_clock.now_ms ? rate_limited_until_ms : null;
   const spotify_web_api_client: ShelfSpotifyWebApiClient = {
     get_json: async <ResponseBody>(path: string) => {
       if (path !== "/me") {
@@ -1516,12 +1562,18 @@ function create_spotify_web_api_client_with_failing_current_user(
       other_request_count += 1;
       return null;
     },
-    get_rate_limited_until_ms: () =>
-      rate_limited_until_ms !== null && rate_limited_until_ms > fake_clock.now_ms ? rate_limited_until_ms : null,
+    get_rate_limited_until_ms: read_rate_limited_until_ms,
     send_request: async () => new Response(null, { status: 204 }),
   };
   return {
     spotify_web_api_client,
+    /** A plain rate limit, not an exceeded quota. */
+    fake_spotify_web_api_rate_limit_gate: create_fake_spotify_web_api_rate_limit_gate(() => {
+      const current_rate_limited_until_ms = read_rate_limited_until_ms();
+      return current_rate_limited_until_ms === null
+        ? null
+        : { rate_limited_until_ms: current_rate_limited_until_ms, quota_exceeded: false };
+    }),
     read_current_user_request_count: () => current_user_request_count,
     read_other_request_count: () => other_request_count,
   };

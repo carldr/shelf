@@ -34,11 +34,11 @@ import {
   type SpotifyTokenResponse,
 } from "../spotify/spotify_pkce_auth";
 import {
-  describe_spotify_rate_limit,
   SpotifyRateLimitedError,
   SpotifyWebApiError,
   type SpotifyAccessTokenProvider,
   type SpotifyWebApiClient,
+  type SpotifyRateLimitBlock,
   type SpotifyWebApiRateLimitGate,
 } from "../spotify/spotify_web_api_client";
 import {
@@ -110,8 +110,8 @@ export interface ShelfAppStateOwnerDependencies {
   /** Sends the event to one window only. */
   emit_to_window: (window_label: ShelfWindowLabel, event_name: string, payload: unknown) => Promise<void>;
   now_ms: () => number;
-  /** The one rate-limit gate that every Web API client shares. The wait message comes from it, so it outlives a reconnect. */
-  spotify_web_api_rate_limit_gate: Pick<SpotifyWebApiRateLimitGate, "get_rate_limited_until_ms">;
+  /** The one rate-limit gate that every Web API client shares. The block comes from it, so it outlives a reconnect. */
+  spotify_web_api_rate_limit_gate: Pick<SpotifyWebApiRateLimitGate, "get_rate_limited_until_ms" | "get_rate_limit_block">;
   set_interval: (callback: () => void, interval_ms: number) => ReturnType<typeof setInterval>;
   clear_interval: (interval_handle: ReturnType<typeof setInterval>) => void;
   set_timeout: (callback: () => void, delay_ms: number) => void;
@@ -219,8 +219,8 @@ export class ShelfAppStateOwner {
   private saved_albums_library: SavedAlbumsLibrary | null = null;
   /** The error from the start of the token session, shown on the Spotify connection view. */
   private connection_status_message: string | null = null;
-  /** The wait message of the last account broadcast. A recomputed message that differs from it is broadcast. */
-  private broadcast_spotify_rate_limit_message: string | null = null;
+  /** The rate-limit block of the last account broadcast. A block with another end or reason is broadcast. */
+  private broadcast_spotify_rate_limit_block: SpotifyRateLimitBlock | null = null;
   private library_sync_in_progress = false;
   /** A sync request that arrived during a sync. One more sync runs when the current one ends. */
   private library_sync_requested_during_sync = false;
@@ -272,8 +272,8 @@ export class ShelfAppStateOwner {
     } catch (request_error) {
       reply = { request_id: request.request_id, reply_ok: false, reply_error_message: describe_error(request_error) };
     }
-    // A request can meet a 429, and a window that becomes visible needs the wait message of now.
-    this.broadcast_account_state_if_spotify_rate_limit_message_changed();
+    // A request can meet a 429, and a window that becomes visible needs the rate-limit block of now.
+    this.broadcast_account_state_if_spotify_rate_limit_block_changed();
     await this.owner_dependencies.emit_to_window(request.window_label, SHELF_APP_STATE_REPLY_EVENT, reply);
   }
 
@@ -454,22 +454,22 @@ export class ShelfAppStateOwner {
       demo_mode_enabled: this.app_settings.demo_mode_enabled,
       start_at_login: this.app_settings.start_at_login,
       connection_status_message: this.connection_status_message,
-      spotify_rate_limit_message: this.spotify_rate_limit_message(),
+      // The block comes from the rate-limit gate, so it is current at each call.
+      spotify_rate_limit_block: this.owner_dependencies.spotify_web_api_rate_limit_gate.get_rate_limit_block(),
     };
   }
 
-  /** See `ShelfAccountState.spotify_rate_limit_message`. It comes from the rate-limit gate, so it is current at each call. */
-  private spotify_rate_limit_message(): string | null {
-    const rate_limited_until_ms = this.owner_dependencies.spotify_web_api_rate_limit_gate.get_rate_limited_until_ms();
-    return rate_limited_until_ms === null ? null : describe_spotify_rate_limit(rate_limited_until_ms);
-  }
-
   /**
-   * Broadcasts the account state when the wait message differs from the last broadcast one.
+   * Broadcasts the account state when the end or the reason of the rate-limit block differs from the last broadcast one.
    * Call it after each request to Spotify and when a window shows, so a block that starts or ends shows at once.
    */
-  private broadcast_account_state_if_spotify_rate_limit_message_changed(): void {
-    if (this.spotify_rate_limit_message() !== this.broadcast_spotify_rate_limit_message) {
+  private broadcast_account_state_if_spotify_rate_limit_block_changed(): void {
+    const spotify_rate_limit_block = this.owner_dependencies.spotify_web_api_rate_limit_gate.get_rate_limit_block();
+    const broadcast_spotify_rate_limit_block = this.broadcast_spotify_rate_limit_block;
+    if (
+      spotify_rate_limit_block?.rate_limited_until_ms !== broadcast_spotify_rate_limit_block?.rate_limited_until_ms ||
+      spotify_rate_limit_block?.quota_exceeded !== broadcast_spotify_rate_limit_block?.quota_exceeded
+    ) {
       this.broadcast_account_state();
     }
   }
@@ -499,7 +499,7 @@ export class ShelfAppStateOwner {
 
   private broadcast_account_state(): void {
     const account_state = this.account_state();
-    this.broadcast_spotify_rate_limit_message = account_state.spotify_rate_limit_message;
+    this.broadcast_spotify_rate_limit_block = account_state.spotify_rate_limit_block;
     this.broadcast_state_event(SHELF_ACCOUNT_STATE_CHANGED_EVENT, account_state);
   }
 
@@ -676,7 +676,7 @@ export class ShelfAppStateOwner {
           void this.read_spotify_display_name_until_read(connected_spotify_account, on_display_name_read).catch(() => {}),
         retry_delay_ms,
       );
-      this.broadcast_account_state_if_spotify_rate_limit_message_changed();
+      this.broadcast_account_state_if_spotify_rate_limit_block_changed();
       return;
     }
     if (this.connected_spotify_account !== connected_spotify_account) {
@@ -934,7 +934,7 @@ export class ShelfAppStateOwner {
     }
     this.library_sync_in_progress = false;
     this.sync_status_text = sync_status_text;
-    this.broadcast_account_state_if_spotify_rate_limit_message_changed();
+    this.broadcast_account_state_if_spotify_rate_limit_block_changed();
     // After a failed sync the shelves show the library from before it.
     this.update_now_playing_guest_album_and_broadcast_change();
     this.broadcast_library_state();
@@ -1125,7 +1125,7 @@ export class ShelfAppStateOwner {
       return now_playing_poller.last_now_playing_track;
     }
     const now_playing_track = await now_playing_poller.poll_now();
-    this.broadcast_account_state_if_spotify_rate_limit_message_changed();
+    this.broadcast_account_state_if_spotify_rate_limit_block_changed();
     return now_playing_track;
   }
 

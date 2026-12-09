@@ -4,6 +4,7 @@ import { resolve_album_covers_directory_path } from "../library/album_cover_cach
 import { insert_guest_album_into_sorted_albums, is_same_guest_album, type GuestAlbum } from "../library/guest_album";
 import type { SavedAlbum } from "../library/saved_album";
 import type { SpotifyNowPlayingTrack } from "../spotify/spotify_now_playing_poller";
+import type { SpotifyRateLimitBlock } from "../spotify/spotify_web_api_client";
 import {
   build_now_playing_strip_state,
   build_provisional_now_playing_strip_state,
@@ -81,8 +82,8 @@ export class ShelfWindowAppState {
   /** Null until the snapshot or the first broadcast arrives. */
   shelf_library_state: ShelfLibraryState | null = null;
   shelf_sync_state: ShelfSyncState | null = null;
-  /** See `ShelfAccountState.spotify_rate_limit_message`. The shelf view shows it until it is null. */
-  spotify_rate_limit_message: string | null = null;
+  /** See `ShelfAccountState.spotify_rate_limit_block`. The shelf view shows the rate-limit panel until it is null. */
+  spotify_rate_limit_block: SpotifyRateLimitBlock | null = null;
   /** The current track, playing or paused. A new shelf view gets its green bars from it. */
   now_playing_track: SpotifyNowPlayingTrack | null = null;
   /** Whether the current track is in Liked Songs. Null while unknown, or without a track. */
@@ -151,7 +152,7 @@ export class ShelfWindowAppState {
       this.new_shelf_view_awaits_first_albums = true;
       this.set_green_bars(shelf_view);
     }
-    shelf_view.show_lasting_message(this.spotify_rate_limit_message);
+    shelf_view.set_spotify_rate_limit_block(this.spotify_rate_limit_block);
     const shelf_sync_state = this.shelf_sync_state!;
     if (shelf_sync_state.sync_progress_text !== null) {
       shelf_view.show_sync_in_progress(shelf_sync_state.sync_progress_text);
@@ -181,10 +182,10 @@ export class ShelfWindowAppState {
     return insert_guest_album_into_sorted_albums(library_state.sorted_saved_albums, this.now_playing_guest_album);
   }
 
-  /** Shows the rate-limit wait message in the shelf view, then gives the state to the window's own hook. */
+  /** Shows the rate-limit block in the shelf view, then gives the state to the window's own hook. */
   apply_shelf_account_state(account_state: ShelfAccountState): void {
-    this.spotify_rate_limit_message = account_state.spotify_rate_limit_message;
-    this.view_hooks.get_shelf_view()?.show_lasting_message(this.spotify_rate_limit_message);
+    this.spotify_rate_limit_block = account_state.spotify_rate_limit_block;
+    this.view_hooks.get_shelf_view()?.set_spotify_rate_limit_block(this.spotify_rate_limit_block);
     this.view_hooks.apply_shelf_account_state?.(account_state);
   }
 
