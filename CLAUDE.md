@@ -17,6 +17,8 @@ Shelf is a Tauri 2 macOS menu bar app. It shows the user's saved Spotify albums 
 | `cargo test` (in `src-tauri`) | Runs the Rust tests. Add a test name to run one. |
 | `VITE_SHELF_STRESS_TEST_ALBUM_COUNT=1200 pnpm tauri dev` | Repeats the library to 1,200 albums and shows frame times. Dev builds only. |
 | `VITE_SHELF_EDGE_TOUCH_FRAME_TIMING=1 pnpm tauri dev` | Writes a `[shelf_edge_touch_frame_timing]` line of frame times to the terminal for each touch gesture on the XENEON EDGE. Dev builds only. |
+| `VITE_SHELF_FAKE_SPOTIFY_RATE_LIMIT_SECONDS=300 pnpm tauri dev` | Blocks every Spotify request for 300 s at start, as a 429 does, so both shelves show the rate-limit panel. Dev builds only. |
+| `VITE_SHELF_FAKE_SPOTIFY_RATE_LIMIT_QUOTA_EXCEEDED=1` | Added to the command above, it gives the fake block the reason `QUOTA_EXCEEDED`. Dev builds only. |
 
 Use `pnpm tauri`, not `tauri` directly. `scripts/run_tauri_with_local_config.mjs` merges `src-tauri/tauri.local.conf.json` over `tauri.conf.json` for `dev` and `build`.
 The local file holds the bundle identifier and signing identity, and is ignored by git. The committed identifier is `com.example.shelf`.

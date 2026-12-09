@@ -98,7 +98,28 @@ async function start_shelf_app_state(): Promise<void> {
     void shelf_app_state_owner.handle_request(request_event.payload);
   });
   await listen("shelf_tray_icon_hovered", () => void shelf_app_state_owner.handle_tray_icon_hovered());
+  start_fake_spotify_rate_limit_block();
   await shelf_app_state_owner.start();
+}
+
+/**
+ * Dev builds only: `VITE_SHELF_FAKE_SPOTIFY_RATE_LIMIT_SECONDS=<n> pnpm tauri dev` blocks the shared gate for n seconds
+ * at start, as a 429 with that Retry-After does. Requests stop, both shelves show the rate-limit panel, and it ends by itself.
+ * `VITE_SHELF_FAKE_SPOTIFY_RATE_LIMIT_QUOTA_EXCEEDED=1` gives the block the reason QUOTA_EXCEEDED.
+ */
+function start_fake_spotify_rate_limit_block(): void {
+  const fake_spotify_rate_limit_seconds = import.meta.env.DEV
+    ? Number(import.meta.env.VITE_SHELF_FAKE_SPOTIFY_RATE_LIMIT_SECONDS ?? 0)
+    : 0;
+  if (!(fake_spotify_rate_limit_seconds > 0)) {
+    return;
+  }
+  const fake_spotify_reason =
+    import.meta.env.VITE_SHELF_FAKE_SPOTIFY_RATE_LIMIT_QUOTA_EXCEEDED === "1" ? "QUOTA_EXCEEDED" : null;
+  spotify_web_api_rate_limit_gate.record_rate_limit_block(String(fake_spotify_rate_limit_seconds), fake_spotify_reason);
+  console.info(
+    `[shelf_fake_spotify_rate_limit] blocked for ${fake_spotify_rate_limit_seconds} s, reason ${fake_spotify_reason ?? "none"}`,
+  );
 }
 
 void start_shelf_app_state();
