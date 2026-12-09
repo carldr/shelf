@@ -85,10 +85,16 @@ Three windows exist. `tauri.conf.json` defines the first two:
 
 `src/app_state/shelf_app_state_owner.ts` holds the app state in the `shelf_app_state` window. It is the only code that creates a `SpotifyAccessTokenSession`.
 At start it loads `app_settings.json`, then the token session and the stored library, or the demo library.
+The session start reads only the Keychain. The first `GET /me` refreshes the access token.
+The start does not wait for `GET /me`: the account counts as connected without a display name, and the stored library shows.
 It syncs the library when the stored copy is older than 6 hours, after `GET /me` succeeds.
-Only `SpotifyRefreshTokenRejectedError` disconnects at start. After any other `GET /me` failure, the account stays connected without a display name.
+After a rate limit, a 5xx or a network error of `GET /me` or of its token refresh, the account stays connected.
 The owner then tries `GET /me` again when the rate-limit block ends, or 30 s later.
+Any other error disconnects the account and sets `connection_status_message`. Only `SpotifyRefreshTokenRejectedError` deletes the refresh token.
+At `connect_spotify`, the owner waits for the first `GET /me`, so such an error makes the request fail.
+`shelf_app_state_main.ts` creates one `SpotifyWebApiRateLimitGate` and gives it to every Web API client, so a reconnect does not end a block.
 While the block lasts, `ShelfAccountState.spotify_rate_limit_message` carries the wait message, and both shelf views show it.
+The owner computes the message from the gate, and broadcasts a change after each request, each poll and each window that shows.
 It broadcasts each state change and answers the requests of the shelf windows. `app_state/shelf_app_state_protocol.ts` defines the events.
 
 `src/shelf_popup_main.ts` asks for the state at start, then follows the broadcasts.
@@ -99,7 +105,7 @@ Without a connected account and without demo mode, it shows a line that says to 
 Both shelves follow the album Spotify plays: when a track of another album starts to play, the shelf scrolls to that album.
 The popup shelf follows only while it shows. While it is hidden, it shows the current album at once.
 A browse interaction stops the following: a scroll, a drag, a swipe, a click on a spine, a click on the settings icon, or a click or swipe in the settings panel.
-`ShelfViewOptions.on_browse_interaction` reports each one. A click on another open album or on a track plays it, and the shelf follows that album.
+`ShelfViewOptions.on_browse_interaction` reports each one. A click on another open album or on a track plays it, and the shelf follows that album. If the play fails, the shelf stays where it is, and the follower takes the real current album again.
 A click on the current album does nothing. A click on the heart or on a playback button of the now-playing strip is no browse interaction.
 30 seconds after the last browse interaction, the shelf closes the settings panel, scrolls back to the current album, playing or paused, and follows again.
 Only a playing track counts. A pause, or a pause and a resume of the same album, does not move the shelf.
