@@ -95,6 +95,7 @@ This section replaces the first design, in which a tap on the playing album paus
 - **The strip shows while the user browses.** The strip shows on its album whenever that album is the settled open album, while the shelf follows and while the user browses. Browsing still stops the shelf from moving by itself, and the shelf still returns to the current album 30 s after the last browse interaction. Only the strip's visibility changed. (User's decision, 2026-12-08.)
 - **The guest joins at once.** The guest CD joins the list as soon as its track starts, with a neutral insert and spine. Its cover and spine colour fade in when the cover cache has them. So a following shelf can scroll to the guest at once. (Designer's call.)
 - **The popup has the Edge's settings panel.** The popup has no toolbar. It has the same settings icon and panel as the Edge, so a click on the icon or in the panel starts browsing in both shelves, and the return closes the panel in both. (User's decision, 2026-12-09.)
+- **The green bar marks only a closed spine.** The green bar on the ledge hides while the playing album opens, is open, or closes, because the strip marks the open album. It stays under the playing album's closed spine, so the user can find it while browsing. (User's request, 2026-12-09; the closed-spine rule is the controller's call.)
 
 ## Constraints
 

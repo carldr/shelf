@@ -33,6 +33,7 @@ import {
   ease_toward,
   find_closed_album_index_at,
   find_drawn_album_index_at,
+  is_now_playing_marker_shown,
   type OpeningAlbum,
   type ScrollXRange,
   type ShelfGeometry,
@@ -901,7 +902,11 @@ export class ShelfRenderer {
   }
 
   private position_now_playing_marker(opening_albums: OpeningAlbum[]): void {
-    this.now_playing_marker.visible = this.displays_by_album_index.has(this.now_playing_album_index);
+    this.now_playing_marker.visible = is_now_playing_marker_shown(
+      this.now_playing_album_index,
+      this.displays_by_album_index.has(this.now_playing_album_index),
+      opening_albums,
+    );
     if (!this.now_playing_marker.visible) {
       return;
     }

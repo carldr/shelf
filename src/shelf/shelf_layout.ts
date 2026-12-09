@@ -21,6 +21,23 @@ export interface OpeningAlbum {
   open_amount: number;
 }
 
+/**
+ * Whether the green bar under the now-playing album shows. It marks the album only while its spine is closed,
+ * so a user can find the now-playing album while browsing. On the open album, the now-playing strip marks it, so the bar hides.
+ */
+export function is_now_playing_marker_shown(
+  now_playing_album_index: number,
+  now_playing_album_is_drawn: boolean,
+  opening_albums: readonly OpeningAlbum[],
+): boolean {
+  return (
+    now_playing_album_is_drawn &&
+    !opening_albums.some(
+      (opening_album) => opening_album.album_index === now_playing_album_index && opening_album.open_amount > 0,
+    )
+  );
+}
+
 export function compute_open_extra_width(open_amount: number, shelf_geometry: ShelfGeometry): number {
   return open_amount * (shelf_geometry.cover_size - shelf_geometry.spine_width);
 }

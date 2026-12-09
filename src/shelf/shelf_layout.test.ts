@@ -9,6 +9,7 @@ import {
   ease_toward,
   find_closed_album_index_at,
   find_drawn_album_index_at,
+  is_now_playing_marker_shown,
   type ShelfGeometry,
 } from "./shelf_layout";
 
@@ -108,5 +109,19 @@ describe("ease_toward", () => {
     let value = 0;
     for (let frame = 0; frame < 10; frame += 1) value = ease_toward(value, 1, 10, 100);
     expect(value).toBeCloseTo(1 - Math.exp(-1));
+  });
+
+  it("shows the now-playing bar under the closed spine of the playing album", () => {
+    expect(is_now_playing_marker_shown(4, true, [{ album_index: 7, open_amount: 1 }])).toBe(true);
+    expect(is_now_playing_marker_shown(4, true, [{ album_index: 4, open_amount: 0 }])).toBe(true);
+  });
+
+  it("hides the now-playing bar while the playing album opens, is open, or closes", () => {
+    expect(is_now_playing_marker_shown(4, true, [{ album_index: 4, open_amount: 0.3 }])).toBe(false);
+    expect(is_now_playing_marker_shown(4, true, [{ album_index: 4, open_amount: 1 }])).toBe(false);
+  });
+
+  it("hides the now-playing bar while the playing album is off screen", () => {
+    expect(is_now_playing_marker_shown(4, false, [])).toBe(false);
   });
 });

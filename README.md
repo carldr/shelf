@@ -115,7 +115,8 @@ The settings panel holds the four sort orders, the album count and sync status, 
 In the popup, **Spotify settings…** shows the Settings view.
 
 When the shelf opens, the album of Spotify's current track is open in the middle, playing or paused.
-A green bar on the ledge marks it while it plays. On the back of the album, a green bar marks the playing track.
+While it plays, a green bar on the ledge marks its closed spine, so you can find it while you browse. The bar hides while the album is open, because the now-playing strip marks it there.
+On the back of the album, a green bar marks the playing track.
 If Spotify quit while a track was paused, the album of that track is open, so that ▶ on the strip can resume it.
 If nothing plays, the shelf stays where you left it with no album open.
 
