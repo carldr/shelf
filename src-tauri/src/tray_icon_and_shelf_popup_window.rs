@@ -34,8 +34,7 @@ pub fn install_tray_icon_and_shelf_popup_window_behaviour(app: &mut App) -> taur
     // The tray icon has no menu: a left click toggles the window, and Refresh, Settings and
     // Quit are in the window. A right click does nothing.
     let shelf_tray_icon = TrayIconBuilder::with_id("shelf_tray_icon")
-        .icon(tauri::include_image!("icons/tray_icon_template.png"))
-        .icon_as_template(true)
+        .icon_templated(tauri::include_image!("icons/tray_icon_template.png"))
         .tooltip("Shelf")
         .on_tray_icon_event(|tray_icon, tray_icon_event| match tray_icon_event {
             TrayIconEvent::Click {
