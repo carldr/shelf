@@ -112,7 +112,7 @@ Both shelf windows use two shared modules:
 Both windows show the same shelf view: the shelf at the full height, with the settings icon and panel of `views/shelf_settings_panel.ts` over it.
 Only `on_open_settings` differs. The popup switches to its Settings view, and the Edge invokes `show_shelf_popup_settings_command`.
 
-- `spotify/`: PKCE sign-in, token session, Web API client with 401 refresh and 429/5xx retry, playback, now-playing poll.
+- `spotify/`: PKCE sign-in, token session, Web API client with 401 refresh, a 429 rate-limit block and 5xx retry, playback, now-playing poll.
 - `library/`: the `SavedAlbum` record, sync, `albums.json` storage, cover download and cache, sort orders.
 - `shelf/`: `shelf_layout.ts` is pure geometry and hit testing. `shelf_renderer.ts` draws with PixiJS.
   Only on-screen albums have display objects. Full covers load on demand into an LRU texture cache.

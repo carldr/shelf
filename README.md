@@ -185,7 +185,7 @@ Shelf appears as an icon in the menu bar, not in the Dock.
 ## How it works
 
 1. **Sign-in.** Shelf opens Spotify's consent page in your browser. A small server on `127.0.0.1:43821` receives the redirect. Shelf exchanges the code for tokens, stores the refresh token in the macOS Keychain, and keeps the access token in memory only.
-2. **Library sync.** Shelf reads your saved albums from `GET /me/albums`, 10 at a time, because Development Mode allows no more per page. It syncs on launch when the stored library is older than 6 hours, and when you click **Refresh**. When Spotify answers 429, Shelf waits for the time in `Retry-After`.
+2. **Library sync.** Shelf reads your saved albums from `GET /me/albums`, 10 at a time, because Development Mode allows no more per page. It syncs on launch when the stored library is older than 6 hours, and when you click **Refresh**. When Spotify answers 429, Shelf sends no request until the time in `Retry-After` ends, or for 30 seconds without it. Shelf waits for a block of up to 10 seconds. For a longer block, or when Spotify reports the account quota as exceeded, the request fails at once and the shelf shows the time to wait until.
 3. **Cover cache.** Shelf downloads each cover once. It asks Spotify's image server for the 2000 px version, and falls back to the 640 px version that the Web API lists. The Rust side then decodes each new cover once, writes a 256 px thumbnail, and samples the dominant colour for the spine. Shelf caches the cover of a playing album that is not in your library in the same way, and keeps it until the first sync after the album stops. While a sync runs, a spinner covers the shelf.
 4. **The shelf.** PixiJS draws the shelf with WebGL. Only the albums on screen have display objects, so a library of 1,000 albums scrolls at 60 frames per second. An opening album shows its thumbnail at once. When an album stays in the middle for 100 ms, its full cover loads and fades in over the thumbnail.
 5. **Playing.** A click sends `PUT /me/player/play` with the album. Shelf picks the active Spotify device, or else the Spotify app on this Mac. If neither is available, Shelf opens the album in Spotify, waits for this Mac to appear as a device, and then plays.
@@ -225,7 +225,7 @@ src/                                   TypeScript frontend
   spotify/
     spotify_pkce_auth.ts               PKCE sign-in and token requests
     spotify_access_token_session.ts    Access token in memory, background refresh
-    spotify_web_api_client.ts          Web API requests, 401 refresh, 429 and 5xx retry
+    spotify_web_api_client.ts          Web API requests, 401 refresh, 429 rate-limit block, 5xx retry
     spotify_album_playback.ts          Device choice, play, pause, resume and skip
     spotify_library_items.ts           Liked Songs checks and changes through /me/library
     spotify_now_playing_poller.ts      GET /me/player while the shelf is open

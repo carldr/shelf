@@ -5,22 +5,31 @@ const MAX_REQUEST_ATTEMPTS = 6;
 const BACKOFF_BASE_MILLISECONDS = 1000;
 const RETRYABLE_SERVER_ERROR_STATUSES = new Set([500, 502, 503, 504]);
 
+/** A request waits for a rate-limit block that ends within this time. A longer block makes it throw `SpotifyRateLimitedError`. */
+export const SPOTIFY_RATE_LIMIT_LONGEST_WAIT_MS = 10_000;
+/** The block after a 429 whose Retry-After is missing or is not a positive number. */
+export const SPOTIFY_RATE_LIMIT_DEFAULT_BLOCK_MS = 30_000;
+/** The 429 reason for the account quota. Spotify sends no reason for a short rate limit. */
+const SPOTIFY_QUOTA_EXCEEDED_REASON = "QUOTA_EXCEEDED";
+
 export interface SpotifyAccessTokenProvider {
   get_access_token(): Promise<string>;
   refresh_access_token(): Promise<string>;
 }
 
-/** Replaceable in tests, so that retries run without real network or real waiting. */
+/** Replaceable in tests, so that retries run without real network, real waiting or the real clock. */
 export interface SpotifyWebApiClientDependencies {
   fetch_function: (url: string, request_init?: RequestInit) => Promise<Response>;
   wait_milliseconds: (milliseconds: number) => Promise<void>;
   random_fraction: () => number;
+  now_ms: () => number;
 }
 
 const DEFAULT_SPOTIFY_WEB_API_CLIENT_DEPENDENCIES: SpotifyWebApiClientDependencies = {
   fetch_function: (url, request_init) => fetch(url, request_init),
   wait_milliseconds: (milliseconds) => new Promise((resolve) => setTimeout(resolve, milliseconds)),
   random_fraction: Math.random,
+  now_ms: () => Date.now(),
 };
 
 export class SpotifyWebApiError extends Error {
@@ -33,13 +42,36 @@ export class SpotifyWebApiError extends Error {
   }
 }
 
+/** "Spotify asked Shelf to wait until HH:MM.", in local time. The minute rounds up, so the user does not try too early. */
+export function describe_spotify_rate_limit(rate_limited_until_ms: number): string {
+  const rate_limit_end = new Date(Math.ceil(rate_limited_until_ms / 60_000) * 60_000);
+  const hours_text = String(rate_limit_end.getHours()).padStart(2, "0");
+  const minutes_text = String(rate_limit_end.getMinutes()).padStart(2, "0");
+  return `Spotify asked Shelf to wait until ${hours_text}:${minutes_text}.`;
+}
+
+/** The client sent no request, because Spotify's rate-limit block ends later than a request waits. */
+export class SpotifyRateLimitedError extends Error {
+  constructor(readonly rate_limited_until_ms: number) {
+    super(describe_spotify_rate_limit(rate_limited_until_ms));
+  }
+}
+
+/** The JSON error body of a failed request. It is empty when the body is not JSON. */
+interface SpotifyWebApiErrorBody {
+  error?: { message?: string; reason?: string };
+}
+
 /**
  * Sends authorized requests to the Spotify Web API.
- * After a 401 it refreshes the access token once and retries.
- * After a 429 it waits for Retry-After; after a 429 without it, or a 5xx, it backs off exponentially.
+ * After a 401 it refreshes the access token once and retries. After a 5xx it backs off exponentially.
+ * After a 429 it blocks every request until Retry-After ends, or for 30 s without it.
+ * A request waits for a block of at most 10 s. A longer block, or a QUOTA_EXCEEDED 429, makes it throw `SpotifyRateLimitedError`.
  */
 export class SpotifyWebApiClient {
   private readonly dependencies: SpotifyWebApiClientDependencies;
+  /** The end of the rate-limit block from the 429s so far. The client sends no request before it. */
+  private rate_limited_until_ms = 0;
 
   constructor(
     private readonly access_token_provider: SpotifyAccessTokenProvider,
@@ -65,6 +97,7 @@ export class SpotifyWebApiClient {
     let access_token_was_refreshed = false;
 
     for (let attempt_number = 1; ; attempt_number += 1) {
+      await this.wait_for_rate_limit_block_end();
       const response = await this.fetch_with_access_token(url, request_init, access_token);
 
       if (response.status === 401 && !access_token_was_refreshed) {
@@ -74,27 +107,66 @@ export class SpotifyWebApiClient {
         continue;
       }
       if (response.status === 429) {
+        const error_body = await read_spotify_web_api_error_body(response);
+        const spotify_reason = error_body.error?.reason ?? null;
+        const retry_after_header = response.headers.get("Retry-After");
         console.warn(
-          `Spotify rate limit (429) on ${request_init.method ?? "GET"} ${url}: Retry-After ${response.headers.get("Retry-After") ?? "missing"} s`,
+          `Spotify rate limit (429${spotify_reason ? `, ${spotify_reason}` : ""}) on ${request_init.method ?? "GET"} ${url}: Retry-After ${retry_after_header ?? "missing"} s`,
         );
+        this.record_rate_limit_block(retry_after_header);
+        if (spotify_reason === SPOTIFY_QUOTA_EXCEEDED_REASON) {
+          throw new SpotifyRateLimitedError(this.rate_limited_until_ms);
+        }
+        // The retry waits at the top of the loop until the block ends, or throws for a long block.
+        if (attempt_number < MAX_REQUEST_ATTEMPTS) {
+          continue;
+        }
+        throw create_spotify_web_api_error(response, error_body);
       }
-      const is_retryable = response.status === 429 || RETRYABLE_SERVER_ERROR_STATUSES.has(response.status);
-      if (is_retryable && attempt_number < MAX_REQUEST_ATTEMPTS) {
-        await this.dependencies.wait_milliseconds(this.compute_retry_delay_milliseconds(response, attempt_number));
+      if (RETRYABLE_SERVER_ERROR_STATUSES.has(response.status) && attempt_number < MAX_REQUEST_ATTEMPTS) {
+        await this.dependencies.wait_milliseconds(this.compute_backoff_delay_milliseconds(attempt_number));
         continue;
       }
       if (!response.ok) {
-        throw await read_spotify_web_api_error(response);
+        throw create_spotify_web_api_error(response, await read_spotify_web_api_error_body(response));
       }
       return response;
     }
   }
 
-  private compute_retry_delay_milliseconds(response: Response, attempt_number: number): number {
-    const retry_after_seconds = Number(response.headers.get("Retry-After"));
-    if (response.status === 429 && retry_after_seconds > 0) {
-      return retry_after_seconds * 1000;
+  /** The end of the current rate-limit block, or null when the client can send a request now. */
+  get_rate_limited_until_ms(): number | null {
+    return this.rate_limited_until_ms > this.dependencies.now_ms() ? this.rate_limited_until_ms : null;
+  }
+
+  /** Blocks requests until Retry-After ends. Of two overlapping blocks, the later end counts. */
+  private record_rate_limit_block(retry_after_header: string | null): void {
+    const retry_after_seconds = Number(retry_after_header);
+    const block_ms =
+      retry_after_header !== null && retry_after_seconds > 0
+        ? retry_after_seconds * 1000
+        : SPOTIFY_RATE_LIMIT_DEFAULT_BLOCK_MS;
+    this.rate_limited_until_ms = Math.max(this.rate_limited_until_ms, this.dependencies.now_ms() + block_ms);
+  }
+
+  /**
+   * Waits until the rate-limit block ends, if it ends within `SPOTIFY_RATE_LIMIT_LONGEST_WAIT_MS`.
+   * It throws `SpotifyRateLimitedError` for a longer block. A 429 of another request during the wait can extend the block.
+   */
+  private async wait_for_rate_limit_block_end(): Promise<void> {
+    for (;;) {
+      const remaining_block_ms = this.rate_limited_until_ms - this.dependencies.now_ms();
+      if (remaining_block_ms <= 0) {
+        return;
+      }
+      if (remaining_block_ms > SPOTIFY_RATE_LIMIT_LONGEST_WAIT_MS) {
+        throw new SpotifyRateLimitedError(this.rate_limited_until_ms);
+      }
+      await this.dependencies.wait_milliseconds(remaining_block_ms);
     }
+  }
+
+  private compute_backoff_delay_milliseconds(attempt_number: number): number {
     const jitter_factor = 0.75 + this.dependencies.random_fraction() / 2;
     return BACKOFF_BASE_MILLISECONDS * 2 ** (attempt_number - 1) * jitter_factor;
   }
@@ -106,10 +178,11 @@ export class SpotifyWebApiClient {
   }
 }
 
-async function read_spotify_web_api_error(response: Response): Promise<SpotifyWebApiError> {
-  const error_body = (await response.json().catch(() => ({}))) as {
-    error?: { message?: string; reason?: string };
-  };
+async function read_spotify_web_api_error_body(response: Response): Promise<SpotifyWebApiErrorBody> {
+  return (await response.json().catch(() => ({}))) as SpotifyWebApiErrorBody;
+}
+
+function create_spotify_web_api_error(response: Response, error_body: SpotifyWebApiErrorBody): SpotifyWebApiError {
   return new SpotifyWebApiError(
     response.status,
     error_body.error?.reason ?? null,
