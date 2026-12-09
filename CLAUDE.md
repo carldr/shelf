@@ -10,7 +10,7 @@ Shelf is a Tauri 2 macOS menu bar app. It shows the user's saved Spotify albums 
 | Command | What it does |
 |---|---|
 | `pnpm tauri dev` | Runs the app with live reload. The first run compiles every Rust crate. |
-| `pnpm tauri build` | Builds `src-tauri/target/release/bundle/macos/Shelf.app`. |
+| `pnpm tauri build` | Builds `src-tauri/target/release/bundle/macos/Shelf.app`. On macOS it then quits the installed Shelf and replaces `/Applications/Shelf.app` with the new build. `--debug` builds are not installed. |
 | `pnpm test` | Runs the Vitest tests in `src/**/*.test.ts`. |
 | `pnpm vitest run src/shelf/shelf_layout.test.ts` | Runs one TypeScript test file. Add `-t "<name>"` for one test. |
 | `pnpm typecheck` | Runs `tsc --noEmit`. `pnpm build` runs it too. |

@@ -182,7 +182,7 @@ Quit the installed Shelf while `pnpm tauri dev` runs, because both use the same 
 | Command | What it does |
 |---|---|
 | `pnpm tauri dev` | Runs Shelf with live reload. |
-| `pnpm tauri build` | Builds `src-tauri/target/release/bundle/macos/Shelf.app`. |
+| `pnpm tauri build` | Builds `src-tauri/target/release/bundle/macos/Shelf.app`. On macOS it then quits the installed Shelf and replaces `/Applications/Shelf.app` with the new build. `--debug` builds are not installed. |
 | `pnpm test` | Runs the TypeScript tests. |
 | `pnpm typecheck` | Checks the TypeScript types. |
 | `cargo test` (in `src-tauri`) | Runs the Rust tests. |

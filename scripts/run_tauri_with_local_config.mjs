@@ -1,11 +1,15 @@
 // Runs the Tauri CLI. For `dev` and `build`, it also passes src-tauri/tauri.local.conf.json
 // when that file exists, so that a local bundle identifier (and later a signing identity)
 // stays out of the repository. Tauri merges the local file over tauri.conf.json.
-import { spawnSync } from "node:child_process";
-import { existsSync } from "node:fs";
+// On macOS, a successful release `build` also installs Shelf.app in /Applications.
+import { execFileSync, spawnSync } from "node:child_process";
+import { cpSync, existsSync, rmSync } from "node:fs";
 
 const TAURI_LOCAL_CONFIG_PATH = "src-tauri/tauri.local.conf.json";
 const SUBCOMMANDS_THAT_READ_CONFIG = new Set(["dev", "build"]);
+const BUILT_SHELF_APP_PATH = "src-tauri/target/release/bundle/macos/Shelf.app";
+const INSTALLED_SHELF_APP_PATH = "/Applications/Shelf.app";
+const INSTALLED_SHELF_EXECUTABLE_PATH = `${INSTALLED_SHELF_APP_PATH}/Contents/MacOS/shelf`;
 
 const tauri_arguments = process.argv.slice(2);
 if (SUBCOMMANDS_THAT_READ_CONFIG.has(tauri_arguments[0]) && existsSync(TAURI_LOCAL_CONFIG_PATH)) {
@@ -14,4 +18,49 @@ if (SUBCOMMANDS_THAT_READ_CONFIG.has(tauri_arguments[0]) && existsSync(TAURI_LOC
 
 // pnpm puts node_modules/.bin on PATH for package scripts, so "tauri" is the project's CLI.
 const tauri_result = spawnSync("tauri", tauri_arguments, { stdio: "inherit", shell: process.platform === "win32" });
-process.exit(tauri_result.status ?? 1);
+const tauri_exit_status = tauri_result.status ?? 1;
+
+const is_release_build = tauri_arguments[0] === "build" && !tauri_arguments.includes("--debug");
+if (tauri_exit_status === 0 && is_release_build && process.platform === "darwin" && existsSync(BUILT_SHELF_APP_PATH)) {
+  install_built_shelf_app();
+}
+process.exit(tauri_exit_status);
+
+/** Quits the installed Shelf, then replaces /Applications/Shelf.app with the new build. */
+function install_built_shelf_app() {
+  const installed_shelf_process_ids = find_installed_shelf_process_ids();
+  for (const installed_shelf_process_id of installed_shelf_process_ids) {
+    process.kill(installed_shelf_process_id, "SIGTERM");
+  }
+  wait_until_processes_end(installed_shelf_process_ids);
+  rmSync(INSTALLED_SHELF_APP_PATH, { recursive: true, force: true });
+  cpSync(BUILT_SHELF_APP_PATH, INSTALLED_SHELF_APP_PATH, { recursive: true, verbatimSymlinks: true });
+  console.log(`Installed ${INSTALLED_SHELF_APP_PATH}. Start it with: open ${INSTALLED_SHELF_APP_PATH}`);
+}
+
+/** Only the process whose executable path is exactly the installed Shelf's, so a dev build keeps running. */
+function find_installed_shelf_process_ids() {
+  const process_list = execFileSync("ps", ["-axo", "pid=,comm="], { encoding: "utf8" });
+  return process_list
+    .split("\n")
+    .map((process_line) => process_line.trim().match(/^(\d+)\s+(.+)$/))
+    .filter((process_match) => process_match !== null && process_match[2] === INSTALLED_SHELF_EXECUTABLE_PATH)
+    .map((process_match) => Number(process_match[1]));
+}
+
+/** Waits up to 5 s for the processes to end. */
+function wait_until_processes_end(process_ids) {
+  const wait_end_ms = Date.now() + 5_000;
+  while (process_ids.some(is_process_running) && Date.now() < wait_end_ms) {
+    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 100);
+  }
+}
+
+function is_process_running(process_id) {
+  try {
+    process.kill(process_id, 0);
+    return true;
+  } catch {
+    return false;
+  }
+}
