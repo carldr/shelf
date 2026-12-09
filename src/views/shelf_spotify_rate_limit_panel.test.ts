@@ -7,10 +7,9 @@ import {
 } from "./shelf_spotify_rate_limit_panel";
 
 const RATE_LIMIT_EXPLANATION_TEXT =
-  "Shelf sent Spotify too many requests. Shelf sends nothing until then, and tries again by itself.";
-const QUOTA_EXCEEDED_EXPLANATION_TEXT =
-  "Your Spotify developer account used up its request quota. Every app on that account shares it. " +
-  "Shelf sends nothing until then, and tries again by itself.";
+  "Spotify asked Shelf to wait, because Shelf sent it too many requests. You can still play music in the Spotify app.";
+/** The user chose one explanation for both kinds of block. */
+const QUOTA_EXCEEDED_EXPLANATION_TEXT = RATE_LIMIT_EXPLANATION_TEXT;
 
 /** 14:04:20 local time. The panel shows it as 14:05. */
 const RATE_LIMITED_UNTIL_MS = new Date(2026, 11, 9, 14, 4, 20).getTime();
@@ -23,7 +22,7 @@ describe("describe_spotify_rate_limit_block", () => {
         RATE_LIMITED_UNTIL_MS - 32 * 60_000,
       ),
     ).toEqual({
-      title_text: "Spotify has paused Shelf until 14:05",
+      title_text: "Shelf can't use Spotify until 14:05",
       explanation_text: RATE_LIMIT_EXPLANATION_TEXT,
       remaining_text: "32 min left",
     });
@@ -36,7 +35,7 @@ describe("describe_spotify_rate_limit_block", () => {
         RATE_LIMITED_UNTIL_MS - (2 * 60 + 32) * 60_000,
       ),
     ).toEqual({
-      title_text: "Spotify has paused Shelf until 14:05",
+      title_text: "Shelf can't use Spotify until 14:05",
       explanation_text: QUOTA_EXCEEDED_EXPLANATION_TEXT,
       remaining_text: "2 h 32 min left",
     });
@@ -47,7 +46,7 @@ describe("describe_spotify_rate_limit_block", () => {
     expect(
       describe_spotify_rate_limit_block({ rate_limited_until_ms, quota_exceeded: false }, rate_limited_until_ms - 600_000)
         .title_text,
-    ).toBe("Spotify has paused Shelf until 09:05");
+    ).toBe("Shelf can't use Spotify until 09:05");
   });
 
   it("the_remaining_time_rounds_up_to_whole_minutes_and_says_less_than_a_minute_below_one", () => {
@@ -113,7 +112,7 @@ describe("ShelfSpotifyRateLimitPanelCountdown", () => {
     run_interval(60_000);
     expect(interval_lengths_ms).toHaveLength(2);
     expect(shown_panel_texts.at(-1)).toEqual({
-      title_text: "Spotify has paused Shelf until 15:05",
+      title_text: "Shelf can't use Spotify until 15:05",
       explanation_text: QUOTA_EXCEEDED_EXPLANATION_TEXT,
       remaining_text: "1 h 1 min left",
     });

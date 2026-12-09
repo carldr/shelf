@@ -80,9 +80,8 @@ A track name too long for the strip scrolls sideways and back. While the track i
 The strip hides while the shelf scrolls, while another album is open, and while the album shows its track list.
 A click on the strip outside its buttons acts as a click on the album, so it does nothing.
 
-When Spotify blocks Shelf because it sent too many requests, the shelf dims, and a panel in the middle shows "Spotify has paused Shelf until 14:05".
-Under it, the panel tells why and shows the time left, such as "32 min left". The time left goes down each minute.
-When Spotify reports that your Spotify developer account used up its request quota, the panel says so. Every app on that account shares that quota.
+When Spotify asks Shelf to wait because Shelf sent too many requests, the shelf dims, and a panel in the middle shows "Shelf can't use Spotify until 14:05".
+Under it, the panel says "Spotify asked Shelf to wait, because Shelf sent it too many requests. You can still play music in the Spotify app." and shows the time left, such as "32 min left". The time left goes down each minute.
 Until that time, the shelf ignores clicks, scrolls, swipes and keys. The settings icon and the settings panel still work, and Esc still closes the shelf.
 Shelf sends no request to Spotify until that time, and then tries again by itself. The panel then goes, and the shelf works again.
 

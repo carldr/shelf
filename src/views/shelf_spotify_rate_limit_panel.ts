@@ -18,13 +18,10 @@ export function describe_spotify_rate_limit_block(
   spotify_rate_limit_block: SpotifyRateLimitBlock,
   now_ms: number,
 ): ShelfSpotifyRateLimitPanelTexts {
-  const explanation_text = spotify_rate_limit_block.quota_exceeded
-    ? "Your Spotify developer account used up its request quota. Every app on that account shares it. " +
-      "Shelf sends nothing until then, and tries again by itself."
-    : "Shelf sent Spotify too many requests. Shelf sends nothing until then, and tries again by itself.";
   return {
-    title_text: `Spotify has paused Shelf until ${format_spotify_rate_limit_end_time(spotify_rate_limit_block.rate_limited_until_ms)}`,
-    explanation_text,
+    title_text: `Shelf can't use Spotify until ${format_spotify_rate_limit_end_time(spotify_rate_limit_block.rate_limited_until_ms)}`,
+    // A quota block and a rate-limit block show the same explanation. The user decided this on 2026-12-09.
+    explanation_text: "Spotify asked Shelf to wait, because Shelf sent it too many requests. You can still play music in the Spotify app.",
     remaining_text: describe_spotify_rate_limit_remaining_time(spotify_rate_limit_block.rate_limited_until_ms - now_ms),
   };
 }
