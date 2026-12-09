@@ -89,10 +89,6 @@ export class ShelfSpotifyRateLimitPanelCountdown {
 
 const SHELF_SPOTIFY_RATE_LIMIT_PANEL_HTML = `
   <section class="shelf_spotify_rate_limit_panel" role="alert">
-    <div class="shelf_spotify_rate_limit_pause_glyph" aria-hidden="true">
-      <span class="shelf_spotify_rate_limit_pause_glyph_bar"></span>
-      <span class="shelf_spotify_rate_limit_pause_glyph_bar"></span>
-    </div>
     <div class="shelf_spotify_rate_limit_panel_text_block">
       <h2 class="shelf_spotify_rate_limit_panel_title"></h2>
       <p class="shelf_spotify_rate_limit_panel_explanation"></p>

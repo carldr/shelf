@@ -243,9 +243,6 @@ code {
 
 /* The panel has the body size, so 60ch counts characters of the explanation. */
 .shelf_spotify_rate_limit_panel {
-  display: flex;
-  align-items: flex-start;
-  gap: 0.9em;
   box-sizing: border-box;
   max-width: min(90%, 60ch);
   padding: 0.9em 1.3em;
@@ -255,25 +252,6 @@ code {
   font-size: clamp(13px, 2.9vh, 23px);
   line-height: 1.4;
   text-align: left;
-}
-
-/*
- * Two bars at the title size. In a title line of line-height 1.2, the capitals of the system font start
- * about 0.25em below the top. The padding puts the top of the bars there.
- */
-.shelf_spotify_rate_limit_pause_glyph {
-  flex: none;
-  display: flex;
-  gap: 0.18em;
-  padding-top: 0.25em;
-  font-size: clamp(18px, 5.6vh, 44px);
-}
-
-.shelf_spotify_rate_limit_pause_glyph_bar {
-  width: 0.22em;
-  height: 0.9em;
-  border-radius: 2px;
-  background: var(--shelf_error_colour);
 }
 
 .shelf_spotify_rate_limit_panel_title {
