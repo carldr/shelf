@@ -1371,6 +1371,34 @@ describe("ShelfAppStateOwner start with a failed GET /me", () => {
     expect(fake_client.read_other_request_count()).toBe(1);
   });
 
+  it("a_refresh_token_rejection_does_not_disconnect_an_account_that_connected_during_the_keychain_delete", async () => {
+    const first_client = create_spotify_web_api_client_with_failing_current_user(
+      [new SpotifyRefreshTokenRejectedError("Spotify rejected the refresh token.")],
+      { now_ms: NOW_MS },
+      null,
+    );
+    const second_client = create_spotify_web_api_client_with_failing_current_user([], { now_ms: NOW_MS }, null);
+    const created_clients = [first_client, second_client];
+    let end_keychain_delete: () => void = () => {};
+    const { owner, send_request, broadcast_events, window_events } = create_owner_with_fakes({
+      create_spotify_web_api_client: () => created_clients.shift()!.spotify_web_api_client,
+      authorize_spotify_with_pkce: async () => ({ access_token: "access_token_2", expires_in: 3600, refresh_token: "refresh_token_2" }),
+      delete_spotify_refresh_token: () => new Promise<void>((resolve) => (end_keychain_delete = resolve)),
+    });
+    await owner.start();
+    await settle_promises();
+    await send_request("shelf_popup", { request_kind: "connect_spotify", spotify_client_id: "client_id_1" }).handled;
+    end_keychain_delete();
+    await settle_promises();
+    expect(account_broadcasts(broadcast_events).at(-1)).toMatchObject({
+      spotify_account_connected: true,
+      connected_spotify_display_name: "User One",
+      connection_status_message: null,
+    });
+    const snapshot = await request_state_snapshot(send_request, window_events);
+    expect(snapshot.account.spotify_account_connected).toBe(true);
+  });
+
   it("a_rate_limit_block_keeps_its_wait_message_across_a_reconnect_and_a_disconnect", async () => {
     const rate_limited_until_ms = NOW_MS + 3_600_000;
     const { owner, send_request, broadcast_events } = create_owner_with_fakes({

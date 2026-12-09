@@ -699,6 +699,10 @@ export class ShelfAppStateOwner {
     connected_spotify_account.access_token_session.stop_token_refresh();
     if (failure_error instanceof SpotifyRefreshTokenRejectedError) {
       await this.owner_dependencies.delete_spotify_refresh_token();
+      // A disconnect or a new sign-in during the Keychain delete already changed the account.
+      if (this.connected_spotify_account !== connected_spotify_account) {
+        return;
+      }
     }
     this.connected_spotify_account = null;
     this.connection_status_message = describe_error(failure_error);
