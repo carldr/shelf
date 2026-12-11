@@ -342,7 +342,8 @@ html.shelf_edge_page {
   border: 1px solid var(--shelf_control_border);
   border-radius: 50%;
   background: rgba(20, 20, 22, 0.72);
-  color: var(--shelf_muted_text_colour);
+  /* White, as every other glyph and text of the app, such as the now-playing strip's buttons. */
+  color: var(--shelf_text_colour);
   -webkit-backdrop-filter: blur(12px);
   backdrop-filter: blur(12px);
 }
@@ -364,7 +365,6 @@ html.shelf_edge_page {
 }
 
 button.shelf_round_icon:active {
-  color: var(--shelf_text_colour);
   background: rgba(40, 40, 44, 0.85);
 }
 
