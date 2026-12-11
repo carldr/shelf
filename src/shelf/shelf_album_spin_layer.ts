@@ -5,11 +5,16 @@ import { start_overflowing_text_scroll_animation } from "./overflowing_text_scro
 import { JEWEL_CASE_BACK_COLOUR, JEWEL_CASE_CAP_HEIGHT_RATIO, type SettledOpenAlbum } from "./shelf_renderer";
 import { choose_album_spine_and_label_css_colours } from "./shelf_spine_label";
 import type { VerticalScrollGestureGate } from "./vertical_scroll_gesture_gate";
-import { create_shelf_round_icon_button } from "../views/shelf_round_icon";
+import {
+  create_shelf_round_icon_button,
+  create_shelf_round_icon_mark,
+  SHELF_ROUND_ICON_PLUS_GLYPH_SVG,
+} from "../views/shelf_round_icon";
+import { shows_not_in_library_cover_mark } from "./shelf_not_in_library_cover_mark_visibility";
 
 /** The turn from the cover to the back, and from the back to the cover, takes this long. */
 const ALBUM_SPIN_DURATION_MS = 400;
-/** The spin button sits this far in from the top left corner of the cover. */
+/** The spin button sits this far in from the top left corner of the cover, and the "not in library" mark from the top right. */
 const SPIN_BUTTON_INSET = 8;
 /** A clockwise arrow, drawn with the stroke of the settings icon, so the two round buttons match. */
 const SPIN_BUTTON_ICON_SVG = `
@@ -46,6 +51,11 @@ type AlbumSpinState = "showing_cover" | "turning_to_back" | "showing_back" | "tu
  */
 export class ShelfAlbumSpinLayer {
   private readonly spin_button = create_shelf_round_icon_button(SPIN_BUTTON_ICON_SVG, "Spin to see the tracks");
+  /** The "not in library" mark at the top right of the settled open cover. */
+  private readonly not_in_library_cover_mark = create_shelf_round_icon_mark(
+    SHELF_ROUND_ICON_PLUS_GLYPH_SVG,
+    "Not in your library",
+  );
   private settled_open_album: SettledOpenAlbum | null = null;
   private album_spin_state: AlbumSpinState = "showing_cover";
   private spin_stage: HTMLElement | null = null;
@@ -75,7 +85,9 @@ export class ShelfAlbumSpinLayer {
       },
       { passive: false },
     );
-    options.host_element.appendChild(this.spin_button);
+    this.not_in_library_cover_mark.classList.add("shelf_album_not_in_library_cover_mark");
+    this.not_in_library_cover_mark.hidden = true;
+    options.host_element.append(this.spin_button, this.not_in_library_cover_mark);
   }
 
   /**
@@ -96,7 +108,7 @@ export class ShelfAlbumSpinLayer {
       this.spin_stage.style.left = `${settled_open_album.cover_left_x}px`;
       this.spin_stage.style.top = `${settled_open_album.cover_top_y}px`;
     }
-    this.update_spin_button();
+    this.update_spin_button_and_not_in_library_cover_mark();
   }
 
   /** Marks the track Spotify is playing on the back of the album. Null clears the mark. */
@@ -158,16 +170,25 @@ export class ShelfAlbumSpinLayer {
     this.spin_box = null;
     this.track_rows_by_spotify_track_id.clear();
     this.album_spin_state = "showing_cover";
-    this.update_spin_button();
+    this.update_spin_button_and_not_in_library_cover_mark();
     this.options.on_spinning_album_change(null);
   }
 
-  private update_spin_button(): void {
+  private update_spin_button_and_not_in_library_cover_mark(): void {
     const settled_open_album = this.settled_open_album;
-    this.spin_button.hidden = !settled_open_album || this.spin_stage !== null;
+    const settled_open_album_is_turned = this.spin_stage !== null;
+    this.spin_button.hidden = !settled_open_album || settled_open_album_is_turned;
+    this.not_in_library_cover_mark.hidden = !shows_not_in_library_cover_mark(
+      settled_open_album?.saved_album ?? null,
+      settled_open_album_is_turned,
+    );
     if (settled_open_album) {
       this.spin_button.style.left = `${settled_open_album.cover_left_x + SPIN_BUTTON_INSET}px`;
       this.spin_button.style.top = `${settled_open_album.cover_top_y + SPIN_BUTTON_INSET}px`;
+      // The mark's right edge sits the inset in from the cover's right edge.
+      this.not_in_library_cover_mark.style.left =
+        `calc(${settled_open_album.cover_left_x + settled_open_album.cover_size - SPIN_BUTTON_INSET}px - var(--shelf_round_icon_size))`;
+      this.not_in_library_cover_mark.style.top = `${settled_open_album.cover_top_y + SPIN_BUTTON_INSET}px`;
     }
   }
 
@@ -189,7 +210,7 @@ export class ShelfAlbumSpinLayer {
     this.build_spin_stage(settled_open_album, cover_bitmap);
     cover_bitmap?.close();
     this.album_spin_state = "turning_to_back";
-    this.update_spin_button();
+    this.update_spin_button_and_not_in_library_cover_mark();
     this.options.on_spinning_album_change(saved_album);
     // One frame at the cover first, so the browser animates the turn instead of jumping to the back.
     requestAnimationFrame(() =>

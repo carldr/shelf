@@ -62,7 +62,7 @@ A scroll, a drag, a swipe, a click on a spine, or a click on the settings icon o
 Without a current track, it goes back to the album of the track that ▶ resumes.
 A click on the open album, on a track, on the heart or on a playback button does not start browsing. The shelf follows the album that you play.
 When Spotify plays an album that is not in your library, a CD for it stands in the middle of the shelf, and a following shelf scrolls to it, as to any album.
-A round "+" mark on its spine and cover, in the style of the settings icon, shows that the album is not in your library. Its cover fades in once Shelf has cached it.
+A round "+" mark at the top right of its open cover, in the style of the settings icon, shows that the album is not in your library. Its cover fades in once Shelf has cached it.
 If Spotify quits while a track of that album is paused, the CD stays, so that ▶ can resume the track.
 If you saved the album in Spotify after the last sync, the CD has no "+" mark, and Shelf syncs the library to put the album in its place.
 
@@ -254,6 +254,7 @@ src/                                   TypeScript frontend
     shelf_spine_label.ts               Spine label fitting and contrast
     shelf_cover_texture_cache.ts       Full cover textures, most recent first
     shelf_centre_cover_fade_base.ts    The cover under a new guest's cover while that cover fades in
+    shelf_not_in_library_cover_mark_visibility.ts  When the "+" mark shows on the open cover
     shelf_now_playing_follow.ts        When the popup shelf and the XENEON EDGE shelf move to the now-playing album
     shelf_edge_touch_gesture_recogniser.ts  Turns XENEON EDGE touches into taps, drags, flicks and swipes
     shelf_frame_stillness.ts           Whether the next frame draws the same picture, so the renderer stops drawing

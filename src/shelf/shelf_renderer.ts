@@ -9,7 +9,7 @@ import {
   Texture,
   UPDATE_PRIORITY,
 } from "pixi.js";
-import { is_uncached_guest_album, shows_not_in_library_mark } from "../library/guest_album";
+import { is_uncached_guest_album } from "../library/guest_album";
 import type { SavedAlbum } from "../library/saved_album";
 import {
   carry_album_index_values_into_next_album_list,
@@ -57,23 +57,6 @@ export const JEWEL_CASE_CAP_HEIGHT_RATIO = 0.035;
 /** The clear plastic rail on each side of the insert, as a share of the spine width. */
 const JEWEL_CASE_RAIL_WIDTH_RATIO = 0.06;
 export const JEWEL_CASE_BACK_COLOUR = 0x1c1c1f;
-
-/**
- * The "not in library" mark is a round "+" in the style of the app's icon buttons, such as the settings icon.
- * On the open cover it sits in the top right corner, clear of the spin button and the now-playing strip.
- */
-const NOT_IN_LIBRARY_COVER_MARK_SIZE_TO_COVER_SIZE_RATIO = 0.085;
-const NOT_IN_LIBRARY_COVER_MARK_INSET_TO_COVER_SIZE_RATIO = 0.035;
-/** On the spine the mark sits above the bottom hinge cap, and the label stops above it. */
-const NOT_IN_LIBRARY_SPINE_MARK_SIZE_TO_SPINE_WIDTH_RATIO = 0.62;
-/** The background and glyph colours of `.shelf_settings_icon_button` in styles.css. */
-const NOT_IN_LIBRARY_MARK_BACKGROUND_COLOUR = "rgba(20, 20, 22, 0.72)";
-const NOT_IN_LIBRARY_MARK_GLYPH_COLOUR = "rgba(255, 255, 255, 0.55)";
-/** The glyph of an icon button is 36 px in a 78 px circle, and its 24-unit SVG has a stroke of 1.8 units. */
-const NOT_IN_LIBRARY_MARK_GLYPH_SIZE_TO_MARK_SIZE_RATIO = 36 / 78;
-const NOT_IN_LIBRARY_MARK_GLYPH_STROKE_TO_GLYPH_SIZE_RATIO = 1.8 / 24;
-/** Each arm of the "+" is 7 of the glyph's 24 units, as in a "+" from 5 to 19. */
-const NOT_IN_LIBRARY_MARK_PLUS_ARM_TO_GLYPH_SIZE_RATIO = 7 / 24;
 
 /** The spine colour of an album without a sampled cover colour. */
 const NEUTRAL_COVER_FACE_COLOUR = 0x808080;
@@ -176,17 +159,12 @@ class ShelfAlbumDisplay {
   readonly jewel_case_overlay: Sprite;
   readonly cover_face = new Sprite(Texture.WHITE);
   readonly full_cover_face = new Sprite(Texture.WHITE);
-  readonly not_in_library_spine_mark: Sprite;
-  readonly not_in_library_cover_mark: Sprite;
   spine_colour = NEUTRAL_COVER_FACE_COLOUR;
-  /** See `shows_not_in_library_mark`. */
-  shows_not_in_library_mark = false;
   /** 0 shows only the thumbnail, 1 only the full cover. */
   full_cover_opacity = 0;
 
   constructor(
     jewel_case_overlay_texture: Texture,
-    not_in_library_mark_texture: Texture,
     private readonly spine_label_font_size: number,
   ) {
     this.case_back.tint = JEWEL_CASE_BACK_COLOUR;
@@ -199,8 +177,6 @@ class ShelfAlbumDisplay {
       style: { fontFamily: SPINE_LABEL_ALBUM_NAME_FONT_NAME, fontSize: spine_label_font_size },
     });
     this.jewel_case_overlay = new Sprite(jewel_case_overlay_texture);
-    this.not_in_library_spine_mark = new Sprite(not_in_library_mark_texture);
-    this.not_in_library_cover_mark = new Sprite(not_in_library_mark_texture);
     // Rotated a quarter turn clockwise, so the label reads from top to bottom as on UK CD spines.
     this.spine_label.rotation = Math.PI / 2;
     this.spine_label.addChild(this.artist_text, this.album_name_text);
@@ -209,16 +185,13 @@ class ShelfAlbumDisplay {
       this.spine_insert,
       this.spine_label,
       this.jewel_case_overlay,
-      this.not_in_library_spine_mark,
       this.cover_face,
       this.full_cover_face,
-      this.not_in_library_cover_mark,
     );
   }
 
   show_album(saved_album: SavedAlbum, spine_label_texts: SpineLabelTexts): void {
     this.full_cover_opacity = 0;
-    this.shows_not_in_library_mark = shows_not_in_library_mark(saved_album);
     this.spine_colour = saved_album.cover_dominant_colour
       ? parse_hex_colour(saved_album.cover_dominant_colour)
       : NEUTRAL_COVER_FACE_COLOUR;
@@ -272,7 +245,6 @@ export class ShelfRenderer {
   private readonly unused_displays: ShelfAlbumDisplay[] = [];
   private readonly open_amounts_by_album_index = new Map<number, number>();
   private jewel_case_overlay_texture: Texture = Texture.WHITE;
-  private not_in_library_mark_texture: Texture = Texture.WHITE;
   /** See `ShelfCentreCoverFadeBase`. Its album's cover face shows `NEW_CENTRE_RECORD_COVER_PLACEHOLDER_COLOUR`. */
   private centre_cover_fade_base: ShelfCentreCoverFadeBase | null = null;
   private spine_label_font_size = 11;
@@ -617,11 +589,6 @@ export class ShelfRenderer {
     this.jewel_case_overlay_texture = create_jewel_case_overlay_texture(this.shelf_geometry);
     if (previous_jewel_case_overlay_texture !== Texture.WHITE) {
       previous_jewel_case_overlay_texture.destroy(true);
-    }
-    const previous_not_in_library_mark_texture = this.not_in_library_mark_texture;
-    this.not_in_library_mark_texture = create_not_in_library_mark_texture(this.not_in_library_cover_mark_size());
-    if (previous_not_in_library_mark_texture !== Texture.WHITE) {
-      previous_not_in_library_mark_texture.destroy(true);
     }
     this.shelf_ledge
       .clear()
@@ -991,19 +958,10 @@ export class ShelfRenderer {
     display.spine_label.x = drawn_spine_width / 2 + (display.artist_text.height / 2) * (1 - open_amount);
     display.spine_label.y = this.spine_label_start_y();
 
-    // The spine mark narrows with the spine as the case turns.
-    const spine_mark_size = this.not_in_library_spine_mark_size();
-    display.not_in_library_spine_mark.visible = display.shows_not_in_library_mark && display.spine_label.visible;
-    display.not_in_library_spine_mark.width = spine_mark_size * (1 - open_amount);
-    display.not_in_library_spine_mark.height = spine_mark_size;
-    display.not_in_library_spine_mark.x = (drawn_spine_width - display.not_in_library_spine_mark.width) / 2;
-    display.not_in_library_spine_mark.y = cover_size - this.spine_label_start_y() - spine_mark_size;
-
     const saved_album = this.saved_albums[album_index];
     const cover_is_visible = open_amount > CLOSED_OPEN_AMOUNT_THRESHOLD;
     display.cover_face.visible = cover_is_visible;
     display.full_cover_face.visible = false;
-    display.not_in_library_cover_mark.visible = cover_is_visible && display.shows_not_in_library_mark;
     const cover_fade_base =
       this.centre_cover_fade_base?.spotify_album_id === saved_album.spotify_album_id ? this.centre_cover_fade_base : null;
     if (cover_is_visible) {
@@ -1036,7 +994,7 @@ export class ShelfRenderer {
   }
 
   /**
-   * Places the cover thumbnail, the full cover and the cover mark of an album whose cover shows.
+   * Places the cover thumbnail and the full cover of an album whose cover shows.
    * With a fade base, the base takes the place of the thumbnail.
    */
   private position_cover_faces(
@@ -1070,15 +1028,6 @@ export class ShelfRenderer {
       display.cover_face.tint = NEW_CENTRE_RECORD_COVER_PLACEHOLDER_COLOUR;
     }
 
-    const cover_mark_size = this.not_in_library_cover_mark_size();
-    const cover_mark_inset = cover_size * NOT_IN_LIBRARY_COVER_MARK_INSET_TO_COVER_SIZE_RATIO;
-    display.not_in_library_cover_mark.width = cover_mark_size * open_amount;
-    display.not_in_library_cover_mark.height = cover_mark_size;
-    display.not_in_library_cover_mark.x =
-      drawn_spine_width + drawn_cover_width - (cover_mark_inset + cover_mark_size) * open_amount;
-    display.not_in_library_cover_mark.y = cover_mark_inset;
-    display.not_in_library_cover_mark.tint = lit_tint;
-
     // The full cover loads only once the album has stayed in the middle, then fades in.
     const album_has_settled_in_middle =
       this.centre_album_open && album_index === this.focused_album_index && full_cover_load_delay_passed;
@@ -1111,7 +1060,7 @@ export class ShelfRenderer {
   private acquire_display(album_index: number): ShelfAlbumDisplay {
     const display =
       this.unused_displays.pop() ??
-      new ShelfAlbumDisplay(this.jewel_case_overlay_texture, this.not_in_library_mark_texture, this.spine_label_font_size);
+      new ShelfAlbumDisplay(this.jewel_case_overlay_texture, this.spine_label_font_size);
     display.show_album(this.saved_albums[album_index], this.spine_label_texts(album_index));
     this.shelf_content.addChild(display.container);
     this.displays_by_album_index.set(album_index, display);
@@ -1129,31 +1078,17 @@ export class ShelfRenderer {
     return this.shelf_geometry.cover_size * JEWEL_CASE_CAP_HEIGHT_RATIO + SPINE_LABEL_PADDING_ALONG_SPINE;
   }
 
-  private not_in_library_cover_mark_size(): number {
-    return Math.round(this.shelf_geometry.cover_size * NOT_IN_LIBRARY_COVER_MARK_SIZE_TO_COVER_SIZE_RATIO);
-  }
-
-  private not_in_library_spine_mark_size(): number {
-    return Math.round(this.shelf_geometry.spine_width * NOT_IN_LIBRARY_SPINE_MARK_SIZE_TO_SPINE_WIDTH_RATIO);
-  }
-
   private spine_label_texts(album_index: number): SpineLabelTexts {
     let spine_label_texts = this.spine_label_texts_by_album_index[album_index];
     if (!spine_label_texts) {
-      const saved_album = this.saved_albums[album_index];
-      // The label stops one label gap above the spine mark.
-      const spine_label_gap = this.spine_label_font_size * SPINE_LABEL_GAP_TO_FONT_SIZE_RATIO;
-      const not_in_library_spine_mark_length = shows_not_in_library_mark(saved_album)
-        ? this.not_in_library_spine_mark_size() + spine_label_gap
-        : 0;
       const measure_with_font = (font_weight: string) => (text: string) => {
         this.label_measuring_context.font = `${font_weight} ${this.spine_label_font_size}px ${SPINE_LABEL_FONT_FAMILY}`;
         return this.label_measuring_context.measureText(text).width;
       };
       spine_label_texts = fit_spine_label_texts(
-        saved_album,
-        this.shelf_geometry.cover_size - 2 * this.spine_label_start_y() - not_in_library_spine_mark_length,
-        spine_label_gap,
+        this.saved_albums[album_index],
+        this.shelf_geometry.cover_size - 2 * this.spine_label_start_y(),
+        this.spine_label_font_size * SPINE_LABEL_GAP_TO_FONT_SIZE_RATIO,
         measure_with_font("700"),
         measure_with_font("400"),
       );
@@ -1245,38 +1180,6 @@ function create_jewel_case_overlay_texture(shelf_geometry: ShelfGeometry): Textu
   overlay_context.fillRect(spine_width - 1, 0, 1, spine_height);
 
   return Texture.from(overlay_canvas);
-}
-
-/**
- * The "not in library" mark, drawn once per cover size at screen resolution and scaled down for the spine:
- * a dark translucent circle with a thin "+", like the settings icon button.
- */
-function create_not_in_library_mark_texture(mark_size: number): Texture {
-  const pixel_ratio = window.devicePixelRatio;
-  const mark_canvas = document.createElement("canvas");
-  mark_canvas.width = mark_canvas.height = Math.max(1, Math.round(mark_size * pixel_ratio));
-  const mark_context = mark_canvas.getContext("2d")!;
-  mark_context.scale(pixel_ratio, pixel_ratio);
-  const centre = mark_size / 2;
-
-  mark_context.beginPath();
-  mark_context.arc(centre, centre, mark_size / 2, 0, Math.PI * 2);
-  mark_context.fillStyle = NOT_IN_LIBRARY_MARK_BACKGROUND_COLOUR;
-  mark_context.fill();
-
-  const glyph_size = mark_size * NOT_IN_LIBRARY_MARK_GLYPH_SIZE_TO_MARK_SIZE_RATIO;
-  const plus_arm_length = glyph_size * NOT_IN_LIBRARY_MARK_PLUS_ARM_TO_GLYPH_SIZE_RATIO;
-  mark_context.beginPath();
-  mark_context.moveTo(centre - plus_arm_length, centre);
-  mark_context.lineTo(centre + plus_arm_length, centre);
-  mark_context.moveTo(centre, centre - plus_arm_length);
-  mark_context.lineTo(centre, centre + plus_arm_length);
-  mark_context.lineCap = "round";
-  mark_context.lineWidth = Math.max(1, glyph_size * NOT_IN_LIBRARY_MARK_GLYPH_STROKE_TO_GLYPH_SIZE_RATIO);
-  mark_context.strokeStyle = NOT_IN_LIBRARY_MARK_GLYPH_COLOUR;
-  mark_context.stroke();
-
-  return Texture.from(mark_canvas);
 }
 
 function scale_colour_brightness(rgb_colour: number, brightness: number): number {

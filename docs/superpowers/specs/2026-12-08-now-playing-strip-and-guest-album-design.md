@@ -42,7 +42,7 @@ The Edge shelf had this rule before this feature. `src/shelf/shelf_now_playing_f
 
 - **When:** the album of the current track, playing or paused, is not in the library.
 - **Where:** in the middle of the album list, at index `floor(album_count / 2)` of the sorted library. The neighbours depend on the sort order. While following, the shelf scrolls to the guest CD, as to any album.
-- **What it shows:** a jewel case like the others. Its spine carries the album name and artist, and the colour sampled from its cover. A small mark on the case shows that the album is not in the library. The look of the mark is the designer's call.
+- **What it shows:** a jewel case like the others. Its spine carries the album name and artist, and the colour sampled from its cover. A round "+" mark at the top right of the open cover shows that the album is not in the library. It has the style of the settings icon. The spine has no mark. (User's decision, 2026-12-11.)
 - **Cover:** the insert shows a neutral colour until the cover arrives. The cover then fades in, as full covers do now.
 - **Change:** when the current album becomes a library album, the guest leaves the list, and a following shelf scrolls to the library album. When the current album becomes another guest album, the new guest takes the same place. Its cover shows dark grey at once, and the new cover fades in over the grey when it loads, so the old guest's cover never shows under the new track. (User's request, 2026-12-10.)
 - **No track:** the guest leaves the list. The guest stays while it is the album of the resumable paused track, so ▶ on its strip can resume that track. It leaves when another track plays or the resumable paused track clears.
