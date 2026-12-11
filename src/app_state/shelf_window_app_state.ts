@@ -3,7 +3,6 @@ import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 import { resolve_album_covers_directory_path } from "../library/album_cover_cache";
 import {
   insert_guest_album_into_sorted_albums,
-  is_library_change_that_takes_in_guest_album,
   is_same_guest_album,
   type GuestAlbum,
 } from "../library/guest_album";
@@ -73,7 +72,7 @@ export interface ShelfWindowViewHooks {
   listen_to_window_events(): Promise<unknown>[];
   /** Runs after every listener is ready and before the snapshot request. */
   before_state_snapshot?: () => Promise<void>;
-  /** Runs after the shelf view shows a new album list from a library broadcast. */
+  /** Runs after the shelf view shows a new album list from a library broadcast, kept in place or reset. */
   after_album_list_reset?: () => void;
   /** True for a window whose new shelf view opens the now-playing album in the middle when it first shows albums. */
   open_now_playing_album_in_new_shelf_view?: boolean;
@@ -142,18 +141,17 @@ export class ShelfWindowAppState {
       if (!shelf_view) {
         return;
       }
-      // When the library only takes in the guest's album, the album keeps its place on screen and stays open.
-      if (
-        previous_library_state?.saved_album_sort_order === library_state.saved_album_sort_order &&
-        is_library_change_that_takes_in_guest_album(
-          previous_library_state.sorted_saved_albums,
-          library_state.sorted_saved_albums,
-          this.now_playing_guest_album,
-        )
-      ) {
-        this.show_albums_keeping_centre_album_in_shelf_view();
-      } else {
+      // A changed library keeps the shelf where it is, so a browsing shelf stays at its album, open or turned.
+      // A new sort order and a change between demo and real library put every album in another place, so the shelf resets.
+      // A new shelf view resets too, because its first albums open the now-playing album.
+      const shelf_resets =
+        previous_library_state?.saved_album_sort_order !== library_state.saved_album_sort_order ||
+        previous_library_state.demo_mode_enabled !== library_state.demo_mode_enabled ||
+        (shelf_view === this.known_shelf_view && this.new_shelf_view_awaits_first_albums);
+      if (shelf_resets) {
         this.show_albums_in_shelf_view(shelf_view, library_state);
+      } else {
+        this.show_albums_keeping_centre_album_in_shelf_view();
       }
       this.view_hooks.after_album_list_reset?.();
     }
