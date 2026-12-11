@@ -37,6 +37,7 @@ The demo shows 240 made-up albums with generated covers.
 | Scroll up over the back of the album | Turns it back to its cover. Over a track list that scrolls, it scrolls the list instead. |
 | Click a track | Plays the album from that track in Spotify. |
 | Click the heart on the now-playing strip | Adds the track to your Liked Songs, or removes it. |
+| Click "+" on the open cover of an album that is not in your library | Adds the album to your Spotify library. |
 | Click ⏮ or ⏭ on the now-playing strip | Skips to the previous or the next track. After the first 5 seconds of a track, ⏮ restarts the track, as in the Spotify app. |
 | Click ⏸ or ▶ on the now-playing strip | Pauses the track, or resumes it from the same place. If Spotify quit while it was paused, ▶ starts Spotify and plays the same track from the same place. |
 | Click the small cover on the back | Turns the album back to its cover. |
@@ -60,11 +61,14 @@ A pause, or a pause and a resume of the same album, does not move the shelf.
 A scroll, a drag, a swipe, a click on a spine, or a click on the settings icon or in the settings panel starts browsing: the shelf stays where you put it.
 30 seconds after the last of these, the shelf closes the settings panel, goes back to the current album, playing or paused, and follows again.
 Without a current track, it goes back to the album of the track that ▶ resumes.
-A click on the open album, on a track, on the heart or on a playback button does not start browsing. The shelf follows the album that you play.
+A click on the open album, on a track, on the heart, on a playback button or on the "+" does not start browsing. The shelf follows the album that you play.
 When Spotify plays an album that is not in your library, a CD for it stands in the middle of the shelf, and a following shelf scrolls to it, as to any album.
-A round "+" mark at the top right of its open cover, in the style of the settings icon, shows that the album is not in your library. Its cover fades in once Shelf has cached it.
+A round "+" button at the top right of its open cover, in the style of the settings icon, shows that the album is not in your library. Its cover fades in once Shelf has cached it.
+A click or a tap on the "+" adds the album to your Spotify library. The "+" hides at once, and Shelf syncs the library to put the album in its place.
+If Spotify refuses, the "+" shows again and the shelf shows "Spotify could not add the album to your library.", or the time until which Spotify asked Shelf to wait.
+In demo mode, the "+" shows the demo notice and changes nothing.
 If Spotify quits while a track of that album is paused, the CD stays, so that ▶ can resume the track.
-If you saved the album in Spotify after the last sync, the CD has no "+" mark, and Shelf syncs the library to put the album in its place.
+If you saved the album in Spotify after the last sync, the CD has no "+", and Shelf syncs the library to put the album in its place.
 
 While the current album is open in the middle, the bottom third of its cover shows the now-playing strip.
 The strip shows while the shelf follows and while you browse.
@@ -94,7 +98,7 @@ The Edge shelf keeps its own position. The CDs use the full height of the screen
 A mouse click on the Edge shelf works as on the popup, and the app you type in keeps the keyboard.
 The Edge shelf follows what Spotify plays by the same rule as the popup shelf.
 A tap on a spine, a drag, a flick, a swipe, or a tap or swipe on the settings icon or in the settings panel starts browsing.
-A tap on the open album, on a track, on the heart or on a playback button does not.
+A tap on the open album, on a track, on the heart, on a playback button or on the "+" does not.
 The Edge shelf shows the now-playing strip on the current album's cover, as the popup shelf does.
 A tap on the strip outside its buttons acts as a tap on the album, so it does nothing.
 Without a connected Spotify account and without demo mode, the Edge shows "Connect Spotify in Shelf's menu bar window."
@@ -254,7 +258,8 @@ src/                                   TypeScript frontend
     shelf_spine_label.ts               Spine label fitting and contrast
     shelf_cover_texture_cache.ts       Full cover textures, most recent first
     shelf_centre_cover_fade_base.ts    The cover under a new guest's cover while that cover fades in
-    shelf_not_in_library_cover_mark_visibility.ts  When the "+" mark shows on the open cover
+    shelf_add_album_to_library_button_visibility.ts  When the "+" shows on the open cover
+    shelf_guest_album_library_save_requests.ts  The guests whose "+" this window tapped: hidden at once, shown again if Spotify refuses
     shelf_now_playing_follow.ts        When the popup shelf and the XENEON EDGE shelf move to the now-playing album
     shelf_edge_touch_gesture_recogniser.ts  Turns XENEON EDGE touches into taps, drags, flicks and swipes
     shelf_frame_stillness.ts           Whether the next frame draws the same picture, so the renderer stops drawing
@@ -266,7 +271,7 @@ src/                                   TypeScript frontend
   views/
     shelf_view.ts                      Shelf, with the settings icon and panel over it, in the popup and on the XENEON EDGE
     shelf_settings_panel.ts            The settings icon and panel of both shelves
-    shelf_round_icon.ts                The round icons: settings, spin, turn and the "not in library" mark
+    shelf_round_icon.ts                The round icons: settings, spin, turn and the "+" that adds an album to the library
     shelf_spotify_rate_limit_panel.ts  The panel over the dimmed shelf while Spotify's rate limit blocks Shelf, and its countdown
     shelf_spotify_rate_limit_shelf_input_block.ts  Which clicks, keys and Edge gestures the shelf ignores while that panel shows
     shelf_now_playing_strip.ts         The track, artists, progress, heart and playback buttons over the open cover
