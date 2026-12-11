@@ -45,7 +45,7 @@ describe("shows_add_album_to_library_button", () => {
     expect(shows_add_album_to_library_button(guest_album(true), false, false)).toBe(false);
   });
 
-  it("hides_on_a_guest_whose_save_this_window_requested", () => {
+  it("hides_on_a_guest_whose_save_from_this_window_succeeded", () => {
     expect(shows_add_album_to_library_button(guest_album(null), false, true)).toBe(false);
   });
 });

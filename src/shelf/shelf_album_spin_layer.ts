@@ -5,7 +5,11 @@ import { start_overflowing_text_scroll_animation } from "./overflowing_text_scro
 import { JEWEL_CASE_BACK_COLOUR, JEWEL_CASE_CAP_HEIGHT_RATIO, type SettledOpenAlbum } from "./shelf_renderer";
 import { choose_album_spine_and_label_css_colours } from "./shelf_spine_label";
 import type { VerticalScrollGestureGate } from "./vertical_scroll_gesture_gate";
-import { create_shelf_round_icon_button, SHELF_ROUND_ICON_PLUS_GLYPH_SVG } from "../views/shelf_round_icon";
+import {
+  create_shelf_round_icon_button,
+  SHELF_ROUND_ICON_PLUS_GLYPH_SVG,
+  SHELF_SPINNER_GLYPH_SVG,
+} from "../views/shelf_round_icon";
 import { shows_add_album_to_library_button } from "./shelf_add_album_to_library_button_visibility";
 import { ShelfGuestAlbumLibrarySaveRequests } from "./shelf_guest_album_library_save_requests";
 import { choose_shelf_wheel_scroll_direction } from "./shelf_wheel_scroll_direction";
@@ -56,7 +60,10 @@ type AlbumSpinState = "showing_cover" | "turning_to_back" | "showing_back" | "tu
  */
 export class ShelfAlbumSpinLayer {
   private readonly spin_button = create_shelf_round_icon_button(SPIN_BUTTON_ICON_SVG, "Spin to see the tracks");
-  /** The "+" at the top right of the settled open cover of an album that is not in the library. */
+  /**
+   * The "+" at the top right of the settled open cover of an album that is not in the library.
+   * It shows the spinner while its request runs.
+   */
   private readonly add_album_to_library_button = create_shelf_round_icon_button(
     SHELF_ROUND_ICON_PLUS_GLYPH_SVG,
     "Add the album to your library",
@@ -199,7 +206,7 @@ export class ShelfAlbumSpinLayer {
     this.options.on_spinning_album_change(null);
   }
 
-  /** Sends the request to add the settled open guest album to the library. The "+" hides at once. */
+  /** Sends the request to add the settled open guest album to the library. The "+" shows the spinner until the answer. */
   private add_settled_open_album_to_library(): void {
     const settled_open_album = this.settled_open_album;
     if (!settled_open_album) {
@@ -211,15 +218,27 @@ export class ShelfAlbumSpinLayer {
     );
   }
 
+  /** Shows the spinner in the "+" while its request runs, and else the plus. It changes the glyph only when the state changes. */
+  private show_add_album_to_library_button_glyph(album_save_pending: boolean): void {
+    if (this.add_album_to_library_button.getAttribute("aria-busy") === String(album_save_pending)) {
+      return;
+    }
+    this.add_album_to_library_button.setAttribute("aria-busy", String(album_save_pending));
+    this.add_album_to_library_button.innerHTML = album_save_pending ? SHELF_SPINNER_GLYPH_SVG : SHELF_ROUND_ICON_PLUS_GLYPH_SVG;
+  }
+
   private update_spin_button_and_add_album_to_library_button(): void {
     const settled_open_album = this.settled_open_album;
     const settled_open_album_is_turned = this.spin_stage !== null;
     this.spin_button.hidden = !settled_open_album || settled_open_album_is_turned;
+    const settled_open_album_id = settled_open_album?.saved_album.spotify_album_id ?? null;
     this.add_album_to_library_button.hidden = !shows_add_album_to_library_button(
       settled_open_album?.saved_album ?? null,
       settled_open_album_is_turned,
-      settled_open_album !== null &&
-        this.guest_album_library_save_requests.is_save_requested(settled_open_album.saved_album.spotify_album_id),
+      settled_open_album_id !== null && this.guest_album_library_save_requests.is_save_succeeded(settled_open_album_id),
+    );
+    this.show_add_album_to_library_button_glyph(
+      settled_open_album_id !== null && this.guest_album_library_save_requests.is_save_pending(settled_open_album_id),
     );
     if (settled_open_album) {
       this.spin_button.style.left = `${settled_open_album.cover_left_x + SPIN_BUTTON_INSET}px`;

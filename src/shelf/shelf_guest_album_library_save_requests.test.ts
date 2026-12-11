@@ -74,15 +74,17 @@ async function settle_promises(): Promise<void> {
 }
 
 describe("ShelfGuestAlbumLibrarySaveRequests", () => {
-  it("a_save_request_hides_the_plus_at_once_and_a_success_keeps_it_hidden", async () => {
+  it("a_save_request_shows_the_spinner_until_the_answer_and_a_success_hides_the_plus", async () => {
     const fakes = create_save_requests_with_fake_answers();
     fakes.save_requests.request_save("guest", fakes.send_save_guest_album_request);
-    expect(fakes.save_requests.is_save_requested("guest")).toBe(true);
+    expect(fakes.save_requests.is_save_pending("guest")).toBe(true);
+    expect(fakes.save_requests.is_save_succeeded("guest")).toBe(false);
     expect(fakes.save_requests_change_count()).toBe(1);
     fakes.sent_save_request_answers[0](true);
     await settle_promises();
-    expect(fakes.save_requests.is_save_requested("guest")).toBe(true);
-    expect(fakes.save_requests_change_count()).toBe(1);
+    expect(fakes.save_requests.is_save_pending("guest")).toBe(false);
+    expect(fakes.save_requests.is_save_succeeded("guest")).toBe(true);
+    expect(fakes.save_requests_change_count()).toBe(2);
   });
 
   it("a_refused_save_shows_the_plus_again", async () => {
@@ -90,7 +92,8 @@ describe("ShelfGuestAlbumLibrarySaveRequests", () => {
     fakes.save_requests.request_save("guest", fakes.send_save_guest_album_request);
     fakes.sent_save_request_answers[0](false);
     await settle_promises();
-    expect(fakes.save_requests.is_save_requested("guest")).toBe(false);
+    expect(fakes.save_requests.is_save_pending("guest")).toBe(false);
+    expect(fakes.save_requests.is_save_succeeded("guest")).toBe(false);
     expect(fakes.save_requests_change_count()).toBe(2);
   });
 
@@ -99,10 +102,11 @@ describe("ShelfGuestAlbumLibrarySaveRequests", () => {
     fakes.save_requests.request_save("guest", fakes.send_save_guest_album_request);
     fakes.sent_save_request_failures[0](new Error("The reply did not arrive."));
     await settle_promises();
-    expect(fakes.save_requests.is_save_requested("guest")).toBe(false);
+    expect(fakes.save_requests.is_save_pending("guest")).toBe(false);
+    expect(fakes.save_requests.is_save_succeeded("guest")).toBe(false);
   });
 
-  it("a_second_tap_while_the_save_is_pending_sends_nothing", () => {
+  it("a_second_tap_while_the_spinner_shows_sends_nothing", () => {
     const fakes = create_save_requests_with_fake_answers();
     fakes.save_requests.request_save("guest", fakes.send_save_guest_album_request);
     fakes.save_requests.request_save("guest", fakes.send_save_guest_album_request);
@@ -116,10 +120,10 @@ describe("ShelfGuestAlbumLibrarySaveRequests", () => {
     await settle_promises();
     // The reply came before the broadcast: the shown guest is not saved yet, so the "+" stays hidden.
     fakes.save_requests.forget_succeeded_saves_that_shown_albums_confirm([create_guest_album("album_a", null)]);
-    expect(fakes.save_requests.is_save_requested("album_a")).toBe(true);
+    expect(fakes.save_requests.is_save_succeeded("album_a")).toBe(true);
     // The sync made album a a library album, and it stays the settled open album.
     fakes.save_requests.forget_succeeded_saves_that_shown_albums_confirm([create_library_album("album_a")]);
-    expect(fakes.save_requests.is_save_requested("album_a")).toBe(false);
+    expect(fakes.save_requests.is_save_succeeded("album_a")).toBe(false);
     // The user removed album a in Spotify, and a later sync made it an unsaved guest again.
     const unsaved_guest_album_a = create_guest_album("album_a", false);
     fakes.save_requests.forget_succeeded_saves_that_shown_albums_confirm([unsaved_guest_album_a]);
@@ -127,7 +131,7 @@ describe("ShelfGuestAlbumLibrarySaveRequests", () => {
       shows_add_album_to_library_button(
         unsaved_guest_album_a,
         false,
-        fakes.save_requests.is_save_requested(unsaved_guest_album_a.spotify_album_id),
+        fakes.save_requests.is_save_succeeded(unsaved_guest_album_a.spotify_album_id),
       ),
     ).toBe(true);
   });
@@ -140,27 +144,28 @@ describe("ShelfGuestAlbumLibrarySaveRequests", () => {
     fakes.sent_save_request_answers[1](true);
     await settle_promises();
     fakes.save_requests.forget_succeeded_saves_that_shown_albums_confirm([create_guest_album("album_a", true)]);
-    expect(fakes.save_requests.is_save_requested("album_a")).toBe(false);
-    expect(fakes.save_requests.is_save_requested("album_b")).toBe(false);
+    expect(fakes.save_requests.is_save_succeeded("album_a")).toBe(false);
+    expect(fakes.save_requests.is_save_succeeded("album_b")).toBe(false);
   });
 
   it("a_pending_save_stays_whatever_the_shown_albums_are", () => {
     const fakes = create_save_requests_with_fake_answers();
     fakes.save_requests.request_save("album_a", fakes.send_save_guest_album_request);
     fakes.save_requests.forget_succeeded_saves_that_shown_albums_confirm([create_library_album("album_a")]);
-    expect(fakes.save_requests.is_save_requested("album_a")).toBe(true);
+    expect(fakes.save_requests.is_save_pending("album_a")).toBe(true);
   });
 
-  it("a_pending_save_without_an_answer_shows_the_plus_again_after_30_seconds_and_ignores_a_late_answer", async () => {
+  it("a_spinner_without_an_answer_shows_the_plus_again_after_30_seconds_and_ignores_a_late_answer", async () => {
     const fakes = create_save_requests_with_fake_answers();
     fakes.save_requests.request_save("guest", fakes.send_save_guest_album_request);
     expect([...fakes.pending_timeouts.values()].map((pending_timeout) => pending_timeout.delay_ms)).toEqual([30_000]);
     fakes.run_pending_timeouts();
-    expect(fakes.save_requests.is_save_requested("guest")).toBe(false);
+    expect(fakes.save_requests.is_save_pending("guest")).toBe(false);
     expect(fakes.save_requests_change_count()).toBe(2);
     fakes.sent_save_request_answers[0](true);
     await settle_promises();
-    expect(fakes.save_requests.is_save_requested("guest")).toBe(false);
+    expect(fakes.save_requests.is_save_pending("guest")).toBe(false);
+    expect(fakes.save_requests.is_save_succeeded("guest")).toBe(false);
     expect(fakes.save_requests_change_count()).toBe(2);
   });
 
