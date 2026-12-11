@@ -363,6 +363,32 @@ button.shelf_round_icon:active {
   background: rgba(40, 40, 44, 0.85);
 }
 
+/* The spinner of a button whose request to Spotify runs. It turns once a second in the glyph colour of its button. */
+svg.shelf_spinner_glyph {
+  fill: none;
+  stroke: currentColor;
+  animation: shelf_spinner_glyph_turn 1s linear infinite;
+}
+
+@keyframes shelf_spinner_glyph_turn {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+/* With reduced motion, the spinner does not turn. It pulses its opacity. */
+@media (prefers-reduced-motion: reduce) {
+  svg.shelf_spinner_glyph {
+    animation: shelf_spinner_glyph_pulse 1.2s ease-in-out infinite;
+  }
+}
+
+@keyframes shelf_spinner_glyph_pulse {
+  50% {
+    opacity: 0.4;
+  }
+}
+
 /* Covers the shelf while the panel is open, so a tap outside the panel only closes it. */
 .shelf_settings_panel_dismiss_layer {
   position: absolute;

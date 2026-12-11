@@ -11,6 +11,16 @@ export const SHELF_ROUND_ICON_PLUS_GLYPH_SVG = `
     <path d="M5 12h14M12 5v14"/>
   </svg>`;
 
+/**
+ * The spinner that a button shows in place of its glyph while its request to Spotify runs.
+ * Three quarters of a circle. The `.shelf_spinner_glyph` class in styles.css turns it, or pulses it for reduced motion.
+ */
+export const SHELF_SPINNER_GLYPH_SVG = `
+  <svg class="shelf_spinner_glyph" viewBox="0 0 24 24" width="24" height="24" aria-hidden="true" fill="none"
+       stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M12 4a8 8 0 1 1-8 8"/>
+  </svg>`;
+
 /** A round icon button. The caller adds a class that places it, and its click listener. */
 export function create_shelf_round_icon_button(glyph_svg: string, accessible_label: string): HTMLButtonElement {
   const round_icon_button = document.createElement("button");
