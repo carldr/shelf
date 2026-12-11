@@ -41,6 +41,18 @@ describe("find_album_index_in_next_album_list", () => {
     expect(find_album_index_in_next_album_list(albums("a", "b", "g"), 2, new Map([["a", 0], ["b", 1]]))).toBe(1);
   });
 
+  it("album_that_left_gives_its_place_to_the_album_after_it_when_albums_before_it_also_left", () => {
+    const previous_albums = albums("a", "b", "c", "d", "e");
+    expect(find_album_index_in_next_album_list(previous_albums, 2, album_indexes_by_spotify_album_id(albums("b", "d", "e")))).toBe(1);
+  });
+
+  it("album_that_left_gives_its_place_to_the_album_after_it_when_albums_before_it_joined", () => {
+    const previous_albums = albums("a", "b", "c", "d");
+    expect(
+      find_album_index_in_next_album_list(previous_albums, 2, album_indexes_by_spotify_album_id(albums("x", "y", "a", "b", "d"))),
+    ).toBe(4);
+  });
+
   it("empty_next_list_gives_index_zero", () => {
     expect(find_album_index_in_next_album_list(albums("g"), 0, new Map())).toBe(0);
   });

@@ -2,9 +2,9 @@ import type { SavedAlbum } from "../library/saved_album";
 import { find_closed_album_index_at, type ShelfGeometry } from "./shelf_layout";
 
 /**
- * The index of an album after the album list changes, for example when the guest joins or leaves.
- * An album still in the list gets its new index. For an album that left, the index stays where it was,
- * within the next list, so the shelf stays near the same place. An empty next list gives 0.
+ * The index of an album after the album list changes, for example when the guest joins or leaves or a sync ends.
+ * An album still in the list gets its new index. An album that left gets the index after the nearest album before it
+ * that is still in the list, so the album after it takes its place. An empty next list gives 0.
  */
 export function find_album_index_in_next_album_list(
   previous_saved_albums: readonly SavedAlbum[],
@@ -18,7 +18,17 @@ export function find_album_index_in_next_album_list(
   if (next_album_index !== undefined) {
     return next_album_index;
   }
-  return Math.max(0, Math.min(previous_album_index, next_album_indexes_by_spotify_album_id.size - 1));
+  let index_after_nearest_album_before = 0;
+  for (let earlier_album_index = previous_album_index - 1; earlier_album_index >= 0; earlier_album_index -= 1) {
+    const earlier_next_album_index = next_album_indexes_by_spotify_album_id.get(
+      previous_saved_albums[earlier_album_index].spotify_album_id,
+    );
+    if (earlier_next_album_index !== undefined) {
+      index_after_nearest_album_before = earlier_next_album_index + 1;
+      break;
+    }
+  }
+  return Math.max(0, Math.min(index_after_nearest_album_before, next_album_indexes_by_spotify_album_id.size - 1));
 }
 
 /**
