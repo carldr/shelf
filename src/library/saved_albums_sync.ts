@@ -51,13 +51,15 @@ interface SpotifySavedAlbumsPage {
   total: number;
 }
 
+const FIRST_SAVED_ALBUMS_PAGE_PATH = `/me/albums?limit=${SAVED_ALBUMS_PAGE_SIZE}&offset=0`;
+
 /** Reads every page of GET /me/albums, following each page's `next` URL. */
 export async function fetch_all_saved_albums(
   spotify_web_api_client: Pick<SpotifyWebApiClient, "get_json">,
   on_progress: (fetched_album_count: number, total_album_count: number) => void = () => {},
 ): Promise<SavedAlbum[]> {
   const saved_albums: SavedAlbum[] = [];
-  let next_page_url: string | null = `/me/albums?limit=${SAVED_ALBUMS_PAGE_SIZE}&offset=0`;
+  let next_page_url: string | null = FIRST_SAVED_ALBUMS_PAGE_PATH;
   while (next_page_url) {
     const saved_albums_page: SpotifySavedAlbumsPage = await spotify_web_api_client.get_json(next_page_url);
     saved_albums.push(...saved_albums_page.items.map(convert_spotify_saved_album_item));
@@ -65,4 +67,31 @@ export async function fetch_all_saved_albums(
     next_page_url = saved_albums_page.next;
   }
   return saved_albums;
+}
+
+/**
+ * Reads only the first page of GET /me/albums, with one request, and converts its albums as the sync does.
+ * Spotify lists the most recently added albums first, so an album that the user saved just now is on this page.
+ */
+export async function fetch_first_saved_albums_page(
+  spotify_web_api_client: Pick<SpotifyWebApiClient, "get_json">,
+): Promise<SavedAlbum[]> {
+  const saved_albums_page: SpotifySavedAlbumsPage = await spotify_web_api_client.get_json(FIRST_SAVED_ALBUMS_PAGE_PATH);
+  return saved_albums_page.items.map(convert_spotify_saved_album_item);
+}
+
+/**
+ * Returns a new library with `saved_album` in Spotify's order, which puts the most recently added album first.
+ * It keeps `synced_at`, because the library did not get a full sync.
+ */
+export function insert_saved_album_into_saved_albums_library(
+  saved_albums_library: SavedAlbumsLibrary,
+  saved_album: SavedAlbum,
+): SavedAlbumsLibrary {
+  const saved_albums = [...saved_albums_library.saved_albums];
+  const first_older_album_index = saved_albums.findIndex(
+    (library_album) => library_album.added_at.localeCompare(saved_album.added_at) < 0,
+  );
+  saved_albums.splice(first_older_album_index === -1 ? saved_albums.length : first_older_album_index, 0, saved_album);
+  return { ...saved_albums_library, saved_albums };
 }
