@@ -13,6 +13,10 @@ import {
 import { shows_add_album_to_library_button } from "./shelf_add_album_to_library_button_visibility";
 import { ShelfGuestAlbumLibrarySaveRequests } from "./shelf_guest_album_library_save_requests";
 import { choose_shelf_wheel_scroll_direction } from "./shelf_wheel_scroll_direction";
+import {
+  is_settled_open_album_change_that_keeps_turned_album,
+  shown_albums_hold_turned_album,
+} from "./shelf_album_spin_turned_album_keeping";
 
 /** The turn from the cover to the back, and from the back to the cover, takes this long. */
 const ALBUM_SPIN_DURATION_MS = 400;
@@ -121,12 +125,7 @@ export class ShelfAlbumSpinLayer {
   set_settled_open_album(settled_open_album: SettledOpenAlbum | null): void {
     const previous = this.settled_open_album;
     this.settled_open_album = settled_open_album;
-    const same_album_and_size =
-      previous !== null &&
-      settled_open_album !== null &&
-      previous.saved_album === settled_open_album.saved_album &&
-      previous.cover_size === settled_open_album.cover_size;
-    if (this.spin_stage && !same_album_and_size) {
+    if (this.spin_stage && !is_settled_open_album_change_that_keeps_turned_album(previous, settled_open_album)) {
       this.put_album_back_at_once();
     } else if (this.spin_stage && settled_open_album) {
       this.spin_stage.style.left = `${settled_open_album.cover_left_x}px`;
@@ -137,10 +136,14 @@ export class ShelfAlbumSpinLayer {
 
   /**
    * Receives each album list that the shelf shows. A list that confirms a save from the "+" ends that save,
-   * so the guest record decides again whether the "+" shows.
+   * so the guest record decides again whether the "+" shows. A list without the turned album puts it back at once.
    */
   apply_shown_albums(shown_albums: readonly SavedAlbum[]): void {
     this.guest_album_library_save_requests.forget_succeeded_saves_that_shown_albums_confirm(shown_albums);
+    const turned_album = this.spin_stage ? (this.settled_open_album?.saved_album ?? null) : null;
+    if (turned_album && !shown_albums_hold_turned_album(shown_albums, turned_album)) {
+      this.put_album_back_at_once();
+    }
   }
 
   /** Marks the track Spotify is playing on the back of the album. Null clears the mark. */
