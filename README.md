@@ -115,7 +115,7 @@ With the Input Monitoring permission, the Edge shelf takes these touch gestures:
 |---|---|
 | Tap | Acts as a click: on a spine, on the open album, on a track, or on a button. |
 | Drag sideways | Moves the shelf with your finger. When you lift it, the shelf settles with one album in the middle. |
-| Flick sideways | The shelf moves on after you lift your finger, slows down, and settles. A touch stops it. |
+| Flick sideways | The shelf moves on after you lift your finger, slows down, and stops with one album exactly in the middle. A touch stops it. |
 | Swipe down over a spine | Brings that album to the middle and opens it. |
 | Swipe down over the open album | Turns the album round to show its track list. |
 | Swipe up over the back of the album | Turns it back to its cover. |
