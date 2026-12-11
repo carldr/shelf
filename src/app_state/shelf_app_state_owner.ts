@@ -253,6 +253,8 @@ export class ShelfAppStateOwner {
    * `add_saved_guest_album_to_library` waits for it, so that the cover of the album downloads only once.
    */
   private guest_album_cover_caching: { spotify_album_id: string; cover_caching_ended: Promise<void> } | null = null;
+  /** The running adds of saved guest albums. A second add of the same album joins the running one. */
+  private readonly saved_guest_album_additions_by_spotify_album_id = new Map<string, Promise<void>>();
   /** The Liked Songs state of the last track that Shelf checked. It counts only while that track is current. */
   private track_liked_songs_state: SpotifyTrackLikedSongsState | null = null;
   /** The track of the last Liked Songs check that Shelf started, and when it started. */
@@ -1004,8 +1006,22 @@ export class ShelfAppStateOwner {
    * unless the user saved more albums since. Without the album on that page, or during a sync, a full sync runs.
    * After a failed request, the guest stays as saved, and the next sync adds the album.
    * The library keeps the time of its last sync, because it got no full sync.
+   * A second call for the same album while the first runs gets the running add, so it sends no second request.
    */
-  private async add_saved_guest_album_to_library(spotify_album_id: string): Promise<void> {
+  private add_saved_guest_album_to_library(spotify_album_id: string): Promise<void> {
+    const running_saved_guest_album_addition = this.saved_guest_album_additions_by_spotify_album_id.get(spotify_album_id);
+    if (running_saved_guest_album_addition) {
+      return running_saved_guest_album_addition;
+    }
+    const saved_guest_album_addition = this.add_saved_guest_album_to_library_once(spotify_album_id).finally(() =>
+      this.saved_guest_album_additions_by_spotify_album_id.delete(spotify_album_id),
+    );
+    this.saved_guest_album_additions_by_spotify_album_id.set(spotify_album_id, saved_guest_album_addition);
+    return saved_guest_album_addition;
+  }
+
+  /** One add of a saved guest album, as `add_saved_guest_album_to_library` describes. */
+  private async add_saved_guest_album_to_library_once(spotify_album_id: string): Promise<void> {
     const connected_spotify_account = this.connected_spotify_account;
     if (!connected_spotify_account) {
       return;

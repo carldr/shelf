@@ -1146,6 +1146,33 @@ describe("ShelfAppStateOwner", () => {
     expect(saved_saved_albums_libraries.at(-1)!.saved_albums[0].cover_dominant_colour).toBe("#336699");
   });
 
+  it("second_add_of_the_same_album_while_one_runs_joins_it_with_no_second_request", async () => {
+    const fake_client = create_spotify_web_api_client_with_player(
+      [false],
+      create_player_state_of_guest_album_with_cover(),
+      [true],
+      [create_spotify_saved_album_item_of_outside_album_with_cover()],
+    );
+    let finish_guest_cover_cache: () => void = () => {};
+    const { owner, send_request, saved_saved_albums_libraries } = create_owner_with_fakes({
+      load_saved_albums_library: async () => create_fresh_saved_albums_library([LIBRARY_ALBUM]),
+      create_spotify_web_api_client: () => fake_client.spotify_web_api_client,
+      cache_guest_album_cover: async () => {
+        await new Promise<void>((resolve) => (finish_guest_cover_cache = resolve));
+        return { guest_cover_cached: true, cover_dominant_colour: "#336699" };
+      },
+    });
+    await owner.start();
+    await send_request("shelf_popup", { request_kind: "poll_now_playing" }).handled;
+    await settle_promises();
+    // The add of the check waits for the guest's cover. A tap on the "+" meanwhile starts a second add.
+    await send_request("shelf_edge", { request_kind: "save_guest_album", spotify_album_id: "outside_album" }).handled;
+    finish_guest_cover_cache();
+    await settle_promises();
+    expect(fake_client.saved_albums_request_paths).toEqual(["/me/albums?limit=10&offset=0"]);
+    expect(saved_saved_albums_libraries).toHaveLength(1);
+  });
+
   it("guest_found_saved_since_the_sync_is_added_from_the_first_page_without_a_full_sync", async () => {
     const fake_client = create_spotify_web_api_client_with_player(
       [false],
