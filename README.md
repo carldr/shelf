@@ -66,7 +66,7 @@ When Spotify plays an album that is not in your library, a CD for it stands in t
 A round "+" button at the top right of its open cover, in the style of the settings icon, shows that the album is not in your library. Its cover fades in once Shelf has cached it.
 A click or a tap on the "+" adds the album to your Spotify library. The "+" shows a spinner until Spotify answers, and ignores clicks and taps meanwhile.
 When Spotify adds the album, the "+" goes, and Shelf puts the album in its place in your library.
-The CD stays open in the middle of the shelf, and the albums around it change to those of its place. No sync spinner shows.
+A following shelf keeps the CD open in the middle, at its new sorted place. A browsing shelf stays where you left it. No sync spinner shows.
 If Spotify refuses, or does not answer within 30 seconds, the "+" shows again and the shelf shows "Spotify could not add the album to your library.", or the time until which Spotify asked Shelf to wait.
 If Spotify quits while a track of that album is paused, the CD stays, so that ▶ can resume the track.
 If you saved the album in Spotify after the last sync, the CD has no "+", and Shelf puts the album in its place in the same way.
