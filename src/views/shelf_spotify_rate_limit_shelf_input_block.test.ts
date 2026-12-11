@@ -26,6 +26,7 @@ function create_guarded_touch_gesture_methods_with_fakes() {
     },
     find_horizontal_drag_target_at: (touch_x) => (touch_x < 100 ? "nothing" : touch_x > 900 ? "shelf_settings_panel" : "shelf"),
     settle_shelf: () => inner_calls.push("settle_shelf"),
+    compute_momentum_drag_travel_x_landing_on_nearest_album: (free_drag_travel_x) => free_drag_travel_x - 5,
     swipe_vertically_at: (swipe_direction) => {
       browse_interaction_count += 1;
       inner_calls.push(`swipe_vertically_at ${swipe_direction}`);
@@ -84,6 +85,7 @@ describe("block_shelf_touch_gestures_while_spotify_rate_limited", () => {
     expect(guarded_touch_gesture_methods.find_horizontal_drag_target_at(50, 10)).toBe("nothing");
     guarded_touch_gesture_methods.settle_shelf();
     expect(inner_calls).toEqual(["tap_at 50", "settle_shelf"]);
+    expect(guarded_touch_gesture_methods.compute_momentum_drag_travel_x_landing_on_nearest_album(300)).toBe(295);
   });
 
   it("a_block_that_starts_while_a_finger_scrolls_a_track_list_stops_the_scroll_at_the_next_move", () => {

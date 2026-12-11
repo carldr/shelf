@@ -27,6 +27,7 @@ import { choose_shelf_wheel_scroll_direction } from "./shelf_wheel_scroll_direct
 import {
   compute_album_rect_x,
   compute_closed_album_left_x,
+  compute_drag_travel_x_landing_on_nearest_album,
   compute_drawn_scroll_x,
   compute_scroll_x_centring_album,
   compute_scroll_x_centring_nearest_album,
@@ -741,6 +742,24 @@ export class ShelfRenderer {
         this.scroll_x_range,
         this.shelf_geometry,
       ),
+    );
+  }
+
+  /**
+   * The drag travel from the current scroll position that centres the album nearest the end of `free_drag_travel_x`.
+   * A positive drag travel moves the content to the right, as in `drag_scroll_by`.
+   */
+  compute_drag_travel_x_landing_on_nearest_album(free_drag_travel_x: number): number {
+    if (this.saved_albums.length === 0) {
+      return free_drag_travel_x;
+    }
+    return compute_drag_travel_x_landing_on_nearest_album(
+      this.scroll_target_x,
+      free_drag_travel_x,
+      this.saved_albums.length,
+      this.application.screen.width,
+      this.scroll_x_range,
+      this.shelf_geometry,
     );
   }
 

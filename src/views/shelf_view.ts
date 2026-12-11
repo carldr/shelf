@@ -121,6 +121,11 @@ export interface ShelfView {
   /** Scrolls the shelf so that the album nearest the middle is exactly in the middle. */
   settle_shelf(): void;
   /**
+   * The drag travel that centres the album nearest the end of a flick's free travel, `free_drag_travel_x`.
+   * The flick's momentum moves this far, so it stops on an album.
+   */
+  compute_momentum_drag_travel_x_landing_on_nearest_album(free_drag_travel_x: number): number;
+  /**
    * Acts on one touch swipe at a page point, as one scroll down or up there does. A touch swipe is one action,
    * so it does not go through the gate that lets a trackpad swipe's many wheel events act once.
    */
@@ -402,6 +407,8 @@ export async function create_shelf_view(container: HTMLElement, options: ShelfVi
       return shelf_renderer.drag_scroll_by(delta_x);
     },
     settle_shelf: () => shelf_renderer.snap_to_nearest_album(),
+    compute_momentum_drag_travel_x_landing_on_nearest_album: (free_drag_travel_x) =>
+      shelf_renderer.compute_drag_travel_x_landing_on_nearest_album(free_drag_travel_x),
     swipe_vertically_at(swipe_direction, touch_x, touch_y) {
       options.on_browse_interaction();
       const swiped_element = document.elementFromPoint(touch_x, touch_y);

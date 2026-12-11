@@ -7,6 +7,7 @@ export type ShelfViewTouchGestureMethods = Pick<
   | "drag_shelf_by"
   | "find_horizontal_drag_target_at"
   | "settle_shelf"
+  | "compute_momentum_drag_travel_x_landing_on_nearest_album"
   | "swipe_vertically_at"
   | "find_scrolling_track_list_at"
   | "scroll_track_list_by"
@@ -46,6 +47,9 @@ export function block_shelf_touch_gestures_while_spotify_rate_limited(
       return is_shelf_input_blocked() && horizontal_drag_target === "shelf" ? "nothing" : horizontal_drag_target;
     },
     settle_shelf: () => shelf_touch_gesture_methods.settle_shelf(),
+    // The landing of a flick moves nothing by itself, so it always acts, as settling does.
+    compute_momentum_drag_travel_x_landing_on_nearest_album: (free_drag_travel_x) =>
+      shelf_touch_gesture_methods.compute_momentum_drag_travel_x_landing_on_nearest_album(free_drag_travel_x),
     swipe_vertically_at(swipe_direction, touch_x, touch_y) {
       if (!is_shelf_input_blocked()) {
         shelf_touch_gesture_methods.swipe_vertically_at(swipe_direction, touch_x, touch_y);

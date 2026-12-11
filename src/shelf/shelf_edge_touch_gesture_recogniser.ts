@@ -8,10 +8,16 @@ export const TAP_MAXIMUM_DURATION_MS = 500;
 export const SWIPE_MINIMUM_DISTANCE_PX = 40;
 /** A horizontal drag released at this speed or faster continues with momentum. */
 export const MOMENTUM_MINIMUM_VELOCITY_PX_PER_MS = 0.3;
-/** The momentum speed falls to 1/e of its value in this time. */
+/**
+ * The momentum speed falls to 1/e of its value in this time.
+ * A momentum that starts at speed v therefore travels v times this time in total.
+ */
 export const MOMENTUM_DECAY_TIME_CONSTANT_MS = 325;
-/** The momentum stops when its speed falls below this. */
-export const MOMENTUM_STOP_VELOCITY_PX_PER_MS = 0.02;
+/**
+ * The momentum stops when less than this travel remains. The last step then moves the remainder,
+ * so the momentum ends exactly at its total travel.
+ */
+export const MOMENTUM_STOP_REMAINING_TRAVEL_PX = 0.5;
 /** The release speed is the finger's average speed over this last part of the touch. */
 export const RELEASE_VELOCITY_SAMPLE_WINDOW_MS = 100;
 
@@ -26,8 +32,11 @@ export type ShelfEdgeTouchGestureAction =
   | { action_kind: "tap"; touch_x: number; touch_y: number }
   /** Moves the shelf content with the finger. A positive `delta_x` moves the content to the right. */
   | { action_kind: "drag_shelf_by"; delta_x: number }
-  /** The shelf continues to move after a flick. `advance_momentum` then gives its movement in each frame. */
-  | { action_kind: "start_momentum"; velocity_x_px_per_ms: number }
+  /**
+   * The shelf continues to move after a flick. `advance_momentum` then gives its movement in each frame.
+   * Without `aim_momentum_at_drag_travel_x`, the momentum moves the shelf by `free_drag_travel_x` in total.
+   */
+  | { action_kind: "start_momentum"; velocity_x_px_per_ms: number; free_drag_travel_x: number }
   /** The momentum ends, because it decayed or because a finger touched the shelf. */
   | { action_kind: "stop_momentum" }
   /** The shelf is free of the finger and of momentum, so it settles with the nearest album in the middle. */
@@ -54,7 +63,8 @@ interface ActiveTouch {
 }
 
 interface ShelfMomentum {
-  velocity_x_px_per_ms: number;
+  /** The drag travel that the momentum has still to move. It is the speed times `MOMENTUM_DECAY_TIME_CONSTANT_MS`. */
+  remaining_drag_travel_x: number;
   last_advance_ms: number;
 }
 
@@ -95,17 +105,33 @@ export class ShelfEdgeTouchGestureRecogniser {
     }
     const elapsed_ms = Math.max(0, now_ms - shelf_momentum.last_advance_ms);
     const decay_factor = Math.exp(-elapsed_ms / MOMENTUM_DECAY_TIME_CONSTANT_MS);
-    // The distance is the integral of the decaying speed over the elapsed time.
-    const delta_x = shelf_momentum.velocity_x_px_per_ms * MOMENTUM_DECAY_TIME_CONSTANT_MS * (1 - decay_factor);
-    shelf_momentum.velocity_x_px_per_ms *= decay_factor;
+    // The speed and the remaining travel decay together, so the step moves the decayed part of the remaining travel.
+    const next_remaining_drag_travel_x = shelf_momentum.remaining_drag_travel_x * decay_factor;
+    const momentum_stops = Math.abs(next_remaining_drag_travel_x) < MOMENTUM_STOP_REMAINING_TRAVEL_PX;
+    // The last step moves all the remaining travel, so the momentum ends exactly at its total travel.
+    const delta_x = momentum_stops
+      ? shelf_momentum.remaining_drag_travel_x
+      : shelf_momentum.remaining_drag_travel_x - next_remaining_drag_travel_x;
+    shelf_momentum.remaining_drag_travel_x = next_remaining_drag_travel_x;
     shelf_momentum.last_advance_ms = now_ms;
     const momentum_actions: ShelfEdgeTouchGestureAction[] =
       delta_x === 0 ? [] : [{ action_kind: "drag_shelf_by", delta_x }];
-    if (Math.abs(shelf_momentum.velocity_x_px_per_ms) < MOMENTUM_STOP_VELOCITY_PX_PER_MS) {
+    if (momentum_stops) {
       this.shelf_momentum = null;
       momentum_actions.push({ action_kind: "stop_momentum" }, { action_kind: "settle_shelf" });
     }
     return momentum_actions;
+  }
+
+  /**
+   * Sets the total travel of the running momentum to `total_drag_travel_x`, and keeps its decay time.
+   * The caller gives the travel that stops the shelf on an album, so no snap follows the momentum.
+   * The start speed changes by the ratio of the new travel to the free travel. Without momentum, this does nothing.
+   */
+  aim_momentum_at_drag_travel_x(total_drag_travel_x: number): void {
+    if (this.shelf_momentum) {
+      this.shelf_momentum.remaining_drag_travel_x = total_drag_travel_x;
+    }
   }
 
   /**
@@ -185,8 +211,9 @@ export class ShelfEdgeTouchGestureRecogniser {
       if (Math.abs(velocity_x_px_per_ms) < MOMENTUM_MINIMUM_VELOCITY_PX_PER_MS) {
         return [{ action_kind: "settle_shelf" }];
       }
-      this.shelf_momentum = { velocity_x_px_per_ms, last_advance_ms: now_ms };
-      return [{ action_kind: "start_momentum", velocity_x_px_per_ms }];
+      const free_drag_travel_x = velocity_x_px_per_ms * MOMENTUM_DECAY_TIME_CONSTANT_MS;
+      this.shelf_momentum = { remaining_drag_travel_x: free_drag_travel_x, last_advance_ms: now_ms };
+      return [{ action_kind: "start_momentum", velocity_x_px_per_ms, free_drag_travel_x }];
     }
     if (active_touch.axis === "vertical") {
       // A touch that stopped momentum left the shelf between albums, so the shelf settles also after a vertical touch.

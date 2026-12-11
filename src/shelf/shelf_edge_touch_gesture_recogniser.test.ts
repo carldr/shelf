@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  MOMENTUM_DECAY_TIME_CONSTANT_MS,
   ShelfEdgeTouchGestureRecogniser,
   type ShelfEdgeTouchGestureAction,
 } from "./shelf_edge_touch_gesture_recogniser";
@@ -35,6 +36,32 @@ function sum_of_drag_deltas(actions: ShelfEdgeTouchGestureAction[]): number {
     (delta_sum, action) => delta_sum + (action.action_kind === "drag_shelf_by" ? action.delta_x : 0),
     0,
   );
+}
+
+/** Advances the momentum once each 16 ms until it stops, and returns every action. */
+function advance_momentum_until_it_stops(
+  shelf_edge_touch_gesture_recogniser: ShelfEdgeTouchGestureRecogniser,
+  start_ms: number,
+): ShelfEdgeTouchGestureAction[] {
+  const momentum_actions: ShelfEdgeTouchGestureAction[] = [];
+  for (
+    let now_ms = start_ms;
+    now_ms < start_ms + 20_000 && !momentum_actions.some((action) => action.action_kind === "stop_momentum");
+    now_ms += 16
+  ) {
+    momentum_actions.push(...shelf_edge_touch_gesture_recogniser.advance_momentum(now_ms));
+  }
+  return momentum_actions;
+}
+
+/** A flick of `distance_x` px in 100 ms, released at 100 ms. A negative distance flicks to the left. */
+function flick_by(
+  shelf_edge_touch_gesture_recogniser: ShelfEdgeTouchGestureRecogniser,
+  distance_x: number,
+): ShelfEdgeTouchGestureAction[] {
+  shelf_edge_touch_gesture_recogniser.handle_touch("down", 1_000, 300, 0);
+  move_in_steps(shelf_edge_touch_gesture_recogniser, { touch_x: 1_000, touch_y: 300, now_ms: 0 }, { touch_x: 1_000 + distance_x, touch_y: 300 }, 10);
+  return shelf_edge_touch_gesture_recogniser.handle_touch("up", 1_000 + distance_x, 300, 100);
 }
 
 /** A flick of 200 px to the right in 100 ms, released at 100 ms. */
@@ -88,7 +115,9 @@ describe("ShelfEdgeTouchGestureRecogniser", () => {
   it("fast_release_starts_momentum", () => {
     const recogniser = new ShelfEdgeTouchGestureRecogniser();
     const release_actions = flick_right(recogniser);
-    expect(release_actions).toEqual([{ action_kind: "start_momentum", velocity_x_px_per_ms: 2 }]);
+    expect(release_actions).toEqual([
+      { action_kind: "start_momentum", velocity_x_px_per_ms: 2, free_drag_travel_x: 2 * MOMENTUM_DECAY_TIME_CONSTANT_MS },
+    ]);
     const momentum_actions = recogniser.advance_momentum(116);
     expect(action_kinds(momentum_actions)).toEqual(["drag_shelf_by"]);
     // The shelf moves on in the direction of the flick, slower than the finger moved.
@@ -105,6 +134,55 @@ describe("ShelfEdgeTouchGestureRecogniser", () => {
     }
     expect(action_kinds(momentum_actions).slice(-2)).toEqual(["stop_momentum", "settle_shelf"]);
     expect(recogniser.advance_momentum(20_000)).toEqual([]);
+  });
+
+  it("momentum_without_an_aim_travels_its_free_distance_in_total", () => {
+    const recogniser = new ShelfEdgeTouchGestureRecogniser();
+    flick_right(recogniser);
+    const momentum_actions = advance_momentum_until_it_stops(recogniser, 116);
+    expect(sum_of_drag_deltas(momentum_actions)).toBeCloseTo(2 * MOMENTUM_DECAY_TIME_CONSTANT_MS, 9);
+  });
+
+  it("aimed_momentum_travels_exactly_the_aimed_distance_for_each_flick_speed_and_direction", () => {
+    for (const { flick_distance_x, aimed_drag_travel_x } of [
+      { flick_distance_x: 40, aimed_drag_travel_x: 120 },
+      { flick_distance_x: 200, aimed_drag_travel_x: 640 },
+      { flick_distance_x: 200, aimed_drag_travel_x: 670 },
+      { flick_distance_x: 500, aimed_drag_travel_x: 1_620 },
+      { flick_distance_x: -60, aimed_drag_travel_x: -200 },
+      { flick_distance_x: -300, aimed_drag_travel_x: -980 },
+    ]) {
+      const recogniser = new ShelfEdgeTouchGestureRecogniser();
+      const release_actions = flick_by(recogniser, flick_distance_x);
+      expect(action_kinds(release_actions)).toEqual(["start_momentum"]);
+      recogniser.aim_momentum_at_drag_travel_x(aimed_drag_travel_x);
+      const momentum_actions = advance_momentum_until_it_stops(recogniser, 116);
+      expect(sum_of_drag_deltas(momentum_actions)).toBeCloseTo(aimed_drag_travel_x, 9);
+      expect(action_kinds(momentum_actions).slice(-2)).toEqual(["stop_momentum", "settle_shelf"]);
+    }
+  });
+
+  it("aimed_momentum_moves_less_than_a_pixel_in_its_last_step", () => {
+    const recogniser = new ShelfEdgeTouchGestureRecogniser();
+    flick_right(recogniser);
+    recogniser.aim_momentum_at_drag_travel_x(640);
+    const momentum_actions = advance_momentum_until_it_stops(recogniser, 116);
+    const drag_deltas = momentum_actions.flatMap((action) => (action.action_kind === "drag_shelf_by" ? [action.delta_x] : []));
+    // The settle that follows finds the shelf on the album, so it has nothing left to move.
+    expect(Math.abs(drag_deltas[drag_deltas.length - 1])).toBeLessThan(1);
+  });
+
+  it("momentum_aimed_at_no_travel_stops_and_settles_at_its_first_step", () => {
+    const recogniser = new ShelfEdgeTouchGestureRecogniser();
+    flick_right(recogniser);
+    recogniser.aim_momentum_at_drag_travel_x(0);
+    expect(recogniser.advance_momentum(116)).toEqual([{ action_kind: "stop_momentum" }, { action_kind: "settle_shelf" }]);
+  });
+
+  it("aim_without_momentum_does_nothing", () => {
+    const recogniser = new ShelfEdgeTouchGestureRecogniser();
+    recogniser.aim_momentum_at_drag_travel_x(300);
+    expect(recogniser.advance_momentum(16)).toEqual([]);
   });
 
   it("down_during_momentum_stops_momentum", () => {

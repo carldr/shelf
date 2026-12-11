@@ -165,7 +165,15 @@ function apply_touch_gesture_actions(touch_gesture_actions: ShelfEdgeTouchGestur
 }
 
 function apply_touch_gesture_action(touch_gesture_action: ShelfEdgeTouchGestureAction): void {
+  // The connect message has nothing to touch.
+  const shown_shelf_view = shown_shelf_edge_view === "shelf_view" ? shelf_view : null;
   if (touch_gesture_action.action_kind === "start_momentum") {
+    // A flick of the shelf stops with an album exactly in the middle, so no snap follows its momentum.
+    if (shown_shelf_view && touch_horizontal_drag_target === "shelf") {
+      shelf_edge_touch_gesture_recogniser.aim_momentum_at_drag_travel_x(
+        shown_shelf_view.compute_momentum_drag_travel_x_landing_on_nearest_album(touch_gesture_action.free_drag_travel_x),
+      );
+    }
     if (shelf_edge_touch_momentum_frame_id === null) {
       shelf_edge_touch_momentum_frame_id = requestAnimationFrame(advance_touch_momentum_frame);
     }
@@ -178,8 +186,6 @@ function apply_touch_gesture_action(touch_gesture_action: ShelfEdgeTouchGestureA
     }
     return;
   }
-  // The connect message has nothing to touch.
-  const shown_shelf_view = shown_shelf_edge_view === "shelf_view" ? shelf_view : null;
   if (!shown_shelf_view) {
     return;
   }
