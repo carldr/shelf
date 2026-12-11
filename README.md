@@ -64,8 +64,9 @@ Without a current track, it goes back to the album of the track that ▶ resumes
 A click on the open album, on a track, on the heart, on a playback button or on the "+" does not start browsing. The shelf follows the album that you play.
 When Spotify plays an album that is not in your library, a CD for it stands in the middle of the shelf, and a following shelf scrolls to it, as to any album.
 A round "+" button at the top right of its open cover, in the style of the settings icon, shows that the album is not in your library. Its cover fades in once Shelf has cached it.
-A click or a tap on the "+" adds the album to your Spotify library. The "+" hides at once, and Shelf syncs the library to put the album in its place.
-If Spotify refuses, the "+" shows again and the shelf shows "Spotify could not add the album to your library.", or the time until which Spotify asked Shelf to wait.
+A click or a tap on the "+" adds the album to your Spotify library. The "+" shows a spinner until Spotify answers, and ignores clicks and taps meanwhile.
+When Spotify adds the album, the "+" goes, and Shelf syncs the library to put the album in its place.
+If Spotify refuses, or does not answer within 30 seconds, the "+" shows again and the shelf shows "Spotify could not add the album to your library.", or the time until which Spotify asked Shelf to wait.
 If Spotify quits while a track of that album is paused, the CD stays, so that ▶ can resume the track.
 If you saved the album in Spotify after the last sync, the CD has no "+", and Shelf syncs the library to put the album in its place.
 
@@ -76,8 +77,9 @@ Between the two times are three buttons: previous track ⏮, play-pause, and nex
 Play-pause shows ⏸ while the track plays and ▶ while it is paused. The strip changes within about a second of a click.
 If Spotify quits while a track is paused, the strip keeps that track, paused, so ▶ can start it again.
 A filled heart means that the track is in your Liked Songs.
-A click or a tap on the heart adds the track to your Liked Songs or removes it, and the heart changes at once.
-If Spotify refuses the change, the heart changes back and the shelf shows the reason.
+A click or a tap on the heart adds the track to your Liked Songs or removes it. The heart shows a spinner until Spotify answers, and ignores clicks and taps meanwhile.
+When Spotify accepts the change, the heart shows the new state.
+If Spotify refuses the change, or does not answer within 30 seconds, the heart shows its old state. If Spotify refuses, the shelf also shows the reason.
 A sign-in from before Shelf could like tracks shows "Reconnect Spotify in Settings to like tracks." Connect Spotify again in Settings.
 A track name too long for the strip scrolls sideways and back. While the track is paused, the bar stops and dims.
 The strip hides while the shelf scrolls, while another album is open, and while the album shows its track list.
@@ -258,7 +260,7 @@ src/                                   TypeScript frontend
     shelf_cover_texture_cache.ts       Full cover textures, most recent first
     shelf_centre_cover_fade_base.ts    The cover under a new guest's cover while that cover fades in
     shelf_add_album_to_library_button_visibility.ts  When the "+" shows on the open cover
-    shelf_guest_album_library_save_requests.ts  The guests whose "+" this window tapped: hidden at once, shown again if Spotify refuses
+    shelf_guest_album_library_save_requests.ts  The guests whose "+" this window tapped: a spinner until Spotify answers, then hidden or shown again
     shelf_now_playing_follow.ts        When the popup shelf and the XENEON EDGE shelf move to the now-playing album
     shelf_edge_touch_gesture_recogniser.ts  Turns XENEON EDGE touches into taps, drags, flicks and swipes
     shelf_frame_stillness.ts           Whether the next frame draws the same picture, so the renderer stops drawing
@@ -274,7 +276,7 @@ src/                                   TypeScript frontend
     shelf_spotify_rate_limit_panel.ts  The panel over the dimmed shelf while Spotify's rate limit blocks Shelf, and its countdown
     shelf_spotify_rate_limit_shelf_input_block.ts  Which clicks, keys and Edge gestures the shelf ignores while that panel shows
     shelf_now_playing_strip.ts         The track, artists, progress, heart and playback buttons over the open cover
-    shelf_now_playing_track_like_toggle.ts  The heart's state: a tap changes it at once, and Spotify's answer and the broadcast end the change
+    shelf_now_playing_track_like_toggle.ts  The heart's state: a spinner until Spotify answers, then the new state until a broadcast shows it
     spotify_connection_view.ts         First-run screen and Settings
   demo/                                Generated demo library, covers and track lists
 src-tauri/src/                         Rust
