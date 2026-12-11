@@ -1033,6 +1033,7 @@ describe("ShelfAppStateOwner", () => {
             create_saved_album("z_album", "2026-01-01T00:00:00Z"),
           ]),
         create_spotify_web_api_client: () => fake_client.spotify_web_api_client,
+        cache_guest_album_cover: async () => ({ guest_cover_cached: true, cover_dominant_colour: "#336699" }),
       },
       { saved_album_sort_order: "album_name_a_to_z" },
     );
@@ -1112,6 +1113,39 @@ describe("ShelfAppStateOwner", () => {
     expect(warnings.map((warning_arguments) => warning_arguments[1])).toContain(first_page_error);
   });
 
+  it("add_of_a_guest_found_saved_waits_for_the_guest_cover_and_reuses_it", async () => {
+    const fake_client = create_spotify_web_api_client_with_player(
+      [false],
+      create_player_state_of_guest_album_with_cover(),
+      [true],
+      [create_spotify_saved_album_item_of_outside_album_with_cover()],
+    );
+    let finish_guest_cover_cache: () => void = () => {};
+    const saved_album_cover_cache_colours: (string | null)[] = [];
+    const { owner, send_request, saved_saved_albums_libraries } = create_owner_with_fakes({
+      load_saved_albums_library: async () => create_fresh_saved_albums_library([LIBRARY_ALBUM]),
+      create_spotify_web_api_client: () => fake_client.spotify_web_api_client,
+      cache_guest_album_cover: async () => {
+        await new Promise<void>((resolve) => (finish_guest_cover_cache = resolve));
+        return { guest_cover_cached: true, cover_dominant_colour: "#336699" };
+      },
+      cache_saved_album_cover: async (saved_album) => {
+        saved_album_cover_cache_colours.push(saved_album.cover_dominant_colour);
+        return saved_album;
+      },
+    });
+    await owner.start();
+    await send_request("shelf_popup", { request_kind: "poll_now_playing" }).handled;
+    await settle_promises();
+    expect(fake_client.saved_albums_request_paths).toHaveLength(1);
+    expect(saved_album_cover_cache_colours).toEqual([]);
+    finish_guest_cover_cache();
+    await settle_promises();
+    // The guest's colour is given, so the cover cache finds the guest's files and downloads nothing.
+    expect(saved_album_cover_cache_colours).toEqual(["#336699"]);
+    expect(saved_saved_albums_libraries.at(-1)!.saved_albums[0].cover_dominant_colour).toBe("#336699");
+  });
+
   it("guest_found_saved_since_the_sync_is_added_from_the_first_page_without_a_full_sync", async () => {
     const fake_client = create_spotify_web_api_client_with_player(
       [false],
@@ -1123,6 +1157,7 @@ describe("ShelfAppStateOwner", () => {
     const { owner, send_request, broadcast_events, saved_saved_albums_libraries } = create_owner_with_fakes({
       load_saved_albums_library: async () => create_fresh_saved_albums_library([LIBRARY_ALBUM]),
       create_spotify_web_api_client: () => fake_client.spotify_web_api_client,
+      cache_guest_album_cover: async () => ({ guest_cover_cached: true, cover_dominant_colour: "#336699" }),
       sync_saved_albums_library: async () => {
         sync_call_count += 1;
         return create_fresh_saved_albums_library([LIBRARY_ALBUM]);

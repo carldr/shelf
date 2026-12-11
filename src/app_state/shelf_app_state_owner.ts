@@ -248,6 +248,11 @@ export class ShelfAppStateOwner {
   private now_playing_poll_interval_handle: ReturnType<typeof setInterval> | null = null;
   /** See `ShelfNowPlayingState.now_playing_guest_album`. `update_now_playing_guest_album` sets it. */
   private now_playing_guest_album: GuestAlbum | null = null;
+  /**
+   * The cover caching of the last guest. It settles when the attempt ends, with or without a cover.
+   * `add_saved_guest_album_to_library` waits for it, so that the cover of the album downloads only once.
+   */
+  private guest_album_cover_caching: { spotify_album_id: string; cover_caching_ended: Promise<void> } | null = null;
   /** The Liked Songs state of the last track that Shelf checked. It counts only while that track is current. */
   private track_liked_songs_state: SpotifyTrackLikedSongsState | null = null;
   /** The track of the last Liked Songs check that Shelf started, and when it started. */
@@ -612,7 +617,7 @@ export class ShelfAppStateOwner {
    * The caller broadcasts the new guest first, because each step broadcasts its answer only later.
    */
   private cache_guest_album_cover_and_check_spotify_library(guest_album: GuestAlbum): void {
-    this.owner_dependencies.cache_guest_album_cover(guest_album).then(
+    const cover_caching_ended = this.owner_dependencies.cache_guest_album_cover(guest_album).then(
       (guest_album_cover_changes) => this.update_current_guest_album(guest_album.spotify_album_id, guest_album_cover_changes),
       (cover_error) => {
         console.warn(`Shelf could not cache the cover of the guest album ${guest_album.spotify_album_id}`, cover_error);
@@ -620,6 +625,10 @@ export class ShelfAppStateOwner {
         this.update_current_guest_album(guest_album.spotify_album_id, { guest_cover_cached: true, cover_image_url: null });
       },
     );
+    this.guest_album_cover_caching = {
+      spotify_album_id: guest_album.spotify_album_id,
+      cover_caching_ended: cover_caching_ended.then(() => {}),
+    };
     const connected_spotify_account = this.connected_spotify_account;
     if (!connected_spotify_account || !is_spotify_current_user_read(connected_spotify_account)) {
       return;
@@ -1018,6 +1027,9 @@ export class ShelfAppStateOwner {
     if (!fetched_album) {
       void this.sync_library();
       return;
+    }
+    if (this.guest_album_cover_caching?.spotify_album_id === spotify_album_id) {
+      await this.guest_album_cover_caching.cover_caching_ended;
     }
     const saved_album = await this.cache_cover_of_saved_guest_album(fetched_album);
     if (
