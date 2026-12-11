@@ -355,6 +355,28 @@ describe("ShelfWindowAppState", () => {
     expect(calls).toContain("show_albums a,g,b");
   });
 
+  it("library_that_takes_in_the_guest_album_keeps_the_shelf_where_it_is_and_the_follower_reopens_it", () => {
+    const { shelf_window_app_state, calls } = create_shelf_window_app_state_with_fakes("shelf_view", false, true);
+    shelf_window_app_state.shelf_library_state = create_library_state_with_albums("a", "b");
+    shelf_window_app_state.apply_shelf_now_playing_state(create_now_playing_state_with_guest("g"));
+    calls.length = 0;
+    shelf_window_app_state.apply_shelf_library_state(create_library_state_with_albums("g", "a", "b"));
+    expect(calls).toEqual([
+      "show_sort_order recently_added",
+      "show_albums_keeping_centre_album g,a,b",
+      "after_album_list_reset",
+    ]);
+  });
+
+  it("library_that_takes_in_the_guest_album_and_another_album_shows_the_new_list", () => {
+    const { shelf_window_app_state, calls } = create_shelf_window_app_state_with_fakes("shelf_view");
+    shelf_window_app_state.shelf_library_state = create_library_state_with_albums("a", "b");
+    shelf_window_app_state.apply_shelf_now_playing_state(create_now_playing_state_with_guest("g"));
+    calls.length = 0;
+    shelf_window_app_state.apply_shelf_library_state(create_library_state_with_albums("g", "c", "a", "b"));
+    expect(calls).toContain("show_albums g,c,a,b");
+  });
+
   it("now_playing_broadcast_with_the_same_guest_does_not_replace_the_list", () => {
     const { shelf_window_app_state, calls } = create_shelf_window_app_state_with_fakes("shelf_view");
     shelf_window_app_state.shelf_library_state = create_library_state_with_albums("a", "b");

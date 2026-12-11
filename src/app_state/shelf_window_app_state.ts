@@ -1,7 +1,12 @@
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 import { resolve_album_covers_directory_path } from "../library/album_cover_cache";
-import { insert_guest_album_into_sorted_albums, is_same_guest_album, type GuestAlbum } from "../library/guest_album";
+import {
+  insert_guest_album_into_sorted_albums,
+  is_library_change_that_takes_in_guest_album,
+  is_same_guest_album,
+  type GuestAlbum,
+} from "../library/guest_album";
 import type { SavedAlbum } from "../library/saved_album";
 import type { SpotifyNowPlayingTrack } from "../spotify/spotify_now_playing_poller";
 import type { SpotifyRateLimitBlock } from "../spotify/spotify_web_api_client";
@@ -134,10 +139,23 @@ export class ShelfWindowAppState {
       void this.view_hooks.show_view_for_current_state();
     } else if (this.view_hooks.is_shelf_view_shown()) {
       const shelf_view = this.view_hooks.get_shelf_view();
-      if (shelf_view) {
-        this.show_albums_in_shelf_view(shelf_view, library_state);
-        this.view_hooks.after_album_list_reset?.();
+      if (!shelf_view) {
+        return;
       }
+      // When the library only takes in the guest's album, the album keeps its place on screen and stays open.
+      if (
+        previous_library_state?.saved_album_sort_order === library_state.saved_album_sort_order &&
+        is_library_change_that_takes_in_guest_album(
+          previous_library_state.sorted_saved_albums,
+          library_state.sorted_saved_albums,
+          this.now_playing_guest_album,
+        )
+      ) {
+        this.show_albums_keeping_centre_album_in_shelf_view();
+      } else {
+        this.show_albums_in_shelf_view(shelf_view, library_state);
+      }
+      this.view_hooks.after_album_list_reset?.();
     }
   }
 

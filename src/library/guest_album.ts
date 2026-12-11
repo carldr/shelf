@@ -65,6 +65,29 @@ export function insert_guest_album_into_sorted_albums(
 }
 
 /**
+ * Whether the next sorted library differs from the previous one only by the guest's album, which it now holds.
+ * That happens when Shelf adds the album after a tap on the "+" or after the check finds it saved.
+ * The shelf then keeps its place, because the guest's album only moves from the middle to its sorted place.
+ */
+export function is_library_change_that_takes_in_guest_album(
+  previous_sorted_saved_albums: readonly SavedAlbum[],
+  next_sorted_saved_albums: readonly SavedAlbum[],
+  guest_album: GuestAlbum | null,
+): boolean {
+  if (!guest_album || next_sorted_saved_albums.length !== previous_sorted_saved_albums.length + 1) {
+    return false;
+  }
+  const previous_album_ids = new Set(previous_sorted_saved_albums.map((saved_album) => saved_album.spotify_album_id));
+  return (
+    !previous_album_ids.has(guest_album.spotify_album_id) &&
+    next_sorted_saved_albums.every(
+      (saved_album) =>
+        saved_album.spotify_album_id === guest_album.spotify_album_id || previous_album_ids.has(saved_album.spotify_album_id),
+    )
+  );
+}
+
+/**
  * Whether two guests are equal in every field. Each broadcast arrives in a shelf window as a new object,
  * so the window compares the fields and not the objects.
  */

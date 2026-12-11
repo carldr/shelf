@@ -4,6 +4,7 @@ import {
   convert_spotify_player_album_to_guest_album,
   insert_guest_album_into_sorted_albums,
   is_guest_album,
+  is_library_change_that_takes_in_guest_album,
   is_same_guest_album,
   shows_not_in_library_mark,
   type GuestAlbum,
@@ -116,5 +117,23 @@ describe("guest_album", () => {
     expect(shows_not_in_library_mark(guest("g", { saved_in_spotify_library_since_sync: false }))).toBe(true);
     expect(shows_not_in_library_mark(guest("g", { saved_in_spotify_library_since_sync: true }))).toBe(false);
     expect(shows_not_in_library_mark(library_album("a"))).toBe(false);
+  });
+});
+
+describe("is_library_change_that_takes_in_guest_album", () => {
+  const guest_album = convert_spotify_player_album_to_guest_album(create_spotify_player_album("g"));
+
+  it("is_true_when_the_next_library_adds_only_the_guest_album", () => {
+    expect(is_library_change_that_takes_in_guest_album(albums("a", "b"), albums("g", "a", "b"), guest_album)).toBe(true);
+  });
+
+  it("is_false_when_the_next_library_also_adds_or_removes_another_album", () => {
+    expect(is_library_change_that_takes_in_guest_album(albums("a", "b"), albums("g", "c", "a", "b"), guest_album)).toBe(false);
+    expect(is_library_change_that_takes_in_guest_album(albums("a", "b"), albums("g", "a"), guest_album)).toBe(false);
+  });
+
+  it("is_false_without_a_guest_or_when_the_previous_library_held_the_guest_album", () => {
+    expect(is_library_change_that_takes_in_guest_album(albums("a"), albums("g", "a"), null)).toBe(false);
+    expect(is_library_change_that_takes_in_guest_album(albums("g", "a"), albums("g", "a"), guest_album)).toBe(false);
   });
 });
