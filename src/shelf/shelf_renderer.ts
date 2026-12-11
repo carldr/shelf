@@ -23,6 +23,7 @@ import {
 import { ShelfCoverTextureCache } from "./shelf_cover_texture_cache";
 import { ShelfCoverThumbnailTextures } from "./shelf_cover_thumbnail_textures";
 import { is_shelf_frame_still, type ShelfFrameMotion } from "./shelf_frame_stillness";
+import { choose_shelf_wheel_scroll_direction } from "./shelf_wheel_scroll_direction";
 import {
   compute_album_rect_x,
   compute_closed_album_left_x,
@@ -612,7 +613,11 @@ export class ShelfRenderer {
       "wheel",
       (wheel_event) => {
         // Only sideways scrolling moves the shelf. Vertical scrolling over an album goes to the view.
-        if (Math.abs(wheel_event.deltaX) <= Math.abs(wheel_event.deltaY)) {
+        const wheel_scroll_direction = choose_shelf_wheel_scroll_direction(wheel_event.deltaX, wheel_event.deltaY);
+        if (wheel_scroll_direction === null) {
+          return;
+        }
+        if (wheel_scroll_direction === "vertical") {
           const scrolled_album = this.find_vertical_scroll_album_at_view_x(wheel_event.offsetX);
           if (scrolled_album) {
             wheel_event.preventDefault();
@@ -625,17 +630,25 @@ export class ShelfRenderer {
           return;
         }
         wheel_event.preventDefault();
-        if (!this.may_shelf_input_go_ahead()) {
-          return;
-        }
-        const line_scale = wheel_event.deltaMode === WheelEvent.DOM_DELTA_LINE ? WHEEL_LINE_HEIGHT_PX : 1;
-        this.scroll_to(this.scroll_target_x + wheel_event.deltaX * line_scale);
-        // Trackpad momentum arrives as more wheel events, so snap only once they stop.
-        clearTimeout(this.snap_timer);
-        this.snap_timer = setTimeout(() => this.snap_to_nearest_album(), WHEEL_SNAP_DELAY_MS);
+        this.scroll_sideways_by_wheel(wheel_event.deltaX, wheel_event.deltaMode);
       },
       { passive: false },
     );
+  }
+
+  /**
+   * Moves the shelf by one sideways wheel event, with easing, and snaps to the nearest album when the events stop.
+   * The canvas and the buttons on the open cover call it. `delta_mode` is the `WheelEvent.deltaMode` of the event.
+   */
+  scroll_sideways_by_wheel(delta_x: number, delta_mode: number): void {
+    if (!this.may_shelf_input_go_ahead()) {
+      return;
+    }
+    const line_scale = delta_mode === WheelEvent.DOM_DELTA_LINE ? WHEEL_LINE_HEIGHT_PX : 1;
+    this.scroll_to(this.scroll_target_x + delta_x * line_scale);
+    // Trackpad momentum arrives as more wheel events, so snap only once they stop.
+    clearTimeout(this.snap_timer);
+    this.snap_timer = setTimeout(() => this.snap_to_nearest_album(), WHEEL_SNAP_DELAY_MS);
   }
 
   /** The shelf canvas. A touch on the Edge finds it under the finger, and then calls `click_at_view_x`. */

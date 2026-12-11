@@ -312,6 +312,8 @@ export async function create_shelf_view(container: HTMLElement, options: ShelfVi
     on_track_click: options.on_track_click,
     on_vertical_scroll_over_open_cover_button: (delta_y, saved_album) =>
       handle_vertical_scroll_over_album(delta_y, saved_album, true),
+    on_horizontal_wheel_scroll_over_open_cover_button: (delta_x, delta_mode) =>
+      shelf_renderer.scroll_sideways_by_wheel(delta_x, delta_mode),
     on_add_album_to_library_click: options.on_add_guest_album_to_library,
     vertical_scroll_gesture_gate,
     // While the album turns or shows its back, the layer draws it and the shelf stays still.

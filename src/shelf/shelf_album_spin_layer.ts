@@ -8,6 +8,7 @@ import type { VerticalScrollGestureGate } from "./vertical_scroll_gesture_gate";
 import { create_shelf_round_icon_button, SHELF_ROUND_ICON_PLUS_GLYPH_SVG } from "../views/shelf_round_icon";
 import { shows_add_album_to_library_button } from "./shelf_add_album_to_library_button_visibility";
 import { ShelfGuestAlbumLibrarySaveRequests } from "./shelf_guest_album_library_save_requests";
+import { choose_shelf_wheel_scroll_direction } from "./shelf_wheel_scroll_direction";
 
 /** The turn from the cover to the back, and from the back to the cover, takes this long. */
 const ALBUM_SPIN_DURATION_MS = 400;
@@ -36,6 +37,8 @@ export interface ShelfAlbumSpinLayerOptions {
   on_spinning_album_change: (spinning_album: SavedAlbum | null) => void;
   /** Receives a vertical scroll over the spin button or the "+", which sit on the open cover. */
   on_vertical_scroll_over_open_cover_button: (delta_y: number, saved_album: SavedAlbum) => void;
+  /** Receives a sideways wheel scroll over the spin button or the "+". `delta_mode` is the `WheelEvent.deltaMode`. */
+  on_horizontal_wheel_scroll_over_open_cover_button: (delta_x: number, delta_mode: number) => void;
   /**
    * Asks Spotify to add the guest album to the library, after a tap on the "+". Resolves to whether Spotify added it.
    * The tap is no browse interaction.
@@ -82,12 +85,16 @@ export class ShelfAlbumSpinLayer {
     this.add_album_to_library_button.classList.add("shelf_album_add_to_library_button");
     this.add_album_to_library_button.hidden = true;
     this.add_album_to_library_button.addEventListener("click", () => this.add_settled_open_album_to_library());
-    // The buttons sit on the cover, so a vertical scroll over one acts as one over the cover.
+    // The buttons sit on the cover, so a scroll over one acts as one over the cover.
     for (const open_cover_button of [this.spin_button, this.add_album_to_library_button]) {
       open_cover_button.addEventListener(
         "wheel",
         (wheel_event) => {
-          if (Math.abs(wheel_event.deltaY) > Math.abs(wheel_event.deltaX) && this.settled_open_album) {
+          const wheel_scroll_direction = choose_shelf_wheel_scroll_direction(wheel_event.deltaX, wheel_event.deltaY);
+          if (wheel_scroll_direction === "horizontal") {
+            wheel_event.preventDefault();
+            this.options.on_horizontal_wheel_scroll_over_open_cover_button(wheel_event.deltaX, wheel_event.deltaMode);
+          } else if (wheel_scroll_direction === "vertical" && this.settled_open_album) {
             wheel_event.preventDefault();
             this.options.on_vertical_scroll_over_open_cover_button(wheel_event.deltaY, this.settled_open_album.saved_album);
           }
