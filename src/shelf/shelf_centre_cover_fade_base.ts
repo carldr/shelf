@@ -2,30 +2,25 @@ import { is_guest_album } from "../library/guest_album";
 import type { SavedAlbum } from "../library/saved_album";
 
 /**
- * The cover that the open centre album shows under its fading full cover, in place of its thumbnail, after an album list
- * change put another record there: the full cover of the record before it, or null for the neutral colour.
- * So a new guest's cover fades in over the old guest's cover. It is kept by album id, so it survives index shifts.
+ * Marks the open centre album as a new record after an album list change. While the mark lasts, the album's cover face
+ * shows a placeholder colour under its fading full cover, not its thumbnail and not the cover of the record before it.
+ * So a new guest never shows the old guest's cover. The mark is kept by album id, so it survives index shifts.
  */
-export interface ShelfCentreCoverFadeBase<CoverTexture> {
+export interface ShelfCentreCoverFadeBase {
   spotify_album_id: string;
-  cover_texture: CoverTexture | null;
 }
 
 /**
  * The fade base after the album list changed. The open centre album before the change is
  * `previous_open_centre_album`, or null when the centre album was closed. The centre album after it is `next_centre_album`.
  * - Another record at the centre gets a fade base: another album, or a guest whose cover the cache now holds.
- * - A fade base of the previous record that has not ended carries over, so guest A, then guest B, then B with its cover
- *   keeps the cover of A under B.
- * - Otherwise the base is the loaded full cover of the previous record, or null.
  * - An unchanged record keeps the current fade base.
  */
-export function carry_centre_cover_fade_base_into_album_list_change<CoverTexture>(
-  current_fade_base: ShelfCentreCoverFadeBase<CoverTexture> | null,
+export function carry_centre_cover_fade_base_into_album_list_change(
+  current_fade_base: ShelfCentreCoverFadeBase | null,
   previous_open_centre_album: SavedAlbum | null,
   next_centre_album: SavedAlbum | null,
-  get_loaded_cover_texture: (spotify_album_id: string) => CoverTexture | null,
-): ShelfCentreCoverFadeBase<CoverTexture> | null {
+): ShelfCentreCoverFadeBase | null {
   if (!previous_open_centre_album || !next_centre_album) {
     return current_fade_base;
   }
@@ -37,14 +32,7 @@ export function carry_centre_cover_fade_base_into_album_list_change<CoverTexture
   if (previous_open_centre_album.spotify_album_id === next_centre_album.spotify_album_id && !guest_cover_arrived) {
     return current_fade_base;
   }
-  const unended_fade_base =
-    current_fade_base?.spotify_album_id === previous_open_centre_album.spotify_album_id ? current_fade_base : null;
-  return {
-    spotify_album_id: next_centre_album.spotify_album_id,
-    cover_texture: unended_fade_base
-      ? unended_fade_base.cover_texture
-      : get_loaded_cover_texture(previous_open_centre_album.spotify_album_id),
-  };
+  return { spotify_album_id: next_centre_album.spotify_album_id };
 }
 
 /** What one frame shows of the album that the fade base belongs to. */

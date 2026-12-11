@@ -31,10 +31,6 @@ function guest(spotify_album_id: string, guest_cover_cached: boolean): GuestAlbu
   };
 }
 
-/** The loaded full covers are named after their album. Album "none" has none. */
-const get_loaded_cover_texture = (spotify_album_id: string) =>
-  spotify_album_id === "none" ? null : `cover of ${spotify_album_id}`;
-
 const FRAME_DURING_FADE: ShelfCentreCoverFadeBaseFrame = {
   cover_visible: true,
   full_cover_faded_in: false,
@@ -44,60 +40,35 @@ const FRAME_DURING_FADE: ShelfCentreCoverFadeBaseFrame = {
 };
 
 describe("carry_centre_cover_fade_base_into_album_list_change", () => {
-  it("another_album_at_the_centre_fades_in_over_the_previous_cover", () => {
-    expect(
-      carry_centre_cover_fade_base_into_album_list_change(null, guest("a", true), guest("b", false), get_loaded_cover_texture),
-    ).toEqual({ spotify_album_id: "b", cover_texture: "cover of a" });
+  it("another_album_at_the_centre_fades_in_over_the_placeholder_not_the_previous_cover", () => {
+    expect(carry_centre_cover_fade_base_into_album_list_change(null, guest("a", true), guest("b", false))).toEqual({
+      spotify_album_id: "b",
+    });
+    expect(carry_centre_cover_fade_base_into_album_list_change(null, library_album("a"), guest("b", false))).toEqual({
+      spotify_album_id: "b",
+    });
   });
 
-  it("previous_album_without_a_loaded_cover_gives_a_neutral_base", () => {
+  it("guest_whose_cover_arrives_fades_in_over_the_placeholder", () => {
+    const fade_base_after_b = carry_centre_cover_fade_base_into_album_list_change(null, guest("a", true), guest("b", false));
     expect(
-      carry_centre_cover_fade_base_into_album_list_change(null, guest("none", true), guest("b", false), get_loaded_cover_texture),
-    ).toEqual({ spotify_album_id: "b", cover_texture: null });
-  });
-
-  it("guest_whose_cover_arrives_keeps_the_cover_of_the_guest_before_it", () => {
-    const fade_base_after_b = carry_centre_cover_fade_base_into_album_list_change(
-      null,
-      guest("a", true),
-      guest("b", false),
-      get_loaded_cover_texture,
-    );
-    expect(
-      carry_centre_cover_fade_base_into_album_list_change(
-        fade_base_after_b,
-        guest("b", false),
-        guest("b", true),
-        get_loaded_cover_texture,
-      ),
-    ).toEqual({ spotify_album_id: "b", cover_texture: "cover of a" });
-  });
-
-  it("guest_whose_cover_arrives_without_a_fade_base_takes_its_own_loaded_cover", () => {
-    expect(
-      carry_centre_cover_fade_base_into_album_list_change(null, guest("none", false), guest("none", true), get_loaded_cover_texture),
-    ).toEqual({ spotify_album_id: "none", cover_texture: null });
+      carry_centre_cover_fade_base_into_album_list_change(fade_base_after_b, guest("b", false), guest("b", true)),
+    ).toEqual({ spotify_album_id: "b" });
+    expect(carry_centre_cover_fade_base_into_album_list_change(null, guest("b", false), guest("b", true))).toEqual({
+      spotify_album_id: "b",
+    });
   });
 
   it("unchanged_record_keeps_the_current_fade_base", () => {
-    const current_fade_base = { spotify_album_id: "b", cover_texture: "cover of a" };
+    const current_fade_base = { spotify_album_id: "b" };
     expect(
-      carry_centre_cover_fade_base_into_album_list_change(
-        current_fade_base,
-        library_album("b"),
-        library_album("b"),
-        get_loaded_cover_texture,
-      ),
+      carry_centre_cover_fade_base_into_album_list_change(current_fade_base, library_album("b"), library_album("b")),
     ).toBe(current_fade_base);
-    expect(
-      carry_centre_cover_fade_base_into_album_list_change(null, library_album("c"), library_album("c"), get_loaded_cover_texture),
-    ).toBeNull();
+    expect(carry_centre_cover_fade_base_into_album_list_change(null, library_album("c"), library_album("c"))).toBeNull();
   });
 
   it("closed_centre_album_gets_no_fade_base", () => {
-    expect(
-      carry_centre_cover_fade_base_into_album_list_change(null, null, guest("b", false), get_loaded_cover_texture),
-    ).toBeNull();
+    expect(carry_centre_cover_fade_base_into_album_list_change(null, null, guest("b", false))).toBeNull();
   });
 });
 
@@ -133,12 +104,11 @@ describe("keeps_centre_cover_fade_base_after_frame", () => {
 
   it("guest_whose_cover_attempt_ended_without_a_cover_drops_the_base_after_its_empty_load", () => {
     const fade_base = carry_centre_cover_fade_base_into_album_list_change(
-      { spotify_album_id: "b", cover_texture: "cover of a" },
+      { spotify_album_id: "b" },
       guest("b", false),
       { ...guest("b", true), cover_image_url: null },
-      get_loaded_cover_texture,
     );
-    expect(fade_base).toEqual({ spotify_album_id: "b", cover_texture: "cover of a" });
+    expect(fade_base).toEqual({ spotify_album_id: "b" });
     // The frame that starts the load keeps the base; the frame after the empty load ends it.
     expect(keeps_centre_cover_fade_base_after_frame(FRAME_DURING_FADE)).toBe(true);
     expect(

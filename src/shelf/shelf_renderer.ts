@@ -75,8 +75,10 @@ const NOT_IN_LIBRARY_MARK_GLYPH_STROKE_TO_GLYPH_SIZE_RATIO = 1.8 / 24;
 /** Each arm of the "+" is 7 of the glyph's 24 units, as in a "+" from 5 to 19. */
 const NOT_IN_LIBRARY_MARK_PLUS_ARM_TO_GLYPH_SIZE_RATIO = 7 / 24;
 
-/** The cover face under a fading full cover, when the record before it had no full cover. */
+/** The spine colour of an album without a sampled cover colour. */
 const NEUTRAL_COVER_FACE_COLOUR = 0x808080;
+/** The cover face of a new record at the open centre, under its fading full cover. Dark grey, as the app's controls. */
+const NEW_CENTRE_RECORD_COVER_PLACEHOLDER_COLOUR = 0x2a2a2d;
 
 /** Spotify green. */
 const NOW_PLAYING_MARKER_COLOUR = 0x1ed760;
@@ -271,8 +273,8 @@ export class ShelfRenderer {
   private readonly open_amounts_by_album_index = new Map<number, number>();
   private jewel_case_overlay_texture: Texture = Texture.WHITE;
   private not_in_library_mark_texture: Texture = Texture.WHITE;
-  /** See `ShelfCentreCoverFadeBase`. A null texture shows `NEUTRAL_COVER_FACE_COLOUR`. */
-  private centre_cover_fade_base: ShelfCentreCoverFadeBase<Texture> | null = null;
+  /** See `ShelfCentreCoverFadeBase`. Its album's cover face shows `NEW_CENTRE_RECORD_COVER_PLACEHOLDER_COLOUR`. */
+  private centre_cover_fade_base: ShelfCentreCoverFadeBase | null = null;
   private spine_label_font_size = 11;
   private spine_label_texts_by_album_index: (SpineLabelTexts | undefined)[] = [];
   private saved_albums: readonly SavedAlbum[] = [];
@@ -418,7 +420,6 @@ export class ShelfRenderer {
         this.centre_cover_fade_base,
         previous_open_centre_album,
         saved_albums[this.focused_album_index] ?? null,
-        (spotify_album_id) => this.cover_texture_cache.get_loaded(spotify_album_id),
       );
     }
     this.clamp_scroll_target();
@@ -1045,7 +1046,7 @@ export class ShelfRenderer {
     drawn_spine_width: number,
     drawn_cover_width: number,
     full_cover_load_delay_passed: boolean,
-    cover_fade_base: ShelfCentreCoverFadeBase<Texture> | null,
+    cover_fade_base: ShelfCentreCoverFadeBase | null,
   ): void {
     const { cover_size } = this.shelf_geometry;
     const saved_album = this.saved_albums[album_index];
@@ -1065,11 +1066,8 @@ export class ShelfRenderer {
     display.cover_face.texture = thumbnail_texture ?? Texture.WHITE;
     display.cover_face.tint = thumbnail_texture ? lit_tint : display.spine_colour;
     if (cover_fade_base) {
-      // The cover cache may have destroyed the texture to make room; the face then shows the neutral colour.
-      const fade_base_texture =
-        cover_fade_base.cover_texture && !cover_fade_base.cover_texture.destroyed ? cover_fade_base.cover_texture : null;
-      display.cover_face.texture = fade_base_texture ?? Texture.WHITE;
-      display.cover_face.tint = fade_base_texture ? lit_tint : NEUTRAL_COVER_FACE_COLOUR;
+      display.cover_face.texture = Texture.WHITE;
+      display.cover_face.tint = NEW_CENTRE_RECORD_COVER_PLACEHOLDER_COLOUR;
     }
 
     const cover_mark_size = this.not_in_library_cover_mark_size();
