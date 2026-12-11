@@ -133,6 +133,42 @@ export function compute_scroll_x_range_with_centre_album_closed(
 }
 
 /**
+ * The scroll position that puts the closed album nearest the middle of the view at `scroll_x` exactly in the middle.
+ * `scroll_x_range` limits it, so past an end of the shelf the end album is centred.
+ */
+export function compute_scroll_x_centring_nearest_album(
+  scroll_x: number,
+  album_count: number,
+  view_width: number,
+  scroll_x_range: ScrollXRange,
+  shelf_geometry: ShelfGeometry,
+): number {
+  const nearest_album_index = find_closed_album_index_at(scroll_x + view_width / 2, album_count, shelf_geometry);
+  const centring_scroll_x = compute_scroll_x_centring_album(nearest_album_index, view_width, shelf_geometry);
+  return Math.min(Math.max(centring_scroll_x, scroll_x_range.minimum_scroll_x), scroll_x_range.maximum_scroll_x);
+}
+
+/**
+ * The drag travel from `scroll_x` that centres the album nearest the end of `free_drag_travel_x`.
+ * A flick's momentum uses it, so that it stops on an album and no snap follows.
+ * A positive drag travel moves the content to the right, so it lowers the scroll position.
+ */
+export function compute_drag_travel_x_landing_on_nearest_album(
+  scroll_x: number,
+  free_drag_travel_x: number,
+  album_count: number,
+  view_width: number,
+  scroll_x_range: ScrollXRange,
+  shelf_geometry: ShelfGeometry,
+): number {
+  const free_end_scroll_x = scroll_x - free_drag_travel_x;
+  return (
+    scroll_x -
+    compute_scroll_x_centring_nearest_album(free_end_scroll_x, album_count, view_width, scroll_x_range, shelf_geometry)
+  );
+}
+
+/**
  * The scroll position the shelf is drawn at: `scroll_x`, limited so that the drawn shelf, open covers included,
  * reaches each edge of the view with `edge_padding`. A shelf narrower than the view is drawn in its middle.
  * Near an end, `scroll_x` can still bring an end album to the middle to open it, while the drawn shelf stays still.

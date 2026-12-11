@@ -2,8 +2,10 @@ import { describe, expect, it } from "vitest";
 import {
   compute_album_rect_x,
   compute_closed_album_left_x,
+  compute_drag_travel_x_landing_on_nearest_album,
   compute_drawn_scroll_x,
   compute_scroll_x_centring_album,
+  compute_scroll_x_centring_nearest_album,
   compute_scroll_x_range_with_centre_album_closed,
   compute_scroll_x_range_with_centre_album_open,
   ease_toward,
@@ -123,5 +125,60 @@ describe("ease_toward", () => {
 
   it("hides the now-playing bar while the playing album is off screen", () => {
     expect(is_now_playing_marker_shown(4, false, [])).toBe(false);
+  });
+
+  // With a view 300 wide, album i is centred at scroll_x 20 * i - 40.
+  it("centres the album nearest the middle of the view", () => {
+    const scroll_x_range = compute_scroll_x_range_with_centre_album_open(50, 300, shelf_geometry);
+    expect(compute_scroll_x_centring_nearest_album(0, 50, 300, scroll_x_range, shelf_geometry)).toBe(0);
+    expect(compute_scroll_x_centring_nearest_album(9, 50, 300, scroll_x_range, shelf_geometry)).toBe(0);
+    expect(compute_scroll_x_centring_nearest_album(11, 50, 300, scroll_x_range, shelf_geometry)).toBe(20);
+    expect(compute_scroll_x_centring_nearest_album(-11, 50, 300, scroll_x_range, shelf_geometry)).toBe(-20);
+  });
+
+  it("centres the end album when the scroll position is past an end of the shelf", () => {
+    const scroll_x_range = compute_scroll_x_range_with_centre_album_open(50, 300, shelf_geometry);
+    expect(compute_scroll_x_centring_nearest_album(-500, 50, 300, scroll_x_range, shelf_geometry)).toBe(-40);
+    expect(compute_scroll_x_centring_nearest_album(5_000, 50, 300, scroll_x_range, shelf_geometry)).toBe(940);
+  });
+
+  it("keeps the centring scroll position in the scroll range of a closed shelf", () => {
+    // With the centre album closed, the scroll range is 90 to 810.
+    const scroll_x_range = compute_scroll_x_range_with_centre_album_closed(50, 300, shelf_geometry);
+    expect(compute_scroll_x_centring_nearest_album(0, 50, 300, scroll_x_range, shelf_geometry)).toBe(90);
+    expect(compute_scroll_x_centring_nearest_album(400, 50, 300, scroll_x_range, shelf_geometry)).toBe(400);
+    expect(compute_scroll_x_centring_nearest_album(5_000, 50, 300, scroll_x_range, shelf_geometry)).toBe(810);
+  });
+
+  it("gives the drag travel that lands on the album nearest the free end of a flick, in both directions", () => {
+    const scroll_x_range = compute_scroll_x_range_with_centre_album_open(50, 300, shelf_geometry);
+    // A positive drag travel moves the content to the right, so it lowers the scroll position.
+    for (const { free_drag_travel_x, landing_drag_travel_x } of [
+      { free_drag_travel_x: 105, landing_drag_travel_x: 100 },
+      { free_drag_travel_x: 95, landing_drag_travel_x: 100 },
+      { free_drag_travel_x: 250, landing_drag_travel_x: 240 },
+      { free_drag_travel_x: -107, landing_drag_travel_x: -100 },
+      { free_drag_travel_x: -238, landing_drag_travel_x: -240 },
+    ]) {
+      const drag_travel_x = compute_drag_travel_x_landing_on_nearest_album(
+        400,
+        free_drag_travel_x,
+        50,
+        300,
+        scroll_x_range,
+        shelf_geometry,
+      );
+      expect(drag_travel_x).toBe(landing_drag_travel_x);
+      expect(compute_scroll_x_centring_nearest_album(400 - drag_travel_x, 50, 300, scroll_x_range, shelf_geometry)).toBe(
+        400 - drag_travel_x,
+      );
+    }
+  });
+
+  it("gives the drag travel that lands on the end album when a flick would pass an end of the shelf", () => {
+    const scroll_x_range = compute_scroll_x_range_with_centre_album_open(50, 300, shelf_geometry);
+    expect(compute_drag_travel_x_landing_on_nearest_album(400, 1_000, 50, 300, scroll_x_range, shelf_geometry)).toBe(440);
+    expect(compute_drag_travel_x_landing_on_nearest_album(400, -2_000, 50, 300, scroll_x_range, shelf_geometry)).toBe(-540);
+    expect(compute_drag_travel_x_landing_on_nearest_album(-40, 300, 50, 300, scroll_x_range, shelf_geometry)).toBe(0);
   });
 });

@@ -29,6 +29,7 @@ import {
   compute_closed_album_left_x,
   compute_drawn_scroll_x,
   compute_scroll_x_centring_album,
+  compute_scroll_x_centring_nearest_album,
   compute_scroll_x_range_with_centre_album_closed,
   compute_scroll_x_range_with_centre_album_open,
   ease_toward,
@@ -732,9 +733,14 @@ export class ShelfRenderer {
     if (this.saved_albums.length === 0) {
       return;
     }
-    const view_width = this.application.screen.width;
-    this.scroll_album_to_centre(
-      find_closed_album_index_at(this.scroll_target_x + view_width / 2, this.saved_albums.length, this.shelf_geometry),
+    this.scroll_to(
+      compute_scroll_x_centring_nearest_album(
+        this.scroll_target_x,
+        this.saved_albums.length,
+        this.application.screen.width,
+        this.scroll_x_range,
+        this.shelf_geometry,
+      ),
     );
   }
 
