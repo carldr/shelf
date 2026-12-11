@@ -11,6 +11,7 @@ import {
   type SpotifyNowPlayingTrack,
 } from "../spotify/spotify_now_playing_poller";
 import { ShelfNowPlayingTrackLikeToggle } from "./shelf_now_playing_track_like_toggle";
+import { SHELF_SPINNER_GLYPH_SVG } from "./shelf_round_icon";
 
 /** What the now-playing strip shows: the current track, its progress, its play state and its Liked Songs state. */
 export interface ShelfNowPlayingStripState {
@@ -144,8 +145,8 @@ const PLAYBACK_CONTROL_PRESS_DURATION_MS = 180;
  * between the elapsed time and the duration.
  *
  * The strip takes no pointer input, so a click or a tap on it reaches the shelf canvas as one on the open album.
- * Only the heart and the three playback buttons take clicks. A click on the heart likes or unlikes the track,
- * and the heart changes at once. Play-pause shows the play state of the last broadcast.
+ * Only the heart and the three playback buttons take clicks. A click on the heart likes or unlikes the track.
+ * The heart shows the spinner until Spotify answers. Play-pause shows the play state of the last broadcast.
  * A Web Animations API transform moves the progress bar, and a timer changes the elapsed time once a second.
  * Neither makes the shelf renderer draw.
  */
@@ -159,7 +160,11 @@ export class ShelfNowPlayingStrip {
   private readonly progress_fill_element = document.createElement("div");
   private readonly elapsed_time_element = document.createElement("span");
   private readonly duration_element = document.createElement("span");
-  private readonly track_like_toggle = new ShelfNowPlayingTrackLikeToggle();
+  private readonly track_like_toggle = new ShelfNowPlayingTrackLikeToggle({
+    set_timeout: (callback, delay_ms) => setTimeout(callback, delay_ms),
+    clear_timeout: (timeout_handle) => clearTimeout(timeout_handle),
+    on_change_time_limit_reached: () => this.show_current_track_in_liked_songs(),
+  });
   private settled_open_album: SettledOpenAlbum | null = null;
   private album_turned = false;
   private strip_state: ShelfNowPlayingStripState | null = null;
@@ -305,7 +310,8 @@ export class ShelfNowPlayingStrip {
   }
 
   /**
-   * Shows the opposite Liked Songs state at once, and sends the change. An unknown state counts as not liked.
+   * Shows the spinner in the heart, and sends the change to the opposite Liked Songs state. An unknown state counts
+   * as not liked. A click while the spinner shows does nothing. Spotify's acceptance shows the new state.
    * When Spotify refuses, the heart shows its state from before the click, and the strip passes on the message.
    */
   private change_track_in_liked_songs(): void {
@@ -319,14 +325,21 @@ export class ShelfNowPlayingStrip {
       strip_state.track_in_liked_songs,
     );
     const change_number = this.track_like_toggle.start_change(spotify_track_uri, track_in_liked_songs_after_change);
-    this.show_track_in_liked_songs(strip_state);
-    if (track_in_liked_songs_after_change) {
-      this.play_heart_like_pop();
+    if (change_number === null) {
+      return;
     }
+    this.show_track_in_liked_songs(strip_state);
     this.strip_options.on_track_like_change(spotify_track_uri, track_in_liked_songs_after_change).then(
       () => {
         this.track_like_toggle.finish_change(change_number, true);
         this.show_current_track_in_liked_songs();
+        if (
+          track_in_liked_songs_after_change &&
+          this.strip_state?.spotify_track_uri === spotify_track_uri &&
+          this.track_like_toggle.shown_track_in_liked_songs(spotify_track_uri, this.strip_state.track_in_liked_songs)
+        ) {
+          this.play_heart_like_pop();
+        }
       },
       (track_like_change_error: unknown) => {
         this.track_like_toggle.finish_change(change_number, false);
@@ -395,16 +408,28 @@ export class ShelfNowPlayingStrip {
 
   /**
    * A filled heart for a track in Liked Songs, an empty one for a track not in it, and none while unknown.
-   * A pending like or unlike shows its new state in place of the broadcast state.
-   * An unknown state keeps the heart's space, so the track name does not change width when the state arrives.
+   * While a like or an unlike runs, the spinner shows in place of the heart. A succeeded change shows its new state
+   * until a broadcast shows it. An unknown state keeps the heart's space, so the track name does not change width.
    */
   private show_track_in_liked_songs(strip_state: ShelfNowPlayingStripState): void {
     const track_in_liked_songs = this.track_like_toggle.shown_track_in_liked_songs(
       strip_state.spotify_track_uri,
       strip_state.track_in_liked_songs,
     );
-    this.heart_button.classList.toggle("shelf_now_playing_strip_heart_unknown", track_in_liked_songs === null);
-    this.heart_button.classList.toggle("shelf_now_playing_strip_heart_liked", track_in_liked_songs === true);
+    const track_like_change_running = this.track_like_toggle.is_change_running(strip_state.spotify_track_uri);
+    // The glyph changes only with the running state, so that a broadcast does not start the spinner's turn again.
+    if (this.heart_button.getAttribute("aria-busy") !== String(track_like_change_running)) {
+      this.heart_button.setAttribute("aria-busy", String(track_like_change_running));
+      this.heart_button.innerHTML = track_like_change_running ? SHELF_SPINNER_GLYPH_SVG : HEART_SVG;
+    }
+    this.heart_button.classList.toggle(
+      "shelf_now_playing_strip_heart_unknown",
+      track_in_liked_songs === null && !track_like_change_running,
+    );
+    this.heart_button.classList.toggle(
+      "shelf_now_playing_strip_heart_liked",
+      track_in_liked_songs === true && !track_like_change_running,
+    );
     const heart_label = track_in_liked_songs ? "In Liked Songs" : "Not in Liked Songs";
     this.heart_button.title = heart_label;
     this.heart_button.setAttribute("aria-label", heart_label);
