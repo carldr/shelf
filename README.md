@@ -62,9 +62,9 @@ A scroll, a drag, a swipe, a click on a spine, or a click on the settings icon o
 Without a current track, it goes back to the album of the track that ▶ resumes.
 A click on the open album, on a track, on the heart or on a playback button does not start browsing. The shelf follows the album that you play.
 When Spotify plays an album that is not in your library, a CD for it stands in the middle of the shelf, and a following shelf scrolls to it, as to any album.
-A yellow "+" sticker on its spine and cover shows that the album is not in your library. Its cover fades in once Shelf has cached it.
+A round "+" mark on its spine and cover, in the style of the settings icon, shows that the album is not in your library. Its cover fades in once Shelf has cached it.
 If Spotify quits while a track of that album is paused, the CD stays, so that ▶ can resume the track.
-If you saved the album in Spotify after the last sync, the CD has no sticker, and Shelf syncs the library to put the album in its place.
+If you saved the album in Spotify after the last sync, the CD has no "+" mark, and Shelf syncs the library to put the album in its place.
 
 While the current album is open in the middle, the bottom third of its cover shows the now-playing strip.
 The strip shows while the shelf follows and while you browse.

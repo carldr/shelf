@@ -59,16 +59,21 @@ const JEWEL_CASE_RAIL_WIDTH_RATIO = 0.06;
 export const JEWEL_CASE_BACK_COLOUR = 0x1c1c1f;
 
 /**
- * The "not in library" mark is a round shop sticker on the case, printed with Spotify's "+" for an album not saved.
+ * The "not in library" mark is a round "+" in the style of the app's icon buttons, such as the settings icon.
  * On the open cover it sits in the top right corner, clear of the spin button and the now-playing strip.
  */
 const NOT_IN_LIBRARY_COVER_MARK_SIZE_TO_COVER_SIZE_RATIO = 0.085;
 const NOT_IN_LIBRARY_COVER_MARK_INSET_TO_COVER_SIZE_RATIO = 0.035;
-/** On the spine the sticker sits above the bottom hinge cap, and the label stops above it. */
+/** On the spine the mark sits above the bottom hinge cap, and the label stops above it. */
 const NOT_IN_LIBRARY_SPINE_MARK_SIZE_TO_SPINE_WIDTH_RATIO = 0.62;
-const NOT_IN_LIBRARY_MARK_STICKER_COLOUR = "#f2c14e";
-const NOT_IN_LIBRARY_MARK_INK_COLOUR = "#3b2a0c";
-const NOT_IN_LIBRARY_MARK_PAPER_EDGE_COLOUR = "#fbf6ea";
+/** The background and glyph colours of `.shelf_settings_icon_button` in styles.css. */
+const NOT_IN_LIBRARY_MARK_BACKGROUND_COLOUR = "rgba(20, 20, 22, 0.72)";
+const NOT_IN_LIBRARY_MARK_GLYPH_COLOUR = "rgba(255, 255, 255, 0.55)";
+/** The glyph of an icon button is 36 px in a 78 px circle, and its 24-unit SVG has a stroke of 1.8 units. */
+const NOT_IN_LIBRARY_MARK_GLYPH_SIZE_TO_MARK_SIZE_RATIO = 36 / 78;
+const NOT_IN_LIBRARY_MARK_GLYPH_STROKE_TO_GLYPH_SIZE_RATIO = 1.8 / 24;
+/** Each arm of the "+" is 7 of the glyph's 24 units, as in a "+" from 5 to 19. */
+const NOT_IN_LIBRARY_MARK_PLUS_ARM_TO_GLYPH_SIZE_RATIO = 7 / 24;
 
 /** The cover face under a fading full cover, when the record before it had no full cover. */
 const NEUTRAL_COVER_FACE_COLOUR = 0x808080;
@@ -155,9 +160,9 @@ interface SpineLabelTexts {
 /**
  * The Pixi objects of one visible album. They are pooled and reused as albums scroll in and out.
  * From back to front: the dark case, the coloured paper insert, the label printed on it,
- * the clear plastic of the case, the "not in library" sticker on the spine, the cover thumbnail
+ * the clear plastic of the case, the "not in library" mark on the spine, the cover thumbnail
  * that turns into view as the album opens, the full cover that fades in over the thumbnail once loaded,
- * and the "not in library" sticker on the cover.
+ * and the "not in library" mark on the cover.
  */
 class ShelfAlbumDisplay {
   readonly container = new Container();
@@ -985,7 +990,7 @@ export class ShelfRenderer {
     display.spine_label.x = drawn_spine_width / 2 + (display.artist_text.height / 2) * (1 - open_amount);
     display.spine_label.y = this.spine_label_start_y();
 
-    // The spine sticker narrows with the spine as the case turns.
+    // The spine mark narrows with the spine as the case turns.
     const spine_mark_size = this.not_in_library_spine_mark_size();
     display.not_in_library_spine_mark.visible = display.shows_not_in_library_mark && display.spine_label.visible;
     display.not_in_library_spine_mark.width = spine_mark_size * (1 - open_amount);
@@ -1030,7 +1035,7 @@ export class ShelfRenderer {
   }
 
   /**
-   * Places the cover thumbnail, the full cover and the cover sticker of an album whose cover shows.
+   * Places the cover thumbnail, the full cover and the cover mark of an album whose cover shows.
    * With a fade base, the base takes the place of the thumbnail.
    */
   private position_cover_faces(
@@ -1138,7 +1143,7 @@ export class ShelfRenderer {
     let spine_label_texts = this.spine_label_texts_by_album_index[album_index];
     if (!spine_label_texts) {
       const saved_album = this.saved_albums[album_index];
-      // The label stops one label gap above the spine sticker.
+      // The label stops one label gap above the spine mark.
       const spine_label_gap = this.spine_label_font_size * SPINE_LABEL_GAP_TO_FONT_SIZE_RATIO;
       const not_in_library_spine_mark_length = shows_not_in_library_mark(saved_album)
         ? this.not_in_library_spine_mark_size() + spine_label_gap
@@ -1245,8 +1250,8 @@ function create_jewel_case_overlay_texture(shelf_geometry: ShelfGeometry): Textu
 }
 
 /**
- * The "not in library" sticker, drawn once per cover size at screen resolution and scaled down for the spine:
- * a round paper sticker with a pale edge and a soft shadow on the plastic, a light sheen across its upper half, and a "+" in ink.
+ * The "not in library" mark, drawn once per cover size at screen resolution and scaled down for the spine:
+ * a dark translucent circle with a thin "+", like the settings icon button.
  */
 function create_not_in_library_mark_texture(mark_size: number): Texture {
   const pixel_ratio = window.devicePixelRatio;
@@ -1255,44 +1260,22 @@ function create_not_in_library_mark_texture(mark_size: number): Texture {
   const mark_context = mark_canvas.getContext("2d")!;
   mark_context.scale(pixel_ratio, pixel_ratio);
   const centre = mark_size / 2;
-  const sticker_radius = mark_size * 0.44;
 
-  // The die-cut paper edge keeps the sticker apart from a spine or cover of a similar colour.
-  mark_context.save();
-  mark_context.shadowColor = "rgba(0,0,0,0.45)";
-  mark_context.shadowBlur = mark_size * 0.06;
-  mark_context.shadowOffsetY = mark_size * 0.025;
   mark_context.beginPath();
-  mark_context.arc(centre, centre, sticker_radius, 0, Math.PI * 2);
-  mark_context.fillStyle = NOT_IN_LIBRARY_MARK_PAPER_EDGE_COLOUR;
-  mark_context.fill();
-  mark_context.restore();
-  mark_context.beginPath();
-  mark_context.arc(centre, centre, sticker_radius * 0.86, 0, Math.PI * 2);
-  mark_context.fillStyle = NOT_IN_LIBRARY_MARK_STICKER_COLOUR;
+  mark_context.arc(centre, centre, mark_size / 2, 0, Math.PI * 2);
+  mark_context.fillStyle = NOT_IN_LIBRARY_MARK_BACKGROUND_COLOUR;
   mark_context.fill();
 
-  const sheen_gradient = mark_context.createLinearGradient(0, centre - sticker_radius, 0, centre + sticker_radius);
-  sheen_gradient.addColorStop(0, "rgba(255,255,255,0.35)");
-  sheen_gradient.addColorStop(0.5, "rgba(255,255,255,0)");
-  sheen_gradient.addColorStop(1, "rgba(0,0,0,0.12)");
-  mark_context.beginPath();
-  mark_context.arc(centre, centre, sticker_radius, 0, Math.PI * 2);
-  mark_context.fillStyle = sheen_gradient;
-  mark_context.fill();
-  mark_context.lineWidth = Math.max(0.5, mark_size * 0.015);
-  mark_context.strokeStyle = "rgba(59,42,12,0.35)";
-  mark_context.stroke();
-
-  const plus_arm_length = sticker_radius * 0.5;
+  const glyph_size = mark_size * NOT_IN_LIBRARY_MARK_GLYPH_SIZE_TO_MARK_SIZE_RATIO;
+  const plus_arm_length = glyph_size * NOT_IN_LIBRARY_MARK_PLUS_ARM_TO_GLYPH_SIZE_RATIO;
   mark_context.beginPath();
   mark_context.moveTo(centre - plus_arm_length, centre);
   mark_context.lineTo(centre + plus_arm_length, centre);
   mark_context.moveTo(centre, centre - plus_arm_length);
   mark_context.lineTo(centre, centre + plus_arm_length);
   mark_context.lineCap = "round";
-  mark_context.lineWidth = Math.max(1, mark_size * 0.09);
-  mark_context.strokeStyle = NOT_IN_LIBRARY_MARK_INK_COLOUR;
+  mark_context.lineWidth = Math.max(1, glyph_size * NOT_IN_LIBRARY_MARK_GLYPH_STROKE_TO_GLYPH_SIZE_RATIO);
+  mark_context.strokeStyle = NOT_IN_LIBRARY_MARK_GLYPH_COLOUR;
   mark_context.stroke();
 
   return Texture.from(mark_canvas);
