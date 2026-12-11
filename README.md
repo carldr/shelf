@@ -253,8 +253,9 @@ src/                                   TypeScript frontend
   shelf/
     shelf_layout.ts                    Spine and cover positions, scrolling, hit testing
     shelf_renderer.ts                  PixiJS drawing of the jewel cases
-    shelf_album_list_change.ts         Where the centre album goes when the guest album joins or leaves
+    shelf_album_list_change.ts         Where the centre album goes when the album list changes
     shelf_album_spin_layer.ts          The open album turned round in 3D HTML, with its track list
+    shelf_album_spin_turned_album_keeping.ts  Whether a turned album stays turned when the album list changes
     overflowing_text_scroll_animation.ts  Scrolls a name too long for its space sideways and back
     album_back_track_list_layout.ts    Track row height for 15, 18 and more tracks
     shelf_spine_label.ts               Spine label fitting and contrast
