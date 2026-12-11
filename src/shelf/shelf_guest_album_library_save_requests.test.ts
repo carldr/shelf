@@ -34,7 +34,18 @@ function create_save_requests_with_fake_answers() {
   let save_requests_change_count = 0;
   const sent_save_request_answers: ((album_saved: boolean) => void)[] = [];
   const sent_save_request_failures: ((request_error: Error) => void)[] = [];
-  const save_requests = new ShelfGuestAlbumLibrarySaveRequests(() => (save_requests_change_count += 1));
+  /** The timeouts that did not run or clear yet. */
+  const pending_timeouts = new Map<number, { callback: () => void; delay_ms: number }>();
+  let next_timeout_handle = 1;
+  const save_requests = new ShelfGuestAlbumLibrarySaveRequests({
+    on_save_requests_change: () => (save_requests_change_count += 1),
+    set_timeout: (callback, delay_ms) => {
+      const timeout_handle = next_timeout_handle++;
+      pending_timeouts.set(timeout_handle, { callback, delay_ms });
+      return timeout_handle as unknown as ReturnType<typeof setTimeout>;
+    },
+    clear_timeout: (timeout_handle) => pending_timeouts.delete(timeout_handle as unknown as number),
+  });
   const send_save_guest_album_request = () =>
     new Promise<boolean>((resolve, reject) => {
       sent_save_request_answers.push(resolve);
@@ -46,6 +57,13 @@ function create_save_requests_with_fake_answers() {
     sent_save_request_answers,
     sent_save_request_failures,
     save_requests_change_count: () => save_requests_change_count,
+    pending_timeouts,
+    /** Runs every pending timeout once. */
+    run_pending_timeouts: () => {
+      const timeouts_to_run = [...pending_timeouts.values()];
+      pending_timeouts.clear();
+      timeouts_to_run.forEach((pending_timeout) => pending_timeout.callback());
+    },
   };
 }
 
@@ -131,5 +149,26 @@ describe("ShelfGuestAlbumLibrarySaveRequests", () => {
     fakes.save_requests.request_save("album_a", fakes.send_save_guest_album_request);
     fakes.save_requests.forget_succeeded_saves_that_shown_albums_confirm([create_library_album("album_a")]);
     expect(fakes.save_requests.is_save_requested("album_a")).toBe(true);
+  });
+
+  it("a_pending_save_without_an_answer_shows_the_plus_again_after_30_seconds_and_ignores_a_late_answer", async () => {
+    const fakes = create_save_requests_with_fake_answers();
+    fakes.save_requests.request_save("guest", fakes.send_save_guest_album_request);
+    expect([...fakes.pending_timeouts.values()].map((pending_timeout) => pending_timeout.delay_ms)).toEqual([30_000]);
+    fakes.run_pending_timeouts();
+    expect(fakes.save_requests.is_save_requested("guest")).toBe(false);
+    expect(fakes.save_requests_change_count()).toBe(2);
+    fakes.sent_save_request_answers[0](true);
+    await settle_promises();
+    expect(fakes.save_requests.is_save_requested("guest")).toBe(false);
+    expect(fakes.save_requests_change_count()).toBe(2);
+  });
+
+  it("an_answer_within_30_seconds_clears_the_limit", async () => {
+    const fakes = create_save_requests_with_fake_answers();
+    fakes.save_requests.request_save("guest", fakes.send_save_guest_album_request);
+    fakes.sent_save_request_answers[0](true);
+    await settle_promises();
+    expect(fakes.pending_timeouts.size).toBe(0);
   });
 });

@@ -61,9 +61,11 @@ export class ShelfAlbumSpinLayer {
     SHELF_ROUND_ICON_PLUS_GLYPH_SVG,
     "Add the album to your library",
   );
-  private readonly guest_album_library_save_requests = new ShelfGuestAlbumLibrarySaveRequests(() =>
-    this.update_spin_button_and_add_album_to_library_button(),
-  );
+  private readonly guest_album_library_save_requests = new ShelfGuestAlbumLibrarySaveRequests({
+    on_save_requests_change: () => this.update_spin_button_and_add_album_to_library_button(),
+    set_timeout: (callback, delay_ms) => setTimeout(callback, delay_ms),
+    clear_timeout: (timeout_handle) => clearTimeout(timeout_handle),
+  });
   private settled_open_album: SettledOpenAlbum | null = null;
   private album_spin_state: AlbumSpinState = "showing_cover";
   private spin_stage: HTMLElement | null = null;
