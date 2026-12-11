@@ -5,7 +5,11 @@ import { convert_spotify_player_album_to_guest_album, type GuestAlbum } from "..
 import type { SavedAlbum } from "../library/saved_album";
 import { sort_saved_albums } from "../library/saved_album_sort_order";
 import { is_saved_albums_library_stale, type SavedAlbumsLibrary } from "../library/saved_albums_library_store";
-import type { SavedAlbumsSyncProgress } from "../library/saved_albums_sync";
+import {
+  fetch_first_saved_albums_page,
+  insert_saved_album_into_saved_albums_library,
+  type SavedAlbumsSyncProgress,
+} from "../library/saved_albums_sync";
 import type { SpotifyAccessTokenSession } from "../spotify/spotify_access_token_session";
 import {
   describe_spotify_playback_error,
@@ -94,6 +98,10 @@ export interface ShelfAppStateOwnerDependencies {
   ) => Promise<SavedAlbumsLibrary>;
   /** Caches the guest album's cover through the cover cache, and returns the fields that change: the flag and the colour. */
   cache_guest_album_cover: (guest_album: GuestAlbum) => Promise<Pick<GuestAlbum, "guest_cover_cached" | "cover_dominant_colour">>;
+  /** Caches the cover of one library album, as the sync does, and returns the album with its colour. */
+  cache_saved_album_cover: (saved_album: SavedAlbum) => Promise<SavedAlbum>;
+  /** Writes albums.json. */
+  save_saved_albums_library: (saved_albums_library: SavedAlbumsLibrary) => Promise<void>;
   /**
    * Plays the album from `start_spotify_track_uri`, or from its first track when that is null,
    * `start_position_ms` into that track.
@@ -599,7 +607,8 @@ export class ShelfAppStateOwner {
 
   /**
    * Starts two steps for a new guest, which run in parallel. The cover cache gives the guest its cover and spine colour.
-   * The check asks Spotify whether the user saved the album after the last sync. If so, a sync puts it in the library.
+   * The check asks Spotify whether the user saved the album after the last sync.
+   * If so, `add_saved_guest_album_to_library` puts it in the library.
    * The caller broadcasts the new guest first, because each step broadcasts its answer only later.
    */
   private cache_guest_album_cover_and_check_spotify_library(guest_album: GuestAlbum): void {
@@ -621,7 +630,7 @@ export class ShelfAppStateOwner {
           saved_in_spotify_library_since_sync,
         });
         if (guest_album_is_current && saved_in_spotify_library_since_sync) {
-          void this.sync_library();
+          void this.add_saved_guest_album_to_library(guest_album.spotify_album_id);
         }
       },
       (check_error) =>
@@ -650,8 +659,8 @@ export class ShelfAppStateOwner {
 
   /**
    * Sets the guest album after a change of the library, the account or demo mode, and broadcasts a changed guest.
-   * Call it before `broadcast_library_state`. When a sync adds the playing album, the guest then leaves before the album
-   * joins the library. When a sync removes it, `insert_guest_album_into_sorted_albums` leaves the guest out
+   * A sync calls it before `broadcast_library_state`. When a sync adds the playing album, the guest then leaves before the album
+   * joins the library. `add_saved_guest_album_to_library` calls it after, for the reason that its comment gives. When a sync removes it, `insert_guest_album_into_sorted_albums` leaves the guest out
    * until the library without the album arrives.
    */
   private update_now_playing_guest_album_and_broadcast_change(): void {
@@ -980,6 +989,77 @@ export class ShelfAppStateOwner {
     }
   }
 
+  /**
+   * Puts the guest's album, which the user saved after the last sync, into the stored library with one request:
+   * the first page of GET /me/albums. Spotify lists the most recently added albums first, so that page holds the album
+   * unless the user saved more albums since. Without the album on that page, or during a sync, a full sync runs.
+   * After a failed request, the guest stays as saved, and the next sync adds the album.
+   * The library keeps the time of its last sync, because it got no full sync.
+   */
+  private async add_saved_guest_album_to_library(spotify_album_id: string): Promise<void> {
+    const connected_spotify_account = this.connected_spotify_account;
+    if (!connected_spotify_account) {
+      return;
+    }
+    // A running sync can have read the first page before the save, so one more sync runs after it.
+    if (this.library_sync_in_progress || !this.saved_albums_library) {
+      void this.sync_library();
+      return;
+    }
+    let first_page_saved_albums: SavedAlbum[];
+    try {
+      first_page_saved_albums = await fetch_first_saved_albums_page(connected_spotify_account.spotify_web_api_client);
+    } catch (first_page_error) {
+      console.warn(`Shelf could not read the first page of the library to add the album ${spotify_album_id}`, first_page_error);
+      this.broadcast_account_state_if_spotify_rate_limit_block_changed();
+      return;
+    }
+    const fetched_album = first_page_saved_albums.find((saved_album) => saved_album.spotify_album_id === spotify_album_id);
+    if (!fetched_album) {
+      void this.sync_library();
+      return;
+    }
+    const saved_album = await this.cache_cover_of_saved_guest_album(fetched_album);
+    if (
+      this.connected_spotify_account !== connected_spotify_account ||
+      !this.saved_albums_library ||
+      this.find_library_album(spotify_album_id)
+    ) {
+      return;
+    }
+    this.saved_albums_library = insert_saved_album_into_saved_albums_library(this.saved_albums_library, saved_album);
+    // The library goes first, while the shelves still show the guest. The album keeps its id, so each shelf keeps it
+    // open and moves it to its sorted place. A guest that left first would give its place to another album.
+    this.broadcast_library_state();
+    this.update_now_playing_guest_album_and_broadcast_change();
+    await this.owner_dependencies
+      .save_saved_albums_library(this.saved_albums_library)
+      .catch((library_save_error) => console.warn("Shelf could not write albums.json", library_save_error));
+  }
+
+  /**
+   * Gives the album from the first page the colour of the guest when their cover URLs are equal, then caches its cover.
+   * The guest's files have the same names, so the cover cache finds them and decodes nothing.
+   * When the cover cache fails, the album keeps no colour, as in a sync.
+   */
+  private async cache_cover_of_saved_guest_album(fetched_album: SavedAlbum): Promise<SavedAlbum> {
+    const guest_album = this.now_playing_guest_album;
+    const fetched_album_with_guest_colour: SavedAlbum = {
+      ...fetched_album,
+      cover_dominant_colour:
+        guest_album?.spotify_album_id === fetched_album.spotify_album_id &&
+        guest_album.cover_image_url === fetched_album.cover_image_url
+          ? guest_album.cover_dominant_colour
+          : null,
+    };
+    try {
+      return await this.owner_dependencies.cache_saved_album_cover(fetched_album_with_guest_colour);
+    } catch (cover_error) {
+      console.warn(`Shelf could not cache the cover of ${fetched_album.spotify_album_id}`, cover_error);
+      return fetched_album_with_guest_colour;
+    }
+  }
+
   /** Keeps the text for a shelf window that asks for the state during the sync, and broadcasts it. */
   private show_library_sync_progress(sync_progress_text: string): void {
     this.library_sync_progress_text = sync_progress_text;
@@ -1140,7 +1220,8 @@ export class ShelfAppStateOwner {
 
   /**
    * Adds the album to the user's Spotify library, after a tap on the "+" of a guest. Returns whether Spotify added it.
-   * On success, the guest is marked as saved, so both shelves hide its "+", and a sync puts the album in its place.
+   * On success, the guest is marked as saved, so both shelves hide its "+",
+   * and `add_saved_guest_album_to_library` puts the album in its place.
    * A failure goes to the window that asked. Demo mode has no guest, so no "+" sends this request there.
    */
   private async save_guest_album_in_spotify_library(
@@ -1160,7 +1241,7 @@ export class ShelfAppStateOwner {
       return false;
     }
     this.update_current_guest_album(spotify_album_id, { saved_in_spotify_library_since_sync: true });
-    void this.sync_library();
+    void this.add_saved_guest_album_to_library(spotify_album_id);
     return true;
   }
 

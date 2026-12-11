@@ -8,7 +8,7 @@ import { load_app_settings, save_app_settings } from "./app_settings_store";
 import { SHELF_APP_STATE_REQUEST_EVENT, type ShelfAppStateRequest } from "./app_state/shelf_app_state_protocol";
 import { ShelfAppStateOwner } from "./app_state/shelf_app_state_owner";
 import { cache_one_album_cover } from "./library/album_cover_cache";
-import { load_saved_albums_library } from "./library/saved_albums_library_store";
+import { load_saved_albums_library, save_saved_albums_library } from "./library/saved_albums_library_store";
 import { sync_saved_albums_library } from "./library/saved_albums_sync";
 import {
   SpotifyAccessTokenSession,
@@ -64,6 +64,8 @@ const shelf_app_state_owner = new ShelfAppStateOwner({
     guest_cover_cached: true,
     cover_dominant_colour: (await cache_one_album_cover(guest_album)).cover_dominant_colour,
   }),
+  cache_saved_album_cover: cache_one_album_cover,
+  save_saved_albums_library,
   play_spotify_album: async (spotify_album_uri, spotify_web_api_client, start_spotify_track_uri, start_position_ms) =>
     play_spotify_album(
       spotify_album_uri,

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { AppSettings } from "../app_settings_store";
 import type { GuestAlbum } from "../library/guest_album";
-import type { SavedAlbum } from "../library/saved_album";
+import type { SavedAlbum, SpotifySavedAlbumItem } from "../library/saved_album";
 import {
   SAVED_ALBUMS_LIBRARY_FORMAT_VERSION,
   type SavedAlbumsLibrary,
@@ -82,6 +82,8 @@ function create_owner_with_fakes(fake_overrides: Partial<ShelfAppStateOwnerDepen
   let next_interval_handle = 1;
   let next_timeout_handle = 1;
   const call_counts = { start_access_token_session_from_keychain: 0, create_spotify_web_api_client: 0 };
+  /** Each library that the owner wrote to albums.json without a full sync. */
+  const saved_saved_albums_libraries: SavedAlbumsLibrary[] = [];
   const fake_access_token_session: ShelfSpotifyAccessTokenSession = {
     get_access_token: async () => "access_token",
     refresh_access_token: async () => "access_token",
@@ -119,6 +121,10 @@ function create_owner_with_fakes(fake_overrides: Partial<ShelfAppStateOwnerDepen
     sync_saved_albums_library: async () => create_fresh_saved_albums_library([]),
     // The cover cache does not answer unless a test gives its own fake.
     cache_guest_album_cover: () => new Promise<never>(() => {}),
+    cache_saved_album_cover: async (saved_album) => saved_album,
+    save_saved_albums_library: async (saved_albums_library) => {
+      saved_saved_albums_libraries.push(saved_albums_library);
+    },
     play_spotify_album: async () => {},
     apply_start_at_login_setting: async () => {},
     delete_spotify_refresh_token: async () => {},
@@ -176,6 +182,7 @@ function create_owner_with_fakes(fake_overrides: Partial<ShelfAppStateOwnerDepen
     run_pending_timeouts: () => pending_timeouts.splice(0).forEach((pending_timeout) => pending_timeout.callback()),
     call_counts,
     fake_spotify_web_api_client,
+    saved_saved_albums_libraries,
   };
 }
 
@@ -956,6 +963,181 @@ describe("ShelfAppStateOwner", () => {
     )!.payload;
     expect(reply).toEqual({ request_id, reply_ok: true, reply_value: true });
     expect(window_message_texts(window_events)).toEqual([]);
+  });
+
+  it("save_guest_album_adds_the_album_from_the_first_page_with_one_request_and_no_full_sync", async () => {
+    const fake_client = create_spotify_web_api_client_with_player(
+      [false],
+      create_player_state_of_guest_album_with_cover(),
+      [false],
+      [create_spotify_saved_album_item_of_outside_album_with_cover(), create_spotify_saved_album_item("library_album", "2026-01-01T00:00:00Z")],
+    );
+    let sync_call_count = 0;
+    const { owner, send_request, broadcast_events, saved_saved_albums_libraries } = create_owner_with_fakes({
+      load_saved_albums_library: async () => create_fresh_saved_albums_library([LIBRARY_ALBUM]),
+      create_spotify_web_api_client: () => fake_client.spotify_web_api_client,
+      cache_guest_album_cover: async () => ({ guest_cover_cached: true, cover_dominant_colour: "#336699" }),
+      sync_saved_albums_library: async () => {
+        sync_call_count += 1;
+        return create_fresh_saved_albums_library([LIBRARY_ALBUM]);
+      },
+    });
+    await owner.start();
+    await send_request("shelf_popup", { request_kind: "poll_now_playing" }).handled;
+    await settle_promises();
+    broadcast_events.length = 0;
+    await send_request("shelf_edge", { request_kind: "save_guest_album", spotify_album_id: "outside_album" }).handled;
+    await settle_promises();
+    expect(fake_client.saved_albums_request_paths).toEqual(["/me/albums?limit=10&offset=0"]);
+    expect(sync_call_count).toBe(0);
+    expect(saved_saved_albums_libraries).toHaveLength(1);
+    const saved_saved_albums_library = saved_saved_albums_libraries[0];
+    expect(saved_saved_albums_library.synced_at).toBe(create_fresh_saved_albums_library([]).synced_at);
+    expect(saved_saved_albums_library.saved_albums.map((saved_album) => saved_album.spotify_album_id)).toEqual([
+      "outside_album",
+      "library_album",
+    ]);
+    const added_album = saved_saved_albums_library.saved_albums[0];
+    expect(added_album.added_at).toBe("2026-12-07T11:59:00Z");
+    expect(added_album.cover_dominant_colour).toBe("#336699");
+    expect(added_album.album_tracks?.map((album_track) => album_track.spotify_track_id)).toEqual(["t1"]);
+    expect(added_album.album_track_count).toBe(10);
+    expect(broadcast_events.map((broadcast_event) => broadcast_event.event_name)).not.toContain(SHELF_SYNC_STATE_CHANGED_EVENT);
+    const library_and_guest_events = broadcast_events.flatMap((broadcast_event) =>
+      broadcast_event.event_name === SHELF_LIBRARY_CHANGED_EVENT
+        ? [
+            `library ${(broadcast_event.payload as ShelfLibraryState).sorted_saved_albums
+              .map((saved_album) => saved_album.spotify_album_id)
+              .join(",")}`,
+          ]
+        : broadcast_event.event_name === SHELF_NOW_PLAYING_CHANGED_EVENT
+          ? [`guest ${(broadcast_event.payload as ShelfNowPlayingState).now_playing_guest_album?.spotify_album_id ?? null}`]
+          : [],
+    );
+    // The library comes first, so that the shelves move the open guest to its place before the guest leaves.
+    expect(library_and_guest_events.slice(-2)).toEqual(["library outside_album,library_album", "guest null"]);
+  });
+
+  it("album_from_the_first_page_takes_its_sorted_place_in_the_broadcast_library", async () => {
+    const fake_client = create_spotify_web_api_client_with_player(
+      [false],
+      create_player_state_of_guest_album_with_cover(),
+      [false],
+      [create_spotify_saved_album_item_of_outside_album_with_cover()],
+    );
+    const { owner, send_request, broadcast_events } = create_owner_with_fakes(
+      {
+        load_saved_albums_library: async () =>
+          create_fresh_saved_albums_library([
+            create_saved_album("a_album", "2026-12-01T00:00:00Z"),
+            create_saved_album("z_album", "2026-01-01T00:00:00Z"),
+          ]),
+        create_spotify_web_api_client: () => fake_client.spotify_web_api_client,
+      },
+      { saved_album_sort_order: "album_name_a_to_z" },
+    );
+    await owner.start();
+    await send_request("shelf_popup", { request_kind: "poll_now_playing" }).handled;
+    await send_request("shelf_edge", { request_kind: "save_guest_album", spotify_album_id: "outside_album" }).handled;
+    await settle_promises();
+    const library_broadcasts = broadcast_events.filter(
+      (broadcast_event) => broadcast_event.event_name === SHELF_LIBRARY_CHANGED_EVENT,
+    );
+    const last_library_state = library_broadcasts.at(-1)!.payload as ShelfLibraryState;
+    expect(last_library_state.sorted_saved_albums.map((saved_album) => saved_album.spotify_album_id)).toEqual([
+      "a_album",
+      "outside_album",
+      "z_album",
+    ]);
+  });
+
+  it("save_guest_album_runs_the_full_sync_when_the_first_page_does_not_hold_the_album", async () => {
+    const fake_client = create_spotify_web_api_client_with_player(
+      [false],
+      create_player_state_of_album("outside_album"),
+      [false],
+      [create_spotify_saved_album_item("other_new_album", "2026-12-07T11:59:00Z")],
+    );
+    let sync_call_count = 0;
+    const { owner, send_request, saved_saved_albums_libraries } = create_owner_with_fakes({
+      load_saved_albums_library: async () => create_fresh_saved_albums_library([LIBRARY_ALBUM]),
+      create_spotify_web_api_client: () => fake_client.spotify_web_api_client,
+      sync_saved_albums_library: async () => {
+        sync_call_count += 1;
+        return create_fresh_saved_albums_library([LIBRARY_ALBUM]);
+      },
+    });
+    await owner.start();
+    await send_request("shelf_popup", { request_kind: "poll_now_playing" }).handled;
+    await send_request("shelf_edge", { request_kind: "save_guest_album", spotify_album_id: "outside_album" }).handled;
+    await settle_promises();
+    expect(fake_client.saved_albums_request_paths).toEqual(["/me/albums?limit=10&offset=0"]);
+    expect(sync_call_count).toBe(1);
+    expect(saved_saved_albums_libraries).toEqual([]);
+  });
+
+  it("failed_first_page_request_leaves_the_library_and_the_saved_guest_and_logs_the_error", async () => {
+    const first_page_error = new SpotifyRateLimitedError(NOW_MS + 60_000);
+    const fake_client = create_spotify_web_api_client_with_player(
+      [false],
+      create_player_state_of_album("outside_album"),
+      [false],
+      first_page_error,
+    );
+    let sync_call_count = 0;
+    const { owner, send_request, broadcast_events, saved_saved_albums_libraries } = create_owner_with_fakes({
+      load_saved_albums_library: async () => create_fresh_saved_albums_library([LIBRARY_ALBUM]),
+      create_spotify_web_api_client: () => fake_client.spotify_web_api_client,
+      sync_saved_albums_library: async () => {
+        sync_call_count += 1;
+        return create_fresh_saved_albums_library([LIBRARY_ALBUM]);
+      },
+    });
+    const warnings: unknown[][] = [];
+    const original_console_warn = console.warn;
+    console.warn = (...warning_arguments: unknown[]) => warnings.push(warning_arguments);
+    try {
+      await owner.start();
+      await send_request("shelf_popup", { request_kind: "poll_now_playing" }).handled;
+      broadcast_events.length = 0;
+      await send_request("shelf_edge", { request_kind: "save_guest_album", spotify_album_id: "outside_album" }).handled;
+      await settle_promises();
+    } finally {
+      console.warn = original_console_warn;
+    }
+    expect(sync_call_count).toBe(0);
+    expect(saved_saved_albums_libraries).toEqual([]);
+    expect(broadcast_events.map((broadcast_event) => broadcast_event.event_name)).not.toContain(SHELF_LIBRARY_CHANGED_EVENT);
+    expect(now_playing_broadcasts(broadcast_events).at(-1)!.now_playing_guest_album?.saved_in_spotify_library_since_sync).toBe(true);
+    expect(warnings.map((warning_arguments) => warning_arguments[1])).toContain(first_page_error);
+  });
+
+  it("guest_found_saved_since_the_sync_is_added_from_the_first_page_without_a_full_sync", async () => {
+    const fake_client = create_spotify_web_api_client_with_player(
+      [false],
+      create_player_state_of_guest_album_with_cover(),
+      [true],
+      [create_spotify_saved_album_item_of_outside_album_with_cover()],
+    );
+    let sync_call_count = 0;
+    const { owner, send_request, broadcast_events, saved_saved_albums_libraries } = create_owner_with_fakes({
+      load_saved_albums_library: async () => create_fresh_saved_albums_library([LIBRARY_ALBUM]),
+      create_spotify_web_api_client: () => fake_client.spotify_web_api_client,
+      sync_saved_albums_library: async () => {
+        sync_call_count += 1;
+        return create_fresh_saved_albums_library([LIBRARY_ALBUM]);
+      },
+    });
+    await owner.start();
+    await send_request("shelf_popup", { request_kind: "poll_now_playing" }).handled;
+    await settle_promises();
+    expect(fake_client.saved_albums_request_paths).toEqual(["/me/albums?limit=10&offset=0"]);
+    expect(sync_call_count).toBe(0);
+    expect(saved_saved_albums_libraries.at(-1)!.saved_albums.map((saved_album) => saved_album.spotify_album_id)).toEqual([
+      "outside_album",
+      "library_album",
+    ]);
+    expect(now_playing_broadcasts(broadcast_events).at(-1)!.now_playing_guest_album).toBeNull();
   });
 
   it("save_guest_album_failure_leaves_the_guest_unsaved_and_sends_the_message_to_the_window_that_asked", async () => {
@@ -1832,6 +2014,31 @@ function create_player_state_of_guest_album_with_cover(): SpotifyPlayerState {
   return player_state;
 }
 
+/** A GET /me/albums item of the album `spotify_album_id`, saved at `added_at`, with track t1 of 10 tracks. */
+function create_spotify_saved_album_item(spotify_album_id: string, added_at: string): SpotifySavedAlbumItem {
+  return {
+    added_at,
+    album: {
+      ...PLAYER_STATE_WITH_TRACK_T1.item!.album!,
+      id: spotify_album_id,
+      uri: `spotify:album:${spotify_album_id}`,
+      name: `Album ${spotify_album_id}`,
+      tracks: {
+        items: [{ id: "t1", uri: "spotify:track:t1", name: "Track t1", duration_ms: 200_000 }],
+        next: "https://api.spotify.com/v1/albums/outside_album/tracks?offset=1&limit=1",
+        total: 10,
+      },
+    },
+  };
+}
+
+/** The GET /me/albums item of `outside_album`, saved one minute before `NOW_MS`, with the cover of the guest. */
+function create_spotify_saved_album_item_of_outside_album_with_cover(): SpotifySavedAlbumItem {
+  const spotify_saved_album_item = create_spotify_saved_album_item("outside_album", "2026-12-07T11:59:00Z");
+  spotify_saved_album_item.album.images = [{ url: "https://i.scdn.co/image/ab67616d0000b273guest", width: 640, height: 640 }];
+  return spotify_saved_album_item;
+}
+
 /** GET /me/player has track t3 of album a1, paused 61 s into the track. */
 const PAUSED_PLAYER_STATE_WITH_TRACK_T3_AT_61_SECONDS: SpotifyPlayerState = {
   is_playing: false,
@@ -1842,17 +2049,27 @@ const PAUSED_PLAYER_STATE_WITH_TRACK_T3_AT_61_SECONDS: SpotifyPlayerState = {
 /**
  * A Web API client whose GET /me/player answers `player_state`. GET /me/library/contains answers `album_contains_answers`
  * for an album URI, and `contains_answers` for other URIs. For an album URI, null `album_contains_answers` never answers.
- * It records the contains paths and every `send_request`.
+ * The first page of GET /me/albums holds `first_saved_albums_page_answer`, or fails with it when it is an error.
+ * It records the contains paths, the GET /me/albums paths and every `send_request`.
  */
 function create_spotify_web_api_client_with_player(
   contains_answers: boolean[],
   player_state: SpotifyPlayerState = PLAYER_STATE_WITH_TRACK_T1,
   album_contains_answers: boolean[] | null = [false],
+  first_saved_albums_page_answer: SpotifySavedAlbumItem[] | Error = [],
 ) {
   const contains_request_paths: string[] = [];
+  const saved_albums_request_paths: string[] = [];
   const sent_requests: { path: string; method: string | undefined; body: BodyInit | null | undefined }[] = [];
   const spotify_web_api_client: ShelfSpotifyWebApiClient = {
     get_json: async <ResponseBody>(path: string) => {
+      if (path.startsWith("/me/albums")) {
+        saved_albums_request_paths.push(path);
+        if (first_saved_albums_page_answer instanceof Error) {
+          throw first_saved_albums_page_answer;
+        }
+        return { items: first_saved_albums_page_answer, next: null, total: first_saved_albums_page_answer.length } as ResponseBody;
+      }
       if (path.startsWith("/me/library/contains")) {
         contains_request_paths.push(path);
         if (!path.includes("spotify%3Aalbum%3A")) {
@@ -1871,5 +2088,5 @@ function create_spotify_web_api_client_with_player(
       return new Response(null, { status: 200 });
     },
   };
-  return { spotify_web_api_client, contains_request_paths, sent_requests };
+  return { spotify_web_api_client, contains_request_paths, saved_albums_request_paths, sent_requests };
 }
