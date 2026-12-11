@@ -123,10 +123,15 @@ export class ShelfAlbumSpinLayer {
       this.spin_stage.style.left = `${settled_open_album.cover_left_x}px`;
       this.spin_stage.style.top = `${settled_open_album.cover_top_y}px`;
     }
-    this.guest_album_library_save_requests.forget_succeeded_saves_of_other_albums(
-      settled_open_album?.saved_album.spotify_album_id ?? null,
-    );
     this.update_spin_button_and_add_album_to_library_button();
+  }
+
+  /**
+   * Receives each album list that the shelf shows. A list that confirms a save from the "+" ends that save,
+   * so the guest record decides again whether the "+" shows.
+   */
+  apply_shown_albums(shown_albums: readonly SavedAlbum[]): void {
+    this.guest_album_library_save_requests.forget_succeeded_saves_that_shown_albums_confirm(shown_albums);
   }
 
   /** Marks the track Spotify is playing on the back of the album. Null clears the mark. */

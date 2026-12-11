@@ -1,8 +1,11 @@
 /**
  * The guest albums that a tap on the "+" in this shelf window asked Spotify to add to the library.
  * The "+" of such an album hides at once, before Spotify answers. A failed request shows it again.
- * A succeeded request keeps it hidden until the shelf settles on another album. By then a broadcast marks the guest as saved.
+ * A succeeded request keeps it hidden until the shown albums confirm the save. Then the guest record itself hides the "+".
  */
+import { is_guest_album } from "../library/guest_album";
+import type { SavedAlbum } from "../library/saved_album";
+
 export class ShelfGuestAlbumLibrarySaveRequests {
   private readonly pending_save_album_ids = new Set<string>();
   private readonly succeeded_save_album_ids = new Set<string>();
@@ -39,10 +42,14 @@ export class ShelfGuestAlbumLibrarySaveRequests {
     });
   }
 
-  /** Forgets the succeeded saves of every album other than the settled open album. Pending saves stay. */
-  forget_succeeded_saves_of_other_albums(settled_open_album_id: string | null): void {
+  /**
+   * Forgets each succeeded save that the shown albums confirm: the album is a library album, a guest marked as saved,
+   * or no longer shown. So a later guest of that album that is not saved shows the "+" again. Pending saves stay.
+   */
+  forget_succeeded_saves_that_shown_albums_confirm(shown_albums: readonly SavedAlbum[]): void {
     for (const succeeded_save_album_id of this.succeeded_save_album_ids) {
-      if (succeeded_save_album_id !== settled_open_album_id) {
+      const shown_album = shown_albums.find((saved_album) => saved_album.spotify_album_id === succeeded_save_album_id);
+      if (!shown_album || !is_guest_album(shown_album) || shown_album.saved_in_spotify_library_since_sync === true) {
         this.succeeded_save_album_ids.delete(succeeded_save_album_id);
       }
     }

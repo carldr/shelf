@@ -1,5 +1,33 @@
 import { describe, expect, it } from "vitest";
+import type { GuestAlbum } from "../library/guest_album";
+import type { SavedAlbum } from "../library/saved_album";
+import { shows_add_album_to_library_button } from "./shelf_add_album_to_library_button_visibility";
 import { ShelfGuestAlbumLibrarySaveRequests } from "./shelf_guest_album_library_save_requests";
+
+function create_library_album(spotify_album_id: string): SavedAlbum {
+  return {
+    spotify_album_id,
+    spotify_album_uri: `spotify:album:${spotify_album_id}`,
+    album_name: `Album ${spotify_album_id}`,
+    artist_names: "Artist",
+    release_year: 2000,
+    added_at: "2024-01-01T00:00:00Z",
+    cover_image_url: null,
+    cover_dominant_colour: null,
+    album_tracks: null,
+    album_track_count: null,
+  };
+}
+
+function create_guest_album(spotify_album_id: string, saved_in_spotify_library_since_sync: boolean | null): GuestAlbum {
+  return {
+    ...create_library_album(spotify_album_id),
+    added_at: "",
+    is_guest_album: true,
+    guest_cover_cached: true,
+    saved_in_spotify_library_since_sync,
+  };
+}
 
 /** A save request whose answer the test gives with `answer_save_request`. */
 function create_save_requests_with_fake_answers() {
@@ -63,16 +91,45 @@ describe("ShelfGuestAlbumLibrarySaveRequests", () => {
     expect(fakes.sent_save_request_answers).toHaveLength(1);
   });
 
-  it("a_succeeded_save_is_forgotten_when_another_album_settles_but_a_pending_save_stays", async () => {
+  it("a_succeeded_save_ends_when_the_shown_albums_confirm_it_so_a_later_unsaved_guest_shows_the_plus", async () => {
     const fakes = create_save_requests_with_fake_answers();
-    fakes.save_requests.request_save("saved_guest", fakes.send_save_guest_album_request);
+    fakes.save_requests.request_save("album_a", fakes.send_save_guest_album_request);
     fakes.sent_save_request_answers[0](true);
     await settle_promises();
-    fakes.save_requests.request_save("pending_guest", fakes.send_save_guest_album_request);
-    fakes.save_requests.forget_succeeded_saves_of_other_albums("saved_guest");
-    expect(fakes.save_requests.is_save_requested("saved_guest")).toBe(true);
-    fakes.save_requests.forget_succeeded_saves_of_other_albums("other_album");
-    expect(fakes.save_requests.is_save_requested("saved_guest")).toBe(false);
-    expect(fakes.save_requests.is_save_requested("pending_guest")).toBe(true);
+    // The reply came before the broadcast: the shown guest is not saved yet, so the "+" stays hidden.
+    fakes.save_requests.forget_succeeded_saves_that_shown_albums_confirm([create_guest_album("album_a", null)]);
+    expect(fakes.save_requests.is_save_requested("album_a")).toBe(true);
+    // The sync made album a a library album, and it stays the settled open album.
+    fakes.save_requests.forget_succeeded_saves_that_shown_albums_confirm([create_library_album("album_a")]);
+    expect(fakes.save_requests.is_save_requested("album_a")).toBe(false);
+    // The user removed album a in Spotify, and a later sync made it an unsaved guest again.
+    const unsaved_guest_album_a = create_guest_album("album_a", false);
+    fakes.save_requests.forget_succeeded_saves_that_shown_albums_confirm([unsaved_guest_album_a]);
+    expect(
+      shows_add_album_to_library_button(
+        unsaved_guest_album_a,
+        false,
+        fakes.save_requests.is_save_requested(unsaved_guest_album_a.spotify_album_id),
+      ),
+    ).toBe(true);
+  });
+
+  it("a_shown_guest_marked_saved_or_a_guest_that_left_the_shown_albums_ends_a_succeeded_save", async () => {
+    const fakes = create_save_requests_with_fake_answers();
+    fakes.save_requests.request_save("album_a", fakes.send_save_guest_album_request);
+    fakes.save_requests.request_save("album_b", fakes.send_save_guest_album_request);
+    fakes.sent_save_request_answers[0](true);
+    fakes.sent_save_request_answers[1](true);
+    await settle_promises();
+    fakes.save_requests.forget_succeeded_saves_that_shown_albums_confirm([create_guest_album("album_a", true)]);
+    expect(fakes.save_requests.is_save_requested("album_a")).toBe(false);
+    expect(fakes.save_requests.is_save_requested("album_b")).toBe(false);
+  });
+
+  it("a_pending_save_stays_whatever_the_shown_albums_are", () => {
+    const fakes = create_save_requests_with_fake_answers();
+    fakes.save_requests.request_save("album_a", fakes.send_save_guest_album_request);
+    fakes.save_requests.forget_succeeded_saves_that_shown_albums_confirm([create_library_album("album_a")]);
+    expect(fakes.save_requests.is_save_requested("album_a")).toBe(true);
   });
 });

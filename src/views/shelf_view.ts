@@ -375,6 +375,7 @@ export async function create_shelf_view(container: HTMLElement, options: ShelfVi
       : sorted_saved_albums;
     const library_album_count = shown_albums.filter((shown_album) => !is_guest_album(shown_album)).length;
     shelf_settings_panel.show_album_count(library_album_count);
+    album_spin_layer.apply_shown_albums(shown_albums);
     return shown_albums;
   };
 
