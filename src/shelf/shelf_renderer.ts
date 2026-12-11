@@ -23,6 +23,7 @@ import {
 import { ShelfCoverTextureCache } from "./shelf_cover_texture_cache";
 import { ShelfCoverThumbnailTextures } from "./shelf_cover_thumbnail_textures";
 import { is_shelf_frame_still, type ShelfFrameMotion } from "./shelf_frame_stillness";
+import { advance_shelf_scroll_motion, type ShelfScrollEasingKind } from "./shelf_scroll_easing";
 import { choose_shelf_wheel_scroll_direction } from "./shelf_wheel_scroll_direction";
 import {
   compute_album_rect_x,
@@ -73,7 +74,6 @@ const SPINE_LABEL_FONT_FAMILY = "-apple-system, BlinkMacSystemFont, 'Helvetica N
 const SPINE_LABEL_ARTIST_FONT_NAME = "shelf_spine_label_artist_font";
 const SPINE_LABEL_ALBUM_NAME_FONT_NAME = "shelf_spine_label_album_name_font";
 
-const SCROLL_EASING_TIME_CONSTANT_MS = 45;
 const OPEN_AMOUNT_EASING_TIME_CONSTANT_MS = 80;
 /** An album whose open amount falls below this is closed and leaves the opening list. */
 const CLOSED_OPEN_AMOUNT_THRESHOLD = 0.002;
@@ -258,6 +258,11 @@ export class ShelfRenderer {
   /** `scroll_x` limited so that the drawn shelf ends at the edges of the view. The shelf is drawn here. */
   private drawn_scroll_x = 0;
   private scroll_target_x = 0;
+  /** The speed of `scroll_x` in the last frame. A snap starts from it, so the shelf does not jump. */
+  private scroll_velocity_x_px_per_ms = 0;
+  /** `scroll_x` as the last frame laid it out. A drag moves `scroll_x` between frames, so the speed is measured from this. */
+  private laid_out_scroll_x = 0;
+  private scroll_easing_kind: ShelfScrollEasingKind = "follow_scroll_target";
   private snap_timer: ReturnType<typeof setTimeout> | undefined;
   private focused_album_index = -1;
   /** False while the centre album stays closed, so the shelf shows only spines. */
@@ -338,7 +343,7 @@ export class ShelfRenderer {
     // A new library starts with its middle album in the middle, closed.
     this.set_centre_album_open(false);
     this.scroll_album_to_centre(Math.floor(saved_albums.length / 2));
-    this.scroll_x = this.scroll_target_x;
+    this.place_scroll_x_at_scroll_target();
   }
 
   /**
@@ -363,7 +368,7 @@ export class ShelfRenderer {
       this.open_amounts_by_album_index.clear();
       this.hidden_album_index = -1;
       this.scroll_target_x = compute_scroll_x_centring_album(Math.floor(saved_albums.length / 2), view_width, this.shelf_geometry);
-      this.scroll_x = this.scroll_target_x;
+      this.place_scroll_x_at_scroll_target();
     } else {
       const carry_into_next_album_list = <AlbumIndexValue>(values_by_album_index: ReadonlyMap<number, AlbumIndexValue>) =>
         carry_album_index_values_into_next_album_list(
@@ -388,6 +393,8 @@ export class ShelfRenderer {
         );
       this.scroll_x = compute_next_scroll_x(this.scroll_x);
       this.scroll_target_x = compute_next_scroll_x(this.scroll_target_x);
+      // The last frame's position moves with the shelf, so the change of album list does not show as speed.
+      this.laid_out_scroll_x = compute_next_scroll_x(this.laid_out_scroll_x);
       // The middle album keeps its focus, so its full cover does not wait `FULL_COVER_LOAD_DELAY_MS` again.
       this.focused_album_index = find_closed_album_index_at(this.scroll_x + view_width / 2, saved_albums.length, this.shelf_geometry);
       this.centre_cover_fade_base = carry_centre_cover_fade_base_into_album_list_change(
@@ -447,7 +454,7 @@ export class ShelfRenderer {
     // Opening first widens the scroll range, so that an album near an end can reach the middle.
     this.set_centre_album_open(true);
     this.scroll_album_to_centre(album_index);
-    this.scroll_x = this.scroll_target_x;
+    this.place_scroll_x_at_scroll_target();
     // Open it at once, so the shelf appears with the album already out.
     this.open_amounts_by_album_index.clear();
     this.open_amounts_by_album_index.set(album_index, 1);
@@ -517,9 +524,17 @@ export class ShelfRenderer {
 
   /** Scrolls, with easing, so that `scroll_target_x` is the left edge of the view. */
   scroll_to(scroll_target_x: number): void {
+    this.scroll_easing_kind = "follow_scroll_target";
     this.scroll_target_x = scroll_target_x;
     this.clamp_scroll_target();
     this.request_frames();
+  }
+
+  /** Puts the shelf at its scroll target at once, at rest, for example for a new album list. */
+  private place_scroll_x_at_scroll_target(): void {
+    this.scroll_x = this.scroll_target_x;
+    this.laid_out_scroll_x = this.scroll_target_x;
+    this.scroll_velocity_x_px_per_ms = 0;
   }
 
   scroll_album_to_centre(album_index: number): void {
@@ -600,7 +615,7 @@ export class ShelfRenderer {
       .fill({ color: 0x000000, alpha: 0.25 });
     // Keep the same album in the middle at the new size, within the scroll range.
     this.scroll_album_to_centre(centred_album_index);
-    this.scroll_x = this.scroll_target_x;
+    this.place_scroll_x_at_scroll_target();
   }
 
   /**
@@ -684,6 +699,7 @@ export class ShelfRenderer {
       return false;
     }
     clearTimeout(this.snap_timer);
+    this.scroll_easing_kind = "follow_drag";
     const previous_scroll_x = this.scroll_x;
     this.scroll_target_x = this.scroll_x - delta_x;
     this.clamp_scroll_target();
@@ -729,7 +745,10 @@ export class ShelfRenderer {
     );
   }
 
-  /** Settles the scroll so that the album nearest the middle is exactly in the middle. */
+  /**
+   * Settles the scroll so that the album nearest the middle is exactly in the middle.
+   * The shelf moves there with the slower snap spring, from its current speed.
+   */
   snap_to_nearest_album(): void {
     if (this.saved_albums.length === 0) {
       return;
@@ -743,6 +762,7 @@ export class ShelfRenderer {
         this.shelf_geometry,
       ),
     );
+    this.scroll_easing_kind = "snap_to_album";
   }
 
   /**
@@ -793,10 +813,16 @@ export class ShelfRenderer {
       };
     }
     const view_width = this.application.screen.width;
-    this.scroll_x = ease_toward(this.scroll_x, this.scroll_target_x, frame_duration_ms, SCROLL_EASING_TIME_CONSTANT_MS);
-    if (Math.abs(this.scroll_x - this.scroll_target_x) < 0.1) {
-      this.scroll_x = this.scroll_target_x;
-    }
+    const shelf_scroll_motion = advance_shelf_scroll_motion(
+      this.laid_out_scroll_x,
+      { scroll_x: this.scroll_x, scroll_velocity_x_px_per_ms: this.scroll_velocity_x_px_per_ms },
+      this.scroll_target_x,
+      frame_duration_ms,
+      this.scroll_easing_kind,
+    );
+    this.scroll_x = shelf_scroll_motion.scroll_x;
+    this.scroll_velocity_x_px_per_ms = shelf_scroll_motion.scroll_velocity_x_px_per_ms;
+    this.laid_out_scroll_x = this.scroll_x;
 
     const focused_album_index = find_closed_album_index_at(
       this.scroll_x + view_width / 2,
@@ -877,13 +903,17 @@ export class ShelfRenderer {
     );
   }
 
-  /** Reports the centre album once it is fully open and the shelf has stopped moving. */
+  /**
+   * Reports the centre album once it is fully open and the shelf has stopped moving.
+   * A drag or a flick's momentum keeps `scroll_x` at its target, so the album settles only after the settle that ends them.
+   */
   private update_settled_open_album(opening_albums: OpeningAlbum[]): void {
     const open_amount = this.open_amounts_by_album_index.get(this.focused_album_index) ?? 0;
     const album_settled =
       this.centre_album_open &&
       open_amount > FULLY_OPEN_OPEN_AMOUNT_THRESHOLD &&
       opening_albums.length === 1 &&
+      this.scroll_easing_kind !== "follow_drag" &&
       this.scroll_x === this.scroll_target_x;
     const { cover_size, spine_width } = this.shelf_geometry;
     const settled_open_album: SettledOpenAlbum | null = album_settled
