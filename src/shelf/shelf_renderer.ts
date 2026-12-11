@@ -145,9 +145,8 @@ interface SpineLabelTexts {
 /**
  * The Pixi objects of one visible album. They are pooled and reused as albums scroll in and out.
  * From back to front: the dark case, the coloured paper insert, the label printed on it,
- * the clear plastic of the case, the "not in library" mark on the spine, the cover thumbnail
- * that turns into view as the album opens, the full cover that fades in over the thumbnail once loaded,
- * and the "not in library" mark on the cover.
+ * the clear plastic of the case, the cover thumbnail that turns into view as the album opens,
+ * and the full cover that fades in over the thumbnail once loaded.
  */
 class ShelfAlbumDisplay {
   readonly container = new Container();
