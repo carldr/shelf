@@ -105,6 +105,8 @@ export interface ShelfWindowMessage {
 /**
  * `load_album_tracks` replies with the tracks from `start_offset` on.
  * `like_track` and `unlike_track` reply with an error message when Spotify refuses the change.
+ * `save_guest_album` replies true when Spotify added the album to the library. Else it replies false,
+ * and a `ShelfWindowMessage` gives the reason to the window that asked.
  */
 export type ShelfAppStateRequestBody =
   | { request_kind: "get_state_snapshot" }
@@ -121,6 +123,7 @@ export type ShelfAppStateRequestBody =
   | { request_kind: "poll_now_playing" }
   | { request_kind: "like_track"; spotify_track_uri: string }
   | { request_kind: "unlike_track"; spotify_track_uri: string }
+  | { request_kind: "save_guest_album"; spotify_album_id: string }
   | { request_kind: "pause_playback" }
   | { request_kind: "resume_playback" }
   | { request_kind: "skip_to_next_track" }

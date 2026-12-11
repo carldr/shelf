@@ -1,11 +1,12 @@
 import { describe, expect, it } from "vitest";
 import {
   check_spotify_library_contains_uris,
+  describe_spotify_album_save_error,
   describe_spotify_library_change_error,
   remove_spotify_library_uris,
   save_spotify_library_uris,
 } from "./spotify_library_items";
-import { SpotifyWebApiError } from "./spotify_web_api_client";
+import { describe_spotify_rate_limit, SpotifyRateLimitedError, SpotifyWebApiError } from "./spotify_web_api_client";
 
 describe("spotify_library_items", () => {
   it("contains_sends_the_uris_and_returns_the_answers", async () => {
@@ -51,6 +52,16 @@ describe("spotify_library_items", () => {
   it("other_errors_carry_their_message", () => {
     expect(describe_spotify_library_change_error(new Error("Network down"))).toBe(
       "Spotify could not change Liked Songs: Network down",
+    );
+  });
+
+  it("album_save_error_gives_the_rate_limit_text_or_the_save_failed_text", () => {
+    const rate_limited_until_ms = Date.parse("2026-12-11T15:30:00");
+    expect(describe_spotify_album_save_error(new SpotifyRateLimitedError(rate_limited_until_ms))).toBe(
+      describe_spotify_rate_limit(rate_limited_until_ms),
+    );
+    expect(describe_spotify_album_save_error(new SpotifyWebApiError(500, null, "Server error"))).toBe(
+      "Spotify could not add the album to your library.",
     );
   });
 });

@@ -1,9 +1,10 @@
-import { SpotifyWebApiError, type SpotifyWebApiClient } from "./spotify_web_api_client";
+import { SpotifyRateLimitedError, SpotifyWebApiError, type SpotifyWebApiClient } from "./spotify_web_api_client";
 
 /** The `/me/library` endpoints take at most this many URIs in one request. */
 const SPOTIFY_LIBRARY_URIS_PER_REQUEST_LIMIT = 40;
 
 export const SPOTIFY_RECONNECT_TO_LIKE_TRACKS_MESSAGE = "Reconnect Spotify in Settings to like tracks.";
+export const SPOTIFY_ALBUM_SAVE_FAILED_MESSAGE = "Spotify could not add the album to your library.";
 
 /** The `uris` query of a `/me/library` request: the Spotify URIs, separated by commas. */
 function spotify_library_uris_query(spotify_uris: readonly string[]): string {
@@ -50,4 +51,9 @@ export function describe_spotify_library_change_error(library_change_error: unkn
   return `Spotify could not change Liked Songs: ${
     library_change_error instanceof Error ? library_change_error.message : String(library_change_error)
   }`;
+}
+
+/** A short message for the shelf when Shelf cannot add an album to the library. A rate-limit block gives its end time. */
+export function describe_spotify_album_save_error(album_save_error: unknown): string {
+  return album_save_error instanceof SpotifyRateLimitedError ? album_save_error.message : SPOTIFY_ALBUM_SAVE_FAILED_MESSAGE;
 }

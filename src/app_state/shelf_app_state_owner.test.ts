@@ -926,6 +926,104 @@ describe("ShelfAppStateOwner", () => {
     expect(sync_call_count).toBe(1);
   });
 
+  it("save_guest_album_puts_the_album_uri_marks_the_guest_saved_and_starts_a_sync", async () => {
+    const fake_client = create_spotify_web_api_client_with_player([false], create_player_state_of_album("outside_album"));
+    let sync_call_count = 0;
+    const { owner, send_request, broadcast_events, window_events } = create_owner_with_fakes({
+      load_saved_albums_library: async () => create_fresh_saved_albums_library([LIBRARY_ALBUM]),
+      create_spotify_web_api_client: () => fake_client.spotify_web_api_client,
+      sync_saved_albums_library: async () => {
+        sync_call_count += 1;
+        return create_fresh_saved_albums_library([LIBRARY_ALBUM]);
+      },
+    });
+    await owner.start();
+    await send_request("shelf_popup", { request_kind: "poll_now_playing" }).handled;
+    await settle_promises();
+    expect(now_playing_guest_album_changes(broadcast_events).at(-1)!.saved_in_spotify_library_since_sync).toBe(false);
+    const { request_id, handled } = send_request("shelf_edge", {
+      request_kind: "save_guest_album",
+      spotify_album_id: "outside_album",
+    });
+    await handled;
+    expect(fake_client.sent_requests).toEqual([
+      { path: "/me/library?uris=spotify%3Aalbum%3Aoutside_album", method: "PUT", body: undefined },
+    ]);
+    expect(now_playing_guest_album_changes(broadcast_events).at(-1)!.saved_in_spotify_library_since_sync).toBe(true);
+    expect(sync_call_count).toBe(1);
+    const reply = window_events.find(
+      (window_event) => (window_event.payload as ShelfAppStateReply).request_id === request_id,
+    )!.payload;
+    expect(reply).toEqual({ request_id, reply_ok: true, reply_value: true });
+    expect(window_message_texts(window_events)).toEqual([]);
+  });
+
+  it("save_guest_album_failure_leaves_the_guest_unsaved_and_sends_the_message_to_the_window_that_asked", async () => {
+    const fake_client = create_spotify_web_api_client_with_player([false], create_player_state_of_album("outside_album"));
+    fake_client.spotify_web_api_client.send_request = async () => {
+      throw new SpotifyWebApiError(500, null, "Server error");
+    };
+    let sync_call_count = 0;
+    const { owner, send_request, broadcast_events, window_events } = create_owner_with_fakes({
+      load_saved_albums_library: async () => create_fresh_saved_albums_library([LIBRARY_ALBUM]),
+      create_spotify_web_api_client: () => fake_client.spotify_web_api_client,
+      sync_saved_albums_library: async () => {
+        sync_call_count += 1;
+        return create_fresh_saved_albums_library([LIBRARY_ALBUM]);
+      },
+    });
+    await owner.start();
+    await send_request("shelf_popup", { request_kind: "poll_now_playing" }).handled;
+    await settle_promises();
+    const { request_id, handled } = send_request("shelf_edge", {
+      request_kind: "save_guest_album",
+      spotify_album_id: "outside_album",
+    });
+    await handled;
+    expect(now_playing_guest_album_changes(broadcast_events).at(-1)!.saved_in_spotify_library_since_sync).toBe(false);
+    expect(sync_call_count).toBe(0);
+    const window_messages = window_events.filter((window_event) => window_event.event_name === SHELF_WINDOW_MESSAGE_EVENT);
+    expect(window_messages).toEqual([
+      {
+        window_label: "shelf_edge",
+        event_name: SHELF_WINDOW_MESSAGE_EVENT,
+        payload: { message_text: "Spotify could not add the album to your library." },
+      },
+    ]);
+    const reply = window_events.find(
+      (window_event) => (window_event.payload as ShelfAppStateReply).request_id === request_id,
+    )!.payload;
+    expect(reply).toEqual({ request_id, reply_ok: true, reply_value: false });
+  });
+
+  it("save_guest_album_during_a_rate_limit_block_sends_the_rate_limit_text", async () => {
+    const rate_limited_until_ms = NOW_MS + 3_600_000;
+    const fake_client = create_spotify_web_api_client_with_player([false], create_player_state_of_album("outside_album"));
+    fake_client.spotify_web_api_client.send_request = async () => {
+      throw new SpotifyRateLimitedError(rate_limited_until_ms);
+    };
+    const { owner, send_request, window_events } = create_owner_with_fakes({
+      create_spotify_web_api_client: () => fake_client.spotify_web_api_client,
+    });
+    await owner.start();
+    await send_request("shelf_popup", { request_kind: "save_guest_album", spotify_album_id: "outside_album" }).handled;
+    expect(window_message_texts(window_events)).toEqual([new SpotifyRateLimitedError(rate_limited_until_ms).message]);
+  });
+
+  it("save_guest_album_in_demo_mode_sends_the_demo_notice_and_no_request", async () => {
+    const fake_client = create_spotify_web_api_client_with_player([false]);
+    const { owner, send_request, window_events } = create_owner_with_fakes(
+      { create_spotify_web_api_client: () => fake_client.spotify_web_api_client },
+      { demo_mode_enabled: true },
+    );
+    await owner.start();
+    await send_request("shelf_popup", { request_kind: "save_guest_album", spotify_album_id: "outside_album" }).handled;
+    expect(fake_client.sent_requests).toEqual([]);
+    expect(window_message_texts(window_events)).toEqual([
+      "This is the demo library. Connect Spotify in Settings to play your own albums.",
+    ]);
+  });
+
   it("cover_of_a_guest_that_already_left_is_not_broadcast", async () => {
     const fake_client = create_spotify_web_api_client_with_player([false]);
     const player_states: SpotifyPlayerState[] = [

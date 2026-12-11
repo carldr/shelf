@@ -18,6 +18,7 @@ import {
 } from "../spotify/spotify_album_playback";
 import {
   check_spotify_library_contains_uris,
+  describe_spotify_album_save_error,
   describe_spotify_library_change_error,
   remove_spotify_library_uris,
   save_spotify_library_uris,
@@ -350,6 +351,8 @@ export class ShelfAppStateOwner {
         return this.change_track_in_liked_songs(request.spotify_track_uri, true);
       case "unlike_track":
         return this.change_track_in_liked_songs(request.spotify_track_uri, false);
+      case "save_guest_album":
+        return this.save_guest_album_in_spotify_library(request.window_label, request.spotify_album_id);
       case "pause_playback":
         return this.send_spotify_playback_command(request.window_label, "pause", (connected_spotify_account) =>
           pause_spotify_playback(connected_spotify_account.spotify_web_api_client),
@@ -1133,6 +1136,36 @@ export class ShelfAppStateOwner {
       () => void this.poll_now_playing_track(now_playing_poller),
       NOW_PLAYING_POLL_AFTER_CHANGE_DELAY_MS,
     );
+  }
+
+  /**
+   * Adds the album to the user's Spotify library, after a tap on the "+" of a guest. Returns whether Spotify added it.
+   * On success, the guest is marked as saved, so both shelves hide its "+", and a sync puts the album in its place.
+   * A failure and the demo notice go to the window that asked.
+   */
+  private async save_guest_album_in_spotify_library(
+    window_label: ShelfWindowLabel,
+    spotify_album_id: string,
+  ): Promise<boolean> {
+    if (this.app_settings.demo_mode_enabled) {
+      this.send_window_message(window_label, DEMO_PLAYBACK_NOTICE_TEXT);
+      return false;
+    }
+    const connected_spotify_account = this.connected_spotify_account;
+    if (!connected_spotify_account) {
+      return false;
+    }
+    try {
+      await save_spotify_library_uris(connected_spotify_account.spotify_web_api_client, [`spotify:album:${spotify_album_id}`]);
+    } catch (album_save_error) {
+      console.warn(`Shelf could not add the album ${spotify_album_id} to the Spotify library`, album_save_error);
+      this.broadcast_account_state_if_spotify_rate_limit_block_changed();
+      this.send_window_message(window_label, describe_spotify_album_save_error(album_save_error));
+      return false;
+    }
+    this.update_current_guest_album(spotify_album_id, { saved_in_spotify_library_since_sync: true });
+    void this.sync_library();
+    return true;
   }
 
   /** A poll that the pointer on the tray icon started just before is used, not repeated. */
