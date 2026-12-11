@@ -329,7 +329,7 @@ html.shelf_edge_page {
 }
 
 /*
- * A round icon: the settings icon, the spin and turn buttons, and the "not in library" mark.
+ * A round icon: the settings icon, the spin and turn buttons, and the "+" that adds an album to the library.
  * `views/shelf_round_icon.ts` builds each one. A class of its own places it.
  */
 .shelf_round_icon {
@@ -357,11 +357,6 @@ html.shelf_edge_page {
 
 .shelf_round_icon[hidden] {
   display: none;
-}
-
-/* A mark takes no pointer events, so a click or a tap goes to the cover under it. */
-.shelf_round_icon_mark {
-  pointer-events: none;
 }
 
 button.shelf_round_icon:active {
@@ -561,8 +556,8 @@ button.shelf_round_icon:active {
   left: 8px;
 }
 
-/* The "not in library" mark sits 8px in from the top right of the open cover. The spin layer places it. */
-.shelf_album_not_in_library_cover_mark {
+/* The "+" sits 8px in from the top right of the open cover. The spin layer places it. */
+.shelf_album_add_to_library_button {
   position: absolute;
   z-index: 1;
 }

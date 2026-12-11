@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { GuestAlbum } from "../library/guest_album";
 import type { SavedAlbum } from "../library/saved_album";
-import { shows_not_in_library_cover_mark } from "./shelf_not_in_library_cover_mark_visibility";
+import { shows_add_album_to_library_button } from "./shelf_add_album_to_library_button_visibility";
 
 const library_album: SavedAlbum = {
   spotify_album_id: "a",
@@ -26,22 +26,26 @@ function guest_album(saved_in_spotify_library_since_sync: boolean | null): Guest
   };
 }
 
-describe("shows_not_in_library_cover_mark", () => {
+describe("shows_add_album_to_library_button", () => {
   it("shows_on_the_cover_of_a_settled_guest_that_is_not_in_the_library", () => {
-    expect(shows_not_in_library_cover_mark(guest_album(null), false)).toBe(true);
-    expect(shows_not_in_library_cover_mark(guest_album(false), false)).toBe(true);
+    expect(shows_add_album_to_library_button(guest_album(null), false, false)).toBe(true);
+    expect(shows_add_album_to_library_button(guest_album(false), false, false)).toBe(true);
   });
 
   it("hides_while_the_settled_guest_is_turning_or_turned", () => {
-    expect(shows_not_in_library_cover_mark(guest_album(null), true)).toBe(false);
+    expect(shows_add_album_to_library_button(guest_album(null), true, false)).toBe(false);
   });
 
   it("hides_without_a_settled_open_album", () => {
-    expect(shows_not_in_library_cover_mark(null, false)).toBe(false);
+    expect(shows_add_album_to_library_button(null, false, false)).toBe(false);
   });
 
   it("hides_on_a_library_album_and_on_a_guest_the_user_saved", () => {
-    expect(shows_not_in_library_cover_mark(library_album, false)).toBe(false);
-    expect(shows_not_in_library_cover_mark(guest_album(true), false)).toBe(false);
+    expect(shows_add_album_to_library_button(library_album, false, false)).toBe(false);
+    expect(shows_add_album_to_library_button(guest_album(true), false, false)).toBe(false);
+  });
+
+  it("hides_on_a_guest_whose_save_this_window_requested", () => {
+    expect(shows_add_album_to_library_button(guest_album(null), false, true)).toBe(false);
   });
 });

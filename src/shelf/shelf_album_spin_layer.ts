@@ -5,16 +5,13 @@ import { start_overflowing_text_scroll_animation } from "./overflowing_text_scro
 import { JEWEL_CASE_BACK_COLOUR, JEWEL_CASE_CAP_HEIGHT_RATIO, type SettledOpenAlbum } from "./shelf_renderer";
 import { choose_album_spine_and_label_css_colours } from "./shelf_spine_label";
 import type { VerticalScrollGestureGate } from "./vertical_scroll_gesture_gate";
-import {
-  create_shelf_round_icon_button,
-  create_shelf_round_icon_mark,
-  SHELF_ROUND_ICON_PLUS_GLYPH_SVG,
-} from "../views/shelf_round_icon";
-import { shows_not_in_library_cover_mark } from "./shelf_not_in_library_cover_mark_visibility";
+import { create_shelf_round_icon_button, SHELF_ROUND_ICON_PLUS_GLYPH_SVG } from "../views/shelf_round_icon";
+import { shows_add_album_to_library_button } from "./shelf_add_album_to_library_button_visibility";
+import { ShelfGuestAlbumLibrarySaveRequests } from "./shelf_guest_album_library_save_requests";
 
 /** The turn from the cover to the back, and from the back to the cover, takes this long. */
 const ALBUM_SPIN_DURATION_MS = 400;
-/** The spin button sits this far in from the top left corner of the cover, and the "not in library" mark from the top right. */
+/** The spin button sits this far in from the top left corner of the cover, and the "+" from the top right. */
 const SPIN_BUTTON_INSET = 8;
 /** A clockwise arrow, drawn with the stroke of the settings icon, so the two round buttons match. */
 const SPIN_BUTTON_ICON_SVG = `
@@ -37,8 +34,13 @@ export interface ShelfAlbumSpinLayerOptions {
    * In between, this layer draws the album, and the shelf must not move.
    */
   on_spinning_album_change: (spinning_album: SavedAlbum | null) => void;
-  /** Receives a vertical scroll over the spin button, which sits on the open cover. */
-  on_vertical_scroll_over_spin_button: (delta_y: number, saved_album: SavedAlbum) => void;
+  /** Receives a vertical scroll over the spin button or the "+", which sit on the open cover. */
+  on_vertical_scroll_over_open_cover_button: (delta_y: number, saved_album: SavedAlbum) => void;
+  /**
+   * Asks Spotify to add the guest album to the library, after a tap on the "+". Resolves to whether Spotify added it.
+   * The tap is no browse interaction.
+   */
+  on_add_album_to_library_click: (saved_album: SavedAlbum) => Promise<boolean>;
   /** Shared with the shelf, so that one swipe acts once across the cover and its back. */
   vertical_scroll_gesture_gate: VerticalScrollGestureGate;
 }
@@ -51,10 +53,13 @@ type AlbumSpinState = "showing_cover" | "turning_to_back" | "showing_back" | "tu
  */
 export class ShelfAlbumSpinLayer {
   private readonly spin_button = create_shelf_round_icon_button(SPIN_BUTTON_ICON_SVG, "Spin to see the tracks");
-  /** The "not in library" mark at the top right of the settled open cover. */
-  private readonly not_in_library_cover_mark = create_shelf_round_icon_mark(
+  /** The "+" at the top right of the settled open cover of an album that is not in the library. */
+  private readonly add_album_to_library_button = create_shelf_round_icon_button(
     SHELF_ROUND_ICON_PLUS_GLYPH_SVG,
-    "Not in your library",
+    "Add the album to your library",
+  );
+  private readonly guest_album_library_save_requests = new ShelfGuestAlbumLibrarySaveRequests(() =>
+    this.update_spin_button_and_add_album_to_library_button(),
   );
   private settled_open_album: SettledOpenAlbum | null = null;
   private album_spin_state: AlbumSpinState = "showing_cover";
@@ -74,20 +79,23 @@ export class ShelfAlbumSpinLayer {
     this.spin_button.classList.add("shelf_album_spin_button");
     this.spin_button.hidden = true;
     this.spin_button.addEventListener("click", () => void this.turn_to_back());
-    // The button sits on the cover, so a vertical scroll over it acts as one over the cover.
-    this.spin_button.addEventListener(
-      "wheel",
-      (wheel_event) => {
-        if (Math.abs(wheel_event.deltaY) > Math.abs(wheel_event.deltaX) && this.settled_open_album) {
-          wheel_event.preventDefault();
-          this.options.on_vertical_scroll_over_spin_button(wheel_event.deltaY, this.settled_open_album.saved_album);
-        }
-      },
-      { passive: false },
-    );
-    this.not_in_library_cover_mark.classList.add("shelf_album_not_in_library_cover_mark");
-    this.not_in_library_cover_mark.hidden = true;
-    options.host_element.append(this.spin_button, this.not_in_library_cover_mark);
+    this.add_album_to_library_button.classList.add("shelf_album_add_to_library_button");
+    this.add_album_to_library_button.hidden = true;
+    this.add_album_to_library_button.addEventListener("click", () => this.add_settled_open_album_to_library());
+    // The buttons sit on the cover, so a vertical scroll over one acts as one over the cover.
+    for (const open_cover_button of [this.spin_button, this.add_album_to_library_button]) {
+      open_cover_button.addEventListener(
+        "wheel",
+        (wheel_event) => {
+          if (Math.abs(wheel_event.deltaY) > Math.abs(wheel_event.deltaX) && this.settled_open_album) {
+            wheel_event.preventDefault();
+            this.options.on_vertical_scroll_over_open_cover_button(wheel_event.deltaY, this.settled_open_album.saved_album);
+          }
+        },
+        { passive: false },
+      );
+    }
+    options.host_element.append(this.spin_button, this.add_album_to_library_button);
   }
 
   /**
@@ -108,7 +116,10 @@ export class ShelfAlbumSpinLayer {
       this.spin_stage.style.left = `${settled_open_album.cover_left_x}px`;
       this.spin_stage.style.top = `${settled_open_album.cover_top_y}px`;
     }
-    this.update_spin_button_and_not_in_library_cover_mark();
+    this.guest_album_library_save_requests.forget_succeeded_saves_of_other_albums(
+      settled_open_album?.saved_album.spotify_album_id ?? null,
+    );
+    this.update_spin_button_and_add_album_to_library_button();
   }
 
   /** Marks the track Spotify is playing on the back of the album. Null clears the mark. */
@@ -124,9 +135,9 @@ export class ShelfAlbumSpinLayer {
     return this.settled_open_album !== null && this.spin_stage === null;
   }
 
-  /** Whether `node` is the spin button or is in it. */
-  is_in_spin_button(node: Node): boolean {
-    return this.spin_button.contains(node);
+  /** Whether `node` is the spin button or the "+" on the open cover, or is in one of them. */
+  is_in_open_cover_button(node: Node): boolean {
+    return this.spin_button.contains(node) || this.add_album_to_library_button.contains(node);
   }
 
   /** Whether `node` is in the turned album. A case put back on the shelf does not count. */
@@ -170,25 +181,39 @@ export class ShelfAlbumSpinLayer {
     this.spin_box = null;
     this.track_rows_by_spotify_track_id.clear();
     this.album_spin_state = "showing_cover";
-    this.update_spin_button_and_not_in_library_cover_mark();
+    this.update_spin_button_and_add_album_to_library_button();
     this.options.on_spinning_album_change(null);
   }
 
-  private update_spin_button_and_not_in_library_cover_mark(): void {
+  /** Sends the request to add the settled open guest album to the library. The "+" hides at once. */
+  private add_settled_open_album_to_library(): void {
+    const settled_open_album = this.settled_open_album;
+    if (!settled_open_album) {
+      return;
+    }
+    const { saved_album } = settled_open_album;
+    this.guest_album_library_save_requests.request_save(saved_album.spotify_album_id, () =>
+      this.options.on_add_album_to_library_click(saved_album),
+    );
+  }
+
+  private update_spin_button_and_add_album_to_library_button(): void {
     const settled_open_album = this.settled_open_album;
     const settled_open_album_is_turned = this.spin_stage !== null;
     this.spin_button.hidden = !settled_open_album || settled_open_album_is_turned;
-    this.not_in_library_cover_mark.hidden = !shows_not_in_library_cover_mark(
+    this.add_album_to_library_button.hidden = !shows_add_album_to_library_button(
       settled_open_album?.saved_album ?? null,
       settled_open_album_is_turned,
+      settled_open_album !== null &&
+        this.guest_album_library_save_requests.is_save_requested(settled_open_album.saved_album.spotify_album_id),
     );
     if (settled_open_album) {
       this.spin_button.style.left = `${settled_open_album.cover_left_x + SPIN_BUTTON_INSET}px`;
       this.spin_button.style.top = `${settled_open_album.cover_top_y + SPIN_BUTTON_INSET}px`;
-      // The mark's right edge sits the inset in from the cover's right edge.
-      this.not_in_library_cover_mark.style.left =
+      // The right edge of the "+" sits the inset in from the cover's right edge.
+      this.add_album_to_library_button.style.left =
         `calc(${settled_open_album.cover_left_x + settled_open_album.cover_size - SPIN_BUTTON_INSET}px - var(--shelf_round_icon_size))`;
-      this.not_in_library_cover_mark.style.top = `${settled_open_album.cover_top_y + SPIN_BUTTON_INSET}px`;
+      this.add_album_to_library_button.style.top = `${settled_open_album.cover_top_y + SPIN_BUTTON_INSET}px`;
     }
   }
 
@@ -210,7 +235,7 @@ export class ShelfAlbumSpinLayer {
     this.build_spin_stage(settled_open_album, cover_bitmap);
     cover_bitmap?.close();
     this.album_spin_state = "turning_to_back";
-    this.update_spin_button_and_not_in_library_cover_mark();
+    this.update_spin_button_and_add_album_to_library_button();
     this.options.on_spinning_album_change(saved_album);
     // One frame at the cover first, so the browser animates the turn instead of jumping to the back.
     requestAnimationFrame(() =>

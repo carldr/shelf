@@ -151,4 +151,13 @@ describe("create_shelf_window_shelf_view_options", () => {
       sent_request_kinds: ["skip_to_previous_track", "pause_playback", "resume_playback", "skip_to_next_track"],
     });
   });
+
+  it("add_guest_album_to_library_sends_save_guest_album_and_is_no_play_request_and_no_browse_interaction", async () => {
+    const { shelf_view_options, read_recording } = create_recording_shelf_view_options(
+      create_now_playing_track_of_album_a1(true),
+      null,
+    );
+    void shelf_view_options.on_add_guest_album_to_library(SAVED_ALBUM_A1);
+    expect(await read_recording()).toEqual({ ...NO_REQUEST_AND_NO_CALL, sent_request_kinds: ["save_guest_album"] });
+  });
 });

@@ -48,6 +48,11 @@ export interface ShelfViewOptions {
    */
   on_now_playing_track_like_change: (spotify_track_uri: string, track_in_liked_songs: boolean) => Promise<void>;
   /**
+   * Asks Spotify to add the guest album to the library, after a click on the "+" on its open cover.
+   * Resolves to whether Spotify added it. A click on the "+" is no browse interaction.
+   */
+  on_add_guest_album_to_library: (saved_album: SavedAlbum) => Promise<boolean>;
+  /**
    * Sends the request of a click on the previous, play-pause or next button of the now-playing strip.
    * Such a click is no browse interaction.
    */
@@ -305,8 +310,9 @@ export async function create_shelf_view(container: HTMLElement, options: ShelfVi
     load_cover_bitmap: options.load_cover_bitmap,
     load_album_tracks: options.load_album_tracks,
     on_track_click: options.on_track_click,
-    on_vertical_scroll_over_spin_button: (delta_y, saved_album) =>
+    on_vertical_scroll_over_open_cover_button: (delta_y, saved_album) =>
       handle_vertical_scroll_over_album(delta_y, saved_album, true),
+    on_add_album_to_library_click: options.on_add_guest_album_to_library,
     vertical_scroll_gesture_gate,
     // While the album turns or shows its back, the layer draws it and the shelf stays still.
     on_spinning_album_change: (spinning_album) => {
@@ -405,8 +411,8 @@ export async function create_shelf_view(container: HTMLElement, options: ShelfVi
         }
         return;
       }
-      // The spin button sits on the open cover, so a swipe over it acts as one over the cover.
-      if (swiped_element !== shelf_renderer.canvas && !album_spin_layer.is_in_spin_button(swiped_element)) {
+      // The spin button and the "+" sit on the open cover, so a swipe over one acts as one over the cover.
+      if (swiped_element !== shelf_renderer.canvas && !album_spin_layer.is_in_open_cover_button(swiped_element)) {
         return;
       }
       const swiped_album = shelf_renderer.find_vertical_scroll_album_at_view_x(

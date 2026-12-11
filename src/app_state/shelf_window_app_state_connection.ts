@@ -152,6 +152,12 @@ export function create_shelf_window_shelf_view_options(parameters: ShelfWindowSh
         request_kind: track_in_liked_songs ? "like_track" : "unlike_track",
         spotify_track_uri,
       }),
+    // `request`, not `send_request`, so that the "+" shows again when Spotify did not add the album.
+    on_add_guest_album_to_library: (saved_album) =>
+      shelf_app_state_request_client.request<boolean>({
+        request_kind: "save_guest_album",
+        spotify_album_id: saved_album.spotify_album_id,
+      }),
     load_album_tracks: (saved_album) =>
       load_album_tracks(saved_album, is_demo_mode_enabled(), shelf_app_state_request_client),
     on_track_click: (saved_album, album_track) => {
