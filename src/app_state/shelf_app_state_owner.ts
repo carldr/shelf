@@ -1141,16 +1141,12 @@ export class ShelfAppStateOwner {
   /**
    * Adds the album to the user's Spotify library, after a tap on the "+" of a guest. Returns whether Spotify added it.
    * On success, the guest is marked as saved, so both shelves hide its "+", and a sync puts the album in its place.
-   * A failure and the demo notice go to the window that asked.
+   * A failure goes to the window that asked. Demo mode has no guest, so no "+" sends this request there.
    */
   private async save_guest_album_in_spotify_library(
     window_label: ShelfWindowLabel,
     spotify_album_id: string,
   ): Promise<boolean> {
-    if (this.app_settings.demo_mode_enabled) {
-      this.send_window_message(window_label, DEMO_PLAYBACK_NOTICE_TEXT);
-      return false;
-    }
     const connected_spotify_account = this.connected_spotify_account;
     if (!connected_spotify_account) {
       return false;

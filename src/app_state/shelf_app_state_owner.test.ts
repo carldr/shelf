@@ -1010,20 +1010,6 @@ describe("ShelfAppStateOwner", () => {
     expect(window_message_texts(window_events)).toEqual([new SpotifyRateLimitedError(rate_limited_until_ms).message]);
   });
 
-  it("save_guest_album_in_demo_mode_sends_the_demo_notice_and_no_request", async () => {
-    const fake_client = create_spotify_web_api_client_with_player([false]);
-    const { owner, send_request, window_events } = create_owner_with_fakes(
-      { create_spotify_web_api_client: () => fake_client.spotify_web_api_client },
-      { demo_mode_enabled: true },
-    );
-    await owner.start();
-    await send_request("shelf_popup", { request_kind: "save_guest_album", spotify_album_id: "outside_album" }).handled;
-    expect(fake_client.sent_requests).toEqual([]);
-    expect(window_message_texts(window_events)).toEqual([
-      "This is the demo library. Connect Spotify in Settings to play your own albums.",
-    ]);
-  });
-
   it("cover_of_a_guest_that_already_left_is_not_broadcast", async () => {
     const fake_client = create_spotify_web_api_client_with_player([false]);
     const player_states: SpotifyPlayerState[] = [
