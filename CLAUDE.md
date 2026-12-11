@@ -90,6 +90,7 @@ At start it loads `app_settings.json`, then the token session and the stored lib
 The session start reads only the Keychain. The first `GET /me` refreshes the access token.
 The start does not wait for `GET /me`: the account counts as connected without a display name, and the stored library shows.
 It syncs the library when the stored copy is older than 6 hours, after `GET /me` succeeds.
+When the user saves the guest album, it reads only the first page of `GET /me/albums` and adds the album from it. Without the album on that page, it syncs.
 After a rate limit, a 5xx or a network error of `GET /me` or of its token refresh, the account stays connected.
 The owner then tries `GET /me` again when the rate-limit block ends, or 30 s later.
 Until the first `GET /me` succeeds, the owner sends no now-playing poll, no Liked Songs check and no guest-album check. User commands still go through.

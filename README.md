@@ -65,10 +65,11 @@ A click on the open album, on a track, on the heart, on a playback button or on 
 When Spotify plays an album that is not in your library, a CD for it stands in the middle of the shelf, and a following shelf scrolls to it, as to any album.
 A round "+" button at the top right of its open cover, in the style of the settings icon, shows that the album is not in your library. Its cover fades in once Shelf has cached it.
 A click or a tap on the "+" adds the album to your Spotify library. The "+" shows a spinner until Spotify answers, and ignores clicks and taps meanwhile.
-When Spotify adds the album, the "+" goes, and Shelf syncs the library to put the album in its place.
+When Spotify adds the album, the "+" goes, and Shelf puts the album in its place in your library.
+The CD stays open in the middle of the shelf, and the albums around it change to those of its place. No sync spinner shows.
 If Spotify refuses, or does not answer within 30 seconds, the "+" shows again and the shelf shows "Spotify could not add the album to your library.", or the time until which Spotify asked Shelf to wait.
 If Spotify quits while a track of that album is paused, the CD stays, so that ▶ can resume the track.
-If you saved the album in Spotify after the last sync, the CD has no "+", and Shelf syncs the library to put the album in its place.
+If you saved the album in Spotify after the last sync, the CD has no "+", and Shelf puts the album in its place in the same way.
 
 While the current album is open in the middle, the bottom third of its cover shows the now-playing strip.
 The strip shows while the shelf follows and while you browse.
@@ -197,7 +198,7 @@ Quit the installed Shelf while `pnpm tauri dev` runs, because both use the same 
 ## How it works
 
 1. **Sign-in.** Shelf opens Spotify's consent page in your browser. A small server on `127.0.0.1:43821` receives the redirect. Shelf exchanges the code for tokens, stores the refresh token in the macOS Keychain, and keeps the access token in memory only. At launch, the shelf shows your stored library at once, while Shelf reads your account in the background. A refresh token that Spotify rejects disconnects Shelf and deletes the token. Any other HTTP error disconnects Shelf and shows the error, but keeps the token. An example is a 403 for an account outside the app's Development Mode allowlist. After a rate limit, a server error or a network error, Shelf stays connected. It tries again when the rate-limit block ends, or 30 seconds after a server or network error. Until it reads your account, Shelf sends no now-playing poll and no Liked Songs check. A new sign-in follows the same rules, but an HTTP error makes **Connect** fail with the error.
-2. **Library sync.** Shelf reads your saved albums from `GET /me/albums`, 10 at a time, because Development Mode allows no more per page. It syncs on launch when the stored library is older than 6 hours, and when you click **Refresh**. When Spotify answers 429, Shelf sends no request until the time in `Retry-After` ends, or for 30 seconds without it. A 429 from the Web API and a 429 from the token endpoint set the same block. A new sign-in or a disconnect does not end the block. Shelf waits for a block of up to 10 seconds. For a longer block, or when Spotify reports the account quota as exceeded, the request fails at once. Both shelves then show the rate-limit panel until the block ends.
+2. **Library sync.** Shelf reads your saved albums from `GET /me/albums`, 10 at a time, because Development Mode allows no more per page. It syncs on launch when the stored library is older than 6 hours, and when you click **Refresh**. When you save the album of the guest CD, or Shelf finds that you saved it since the last sync, Shelf reads only the first page, with one request, and adds the album from it. It runs the full sync only when that page does not hold the album. After a failed request, the album joins at the next sync. When Spotify answers 429, Shelf sends no request until the time in `Retry-After` ends, or for 30 seconds without it. A 429 from the Web API and a 429 from the token endpoint set the same block. A new sign-in or a disconnect does not end the block. Shelf waits for a block of up to 10 seconds. For a longer block, or when Spotify reports the account quota as exceeded, the request fails at once. Both shelves then show the rate-limit panel until the block ends.
 3. **Cover cache.** Shelf downloads each cover once. It asks Spotify's image server for the 2000 px version, and falls back to the 640 px version that the Web API lists. The Rust side then decodes each new cover once, writes a 256 px thumbnail, and samples the dominant colour for the spine. Shelf caches the cover of a playing album that is not in your library in the same way, and keeps it until the first sync after the album stops. While a sync runs, a spinner covers the shelf.
 4. **The shelf.** PixiJS draws the shelf with WebGL. Only the albums on screen have display objects, so a library of 1,000 albums scrolls at 60 frames per second. An opening album shows its thumbnail at once. When an album stays in the middle for 100 ms, its full cover loads and fades in over the thumbnail.
 5. **Playing.** A click sends `PUT /me/player/play` with the album. Shelf picks the active Spotify device, or else the Spotify app on this Mac. If neither is available, Shelf opens the album in Spotify, waits for this Mac to appear as a device, and then plays.
@@ -244,7 +245,7 @@ src/                                   TypeScript frontend
   library/
     saved_album.ts                     The album record stored in albums.json
     guest_album.ts                     The playing album outside the library, in the middle of the album list
-    saved_albums_sync.ts               Fetches the library and caches covers
+    saved_albums_sync.ts               Fetches the library and caches covers, or reads the first page for one album
     saved_albums_library_store.ts      albums.json and its 6-hour staleness
     album_cover_cache.ts               Cover downloads and loading
     album_tracks.ts                    Tracks past the first 50, from GET /albums/{id}/tracks
