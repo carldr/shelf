@@ -265,6 +265,7 @@ src/                                   TypeScript frontend
   views/
     shelf_view.ts                      Shelf, with the settings icon and panel over it, in the popup and on the XENEON EDGE
     shelf_settings_panel.ts            The settings icon and panel of both shelves
+    shelf_round_icon.ts                The round icons: settings, spin, turn and the "not in library" mark
     shelf_spotify_rate_limit_panel.ts  The panel over the dimmed shelf while Spotify's rate limit blocks Shelf, and its countdown
     shelf_spotify_rate_limit_shelf_input_block.ts  Which clicks, keys and Edge gestures the shelf ignores while that panel shows
     shelf_now_playing_strip.ts         The track, artists, progress, heart and playback buttons over the open cover

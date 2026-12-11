@@ -7,9 +7,9 @@
   --shelf_error_colour: #ff7a6b;
   --shelf_control_background: rgba(255, 255, 255, 0.1);
   --shelf_control_border: rgba(255, 255, 255, 0.18);
-  /* The settings icon button and the album spin button: round, and large enough for a finger on the Edge. */
-  --shelf_icon_button_size: 78px;
-  --shelf_icon_button_glyph_size: 36px;
+  /* Each round icon is large enough for a finger on the Edge. */
+  --shelf_round_icon_size: 78px;
+  --shelf_round_icon_glyph_size: 36px;
   font-family: -apple-system, BlinkMacSystemFont, "Helvetica Neue", sans-serif;
   font-size: 13px;
 }
@@ -326,11 +326,20 @@ html.shelf_edge_page {
   z-index: 3;
   top: 16px;
   right: 16px;
+}
+
+/*
+ * A round icon: the settings icon, the spin and turn buttons, and the "not in library" mark.
+ * `views/shelf_round_icon.ts` builds each one. A class of its own places it.
+ */
+.shelf_round_icon {
   display: grid;
   place-items: center;
-  width: var(--shelf_icon_button_size);
-  height: var(--shelf_icon_button_size);
+  box-sizing: border-box;
+  width: var(--shelf_round_icon_size);
+  height: var(--shelf_round_icon_size);
   padding: 0;
+  border: 1px solid var(--shelf_control_border);
   border-radius: 50%;
   background: rgba(20, 20, 22, 0.72);
   color: var(--shelf_muted_text_colour);
@@ -339,13 +348,13 @@ html.shelf_edge_page {
 }
 
 /* A tap reaches the page as a click on the element under the finger, and only HTML elements take it. */
-.shelf_settings_icon_button svg {
-  width: var(--shelf_icon_button_glyph_size);
-  height: var(--shelf_icon_button_glyph_size);
+.shelf_round_icon svg {
+  width: var(--shelf_round_icon_glyph_size);
+  height: var(--shelf_round_icon_glyph_size);
   pointer-events: none;
 }
 
-.shelf_settings_icon_button:active {
+button.shelf_round_icon:active {
   color: var(--shelf_text_colour);
   background: rgba(40, 40, 44, 0.85);
 }
@@ -528,51 +537,23 @@ html.shelf_edge_page {
   margin: 0;
 }
 
-/* The spin button on the open cover and the turn button on its back sit 8px in from the top left. */
-.shelf_album_spin_button,
-.shelf_album_back_turn_button {
-  position: absolute;
-  z-index: 1;
-  padding: 0;
-  border: none;
-  border-radius: 50%;
-  background: rgba(0, 0, 0, 0.55);
-  color: #fff;
-  cursor: pointer;
-}
-
 /*
- * Both buttons have the size of the settings icon button, and their glyphs the size of the settings glyph.
+ * The spin button on the open cover and the turn button on its back sit 8px in from the top left.
  * The turn button on the back covers part of the thumbnail in the header.
  */
 .shelf_album_spin_button,
 .shelf_album_back_turn_button {
-  display: grid;
-  place-items: center;
-  width: var(--shelf_icon_button_size);
-  height: var(--shelf_icon_button_size);
+  position: absolute;
+  z-index: 1;
 }
 
 .shelf_album_spin_button[hidden] {
   display: none;
 }
 
-/* A tap reaches the page as a click on the element under the finger, and only HTML elements take it. */
-.shelf_album_spin_button svg,
-.shelf_album_back_turn_button svg {
-  width: var(--shelf_icon_button_glyph_size);
-  height: var(--shelf_icon_button_glyph_size);
-  pointer-events: none;
-}
-
 .shelf_album_back_turn_button {
   top: 8px;
   left: 8px;
-}
-
-.shelf_album_spin_button:hover,
-.shelf_album_back_turn_button:hover {
-  background: rgba(0, 0, 0, 0.75);
 }
 
 /*

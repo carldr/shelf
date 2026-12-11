@@ -5,6 +5,7 @@ import { start_overflowing_text_scroll_animation } from "./overflowing_text_scro
 import { JEWEL_CASE_BACK_COLOUR, JEWEL_CASE_CAP_HEIGHT_RATIO, type SettledOpenAlbum } from "./shelf_renderer";
 import { choose_album_spine_and_label_css_colours } from "./shelf_spine_label";
 import type { VerticalScrollGestureGate } from "./vertical_scroll_gesture_gate";
+import { create_shelf_round_icon_button } from "../views/shelf_round_icon";
 
 /** The turn from the cover to the back, and from the back to the cover, takes this long. */
 const ALBUM_SPIN_DURATION_MS = 400;
@@ -44,7 +45,7 @@ type AlbumSpinState = "showing_cover" | "turning_to_back" | "showing_back" | "tu
  * the cover on the front, the track list on the back, and the spine on the side that passes the viewer.
  */
 export class ShelfAlbumSpinLayer {
-  private readonly spin_button = document.createElement("button");
+  private readonly spin_button = create_shelf_round_icon_button(SPIN_BUTTON_ICON_SVG, "Spin to see the tracks");
   private settled_open_album: SettledOpenAlbum | null = null;
   private album_spin_state: AlbumSpinState = "showing_cover";
   private spin_stage: HTMLElement | null = null;
@@ -60,11 +61,7 @@ export class ShelfAlbumSpinLayer {
   private track_rows_by_spotify_track_id = new Map<string, HTMLElement>();
 
   constructor(private readonly options: ShelfAlbumSpinLayerOptions) {
-    this.spin_button.type = "button";
-    this.spin_button.className = "shelf_album_spin_button";
-    this.spin_button.title = "Spin to see the tracks";
-    this.spin_button.setAttribute("aria-label", "Spin to see the tracks");
-    this.spin_button.innerHTML = SPIN_BUTTON_ICON_SVG;
+    this.spin_button.classList.add("shelf_album_spin_button");
     this.spin_button.hidden = true;
     this.spin_button.addEventListener("click", () => void this.turn_to_back());
     // The button sits on the cover, so a vertical scroll over it acts as one over the cover.
@@ -315,12 +312,8 @@ export class ShelfAlbumSpinLayer {
     track_list_message.textContent = "Loading tracks…";
     track_list.appendChild(track_list_message);
     // The turn button sits in the same spot as the spin button on the front.
-    const back_turn_button = document.createElement("button");
-    back_turn_button.type = "button";
-    back_turn_button.className = "shelf_album_back_turn_button";
-    back_turn_button.title = "Turn back to the cover";
-    back_turn_button.setAttribute("aria-label", "Turn back to the cover");
-    back_turn_button.innerHTML = SPIN_BUTTON_ICON_SVG;
+    const back_turn_button = create_shelf_round_icon_button(SPIN_BUTTON_ICON_SVG, "Turn back to the cover");
+    back_turn_button.classList.add("shelf_album_back_turn_button");
     back_turn_button.addEventListener("click", () => this.turn_to_cover());
     back_face.append(back_header, track_list, back_turn_button);
 

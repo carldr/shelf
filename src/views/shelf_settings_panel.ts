@@ -1,4 +1,5 @@
 import { SAVED_ALBUM_SORT_ORDER_LABELS, type SavedAlbumSortOrder } from "../library/saved_album_sort_order";
+import { create_shelf_round_icon_button } from "./shelf_round_icon";
 
 /** A drag to the right on the open panel closes it when it moves farther than this. */
 export const SHELF_SETTINGS_PANEL_SWIPE_TO_CLOSE_DISTANCE_PX = 40;
@@ -43,9 +44,6 @@ const SETTINGS_ICON_SVG = `
   </svg>`;
 
 const SHELF_SETTINGS_PANEL_HTML = `
-  <button type="button" class="shelf_settings_icon_button" aria-label="Settings" aria-expanded="false">
-    ${SETTINGS_ICON_SVG}
-  </button>
   <div class="shelf_settings_panel_dismiss_layer" hidden></div>
   <aside class="shelf_settings_panel" aria-label="Shelf settings" inert>
     <section class="shelf_settings_panel_sort_section">
@@ -76,9 +74,12 @@ export function create_shelf_settings_panel(
   const panel_host_element = document.createElement("div");
   panel_host_element.className = "shelf_settings_panel_host";
   panel_host_element.innerHTML = SHELF_SETTINGS_PANEL_HTML;
+  const settings_icon_button = create_shelf_round_icon_button(SETTINGS_ICON_SVG, "Settings");
+  settings_icon_button.classList.add("shelf_settings_icon_button");
+  settings_icon_button.setAttribute("aria-expanded", "false");
+  panel_host_element.prepend(settings_icon_button);
   container.append(panel_host_element);
 
-  const settings_icon_button = panel_host_element.querySelector<HTMLButtonElement>(".shelf_settings_icon_button")!;
   const dismiss_layer_element = panel_host_element.querySelector<HTMLElement>(
     ".shelf_settings_panel_dismiss_layer",
   )!;
