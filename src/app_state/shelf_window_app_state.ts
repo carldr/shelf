@@ -7,7 +7,10 @@ import {
   type GuestAlbum,
 } from "../library/guest_album";
 import type { SavedAlbum } from "../library/saved_album";
-import type { SpotifyNowPlayingTrack } from "../spotify/spotify_now_playing_poller";
+import {
+  compute_now_playing_track_progress_ms,
+  type SpotifyNowPlayingTrack,
+} from "../spotify/spotify_now_playing_poller";
 import type { SpotifyRateLimitBlock } from "../spotify/spotify_web_api_client";
 import {
   build_now_playing_strip_state,
@@ -110,6 +113,11 @@ export class ShelfWindowAppState {
    */
   private track_uri_before_provisional_strip: string | null = null;
   /**
+   * The strip state just after a tap on play-pause, before the poll reads the player: the shown strip state with
+   * the opposite play state, from the progress at the tap. Any now-playing broadcast and any window message drop it.
+   */
+  private play_pause_provisional_strip_state: ShelfNowPlayingStripState | null = null;
+  /**
    * The album that the shelf view jumps to once a shown album list holds it. Tauri does not keep the order of a reply
    * and a broadcast, so the popup can get a polled guest track before the broadcast that adds the guest to the list.
    */
@@ -122,7 +130,7 @@ export class ShelfWindowAppState {
   constructor(
     private readonly shelf_app_state_request_client: ShelfAppStateRequestClient,
     private readonly view_hooks: ShelfWindowViewHooks,
-    /** The clock of the provisional strip state. The windows give `Date.now`. */
+    /** The clock of the provisional strip states. The windows give `Date.now`. */
     private readonly now_ms: () => number,
   ) {}
 
@@ -233,6 +241,7 @@ export class ShelfWindowAppState {
       this.now_playing_guest_album = now_playing_state.now_playing_guest_album;
       this.show_albums_keeping_centre_album_in_shelf_view();
     }
+    this.play_pause_provisional_strip_state = null;
     const new_track = this.now_playing_track;
     if (
       (new_track?.spotify_track_uri ?? null) !== this.track_uri_before_provisional_strip ||
@@ -250,15 +259,41 @@ export class ShelfWindowAppState {
   /**
    * Gives the now-playing strip state to the shelf view. The view shows the strip only on the settled open album
    * of that state, while the shelf follows and while the user browses.
-   * A provisional strip state from a click that played an album wins until the next now-playing broadcast.
+   * A provisional strip state from a tap on play-pause wins until the next now-playing broadcast.
+   * After it, a provisional strip state from a click that played an album wins.
    * Without a current track, the strip shows the resumable paused track, so that play-pause can resume it.
    */
   show_now_playing_strip_in_shelf_view(): void {
-    const strip_state =
+    this.view_hooks.get_shelf_view()?.show_now_playing_strip(this.choose_now_playing_strip_state());
+  }
+
+  private choose_now_playing_strip_state(): ShelfNowPlayingStripState | null {
+    return (
+      this.play_pause_provisional_strip_state ??
       this.provisional_now_playing_strip_state ??
       build_now_playing_strip_state(this.now_playing_track, this.now_playing_track_in_liked_songs) ??
-      build_resumable_paused_track_strip_state(this.resumable_paused_track);
-    this.view_hooks.get_shelf_view()?.show_now_playing_strip(strip_state);
+      build_resumable_paused_track_strip_state(this.resumable_paused_track)
+    );
+  }
+
+  /**
+   * Keeps the strip state of a tap on play-pause, so that the glyph and the progress bar change at once.
+   * The state has the opposite play state, and starts from the progress that the strip shows now.
+   * So a pause stops the progress, and a resume continues it from there. Without a strip state, it does nothing.
+   * Call `show_now_playing_strip_in_shelf_view` after it.
+   */
+  show_provisional_play_pause_strip(): void {
+    const shown_strip_state = this.choose_now_playing_strip_state();
+    if (!shown_strip_state) {
+      return;
+    }
+    const now_ms = this.now_ms();
+    this.play_pause_provisional_strip_state = {
+      ...shown_strip_state,
+      track_progress_ms: compute_now_playing_track_progress_ms(shown_strip_state, now_ms),
+      track_progress_read_at_ms: now_ms,
+      is_playing: !shown_strip_state.is_playing,
+    };
   }
 
   /**
@@ -285,13 +320,15 @@ export class ShelfWindowAppState {
   }
 
   /**
-   * Shows a message from `shelf_app_state` in the shelf view. The owner sends one when a play fails, and then no
-   * broadcast follows. So the message drops a provisional strip state, and the strip shows the current track again.
+   * Shows a message from `shelf_app_state` in the shelf view. The owner sends one when a play, a pause or a resume
+   * fails, and then no broadcast follows. So the message drops both provisional strip states, and the strip shows
+   * the state from before the click again.
    * The follower forgets the album that did not play, so the shelf stays where it is and later returns to the current album.
    */
   apply_shelf_window_message(window_message: ShelfWindowMessage): void {
     this.view_hooks.get_shelf_view()?.show_message(window_message.message_text);
     this.provisional_now_playing_strip_state = null;
+    this.play_pause_provisional_strip_state = null;
     this.view_hooks.forget_failed_play(this.current_or_resumable_paused_album_id);
     this.show_now_playing_strip_in_shelf_view();
   }

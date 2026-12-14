@@ -98,6 +98,7 @@ export interface ShelfWindowShelfViewOptionsParameters {
   /**
    * The now-playing state of the window. A click on the album of its current track, of its resumable paused track,
    * or of its provisional strip does nothing. A click that plays an album shows the provisional strip at once.
+   * A click on play-pause shows the provisional play-pause strip at once.
    */
   shelf_window_app_state: Pick<
     ShelfWindowAppState,
@@ -105,6 +106,7 @@ export interface ShelfWindowShelfViewOptionsParameters {
     | "resumable_paused_track"
     | "provisional_now_playing_album_id"
     | "show_provisional_now_playing_strip"
+    | "show_provisional_play_pause_strip"
     | "show_now_playing_strip_in_shelf_view"
   >;
   /**
@@ -144,8 +146,14 @@ export function create_shelf_window_shelf_view_options(parameters: ShelfWindowSh
     },
     on_browse_interaction: parameters.on_browse_interaction,
     // A pause, a resume or a skip keeps the shelf following the current album, so it is no play request.
-    on_now_playing_playback_control_click: (playback_control_request_kind) =>
-      send_request({ request_kind: playback_control_request_kind }),
+    // A pause or a resume shows its play state at once. The next now-playing broadcast or window message replaces it.
+    on_now_playing_playback_control_click: (playback_control_request_kind) => {
+      if (playback_control_request_kind === "pause_playback" || playback_control_request_kind === "resume_playback") {
+        shelf_window_app_state.show_provisional_play_pause_strip();
+        shelf_window_app_state.show_now_playing_strip_in_shelf_view();
+      }
+      send_request({ request_kind: playback_control_request_kind });
+    },
     // `request`, not `send_request`, so that a refused change rejects with the message to show.
     on_now_playing_track_like_change: (spotify_track_uri, track_in_liked_songs) =>
       shelf_app_state_request_client.request<void>({

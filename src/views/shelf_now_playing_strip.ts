@@ -146,7 +146,8 @@ const PLAYBACK_CONTROL_PRESS_DURATION_MS = 180;
  *
  * The strip takes no pointer input, so a click or a tap on it reaches the shelf canvas as one on the open album.
  * Only the heart and the three playback buttons take clicks. A click on the heart likes or unlikes the track.
- * The heart shows the spinner until Spotify answers. Play-pause shows the play state of the last broadcast.
+ * The heart shows the spinner until Spotify answers. Play-pause shows the play state of the strip state.
+ * After a tap on play-pause, the shelf window gives a strip state with the opposite play state, so the glyph changes at once.
  * A Web Animations API transform moves the progress bar, and a timer changes the elapsed time once a second.
  * Neither makes the shelf renderer draw.
  */

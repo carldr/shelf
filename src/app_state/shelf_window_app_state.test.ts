@@ -3,7 +3,10 @@ import { convert_spotify_player_album_to_guest_album } from "../library/guest_al
 import type { SavedAlbum } from "../library/saved_album";
 import type { SavedAlbumSortOrder } from "../library/saved_album_sort_order";
 import { ShelfNowPlayingFollowController } from "../shelf/shelf_now_playing_follow";
-import type { SpotifyNowPlayingTrack } from "../spotify/spotify_now_playing_poller";
+import {
+  compute_now_playing_track_progress_ms,
+  type SpotifyNowPlayingTrack,
+} from "../spotify/spotify_now_playing_poller";
 import type { SpotifyRateLimitBlock } from "../spotify/spotify_web_api_client";
 import type { ShelfNowPlayingStripState } from "../views/shelf_now_playing_strip";
 import type { ShelfView } from "../views/shelf_view";
@@ -48,6 +51,7 @@ function create_shelf_window_app_state_with_fakes(
   with_after_album_list_reset = false,
 ) {
   let shown_view = initial_shown_view;
+  const fake_clock = { now_ms: FAKE_NOW_MS };
   const calls: string[] = [];
   /** The ids of the last list the fake shelf view showed. `jump_to_album` finds only these. */
   let shown_album_ids: string[] = [];
@@ -102,8 +106,10 @@ function create_shelf_window_app_state_with_fakes(
     () => "request_1",
   );
   return {
-    shelf_window_app_state: new ShelfWindowAppState(shelf_app_state_request_client, view_hooks, () => FAKE_NOW_MS),
+    shelf_window_app_state: new ShelfWindowAppState(shelf_app_state_request_client, view_hooks, () => fake_clock.now_ms),
     calls,
+    /** The clock of the window. A test moves it with `fake_clock.now_ms`. */
+    fake_clock,
     fake_shelf_view,
     /** Shows the shelf view, as a window does when it has created it. */
     show_shelf_view: () => (shown_view = "shelf_view"),
@@ -611,6 +617,128 @@ describe("ShelfWindowAppState", () => {
     ]);
   });
 
+  it("play_pause_tap_shows_the_paused_state_at_once_and_its_progress_stops", () => {
+    const { shelf_window_app_state, fake_clock, read_shown_strip_states } =
+      create_shelf_window_app_state_with_strip_recording();
+    shelf_window_app_state.apply_shelf_now_playing_state(create_now_playing_state(TRACK_T1_PLAYING_AT_42_SECONDS));
+    fake_clock.now_ms += 3_000;
+    shelf_window_app_state.show_provisional_play_pause_strip();
+    shelf_window_app_state.show_now_playing_strip_in_shelf_view();
+    const paused_strip_state = read_shown_strip_states().at(-1)!;
+    expect(paused_strip_state.is_playing).toBe(false);
+    expect(compute_now_playing_track_progress_ms(paused_strip_state, fake_clock.now_ms)).toBe(45_000);
+    expect(compute_now_playing_track_progress_ms(paused_strip_state, fake_clock.now_ms + 10_000)).toBe(45_000);
+  });
+
+  it("play_pause_tap_on_a_paused_track_shows_the_playing_state_at_once_and_its_progress_runs_on", () => {
+    const { shelf_window_app_state, fake_clock, read_shown_strip_states } =
+      create_shelf_window_app_state_with_strip_recording();
+    shelf_window_app_state.apply_shelf_now_playing_state(
+      create_now_playing_state({ ...TRACK_T1_PLAYING_AT_42_SECONDS, is_playing: false }),
+    );
+    fake_clock.now_ms += 3_000;
+    shelf_window_app_state.show_provisional_play_pause_strip();
+    shelf_window_app_state.show_now_playing_strip_in_shelf_view();
+    const playing_strip_state = read_shown_strip_states().at(-1)!;
+    expect(playing_strip_state.is_playing).toBe(true);
+    expect(compute_now_playing_track_progress_ms(playing_strip_state, fake_clock.now_ms)).toBe(42_000);
+    expect(compute_now_playing_track_progress_ms(playing_strip_state, fake_clock.now_ms + 2_000)).toBe(44_000);
+  });
+
+  it("second_play_pause_tap_before_a_broadcast_flips_the_provisional_state_back", () => {
+    const { shelf_window_app_state, fake_clock, read_shown_strip_states } =
+      create_shelf_window_app_state_with_strip_recording();
+    shelf_window_app_state.apply_shelf_now_playing_state(create_now_playing_state(TRACK_T1_PLAYING_AT_42_SECONDS));
+    fake_clock.now_ms += 3_000;
+    shelf_window_app_state.show_provisional_play_pause_strip();
+    fake_clock.now_ms += 5_000;
+    shelf_window_app_state.show_provisional_play_pause_strip();
+    shelf_window_app_state.show_now_playing_strip_in_shelf_view();
+    const playing_strip_state = read_shown_strip_states().at(-1)!;
+    expect(playing_strip_state.is_playing).toBe(true);
+    expect(compute_now_playing_track_progress_ms(playing_strip_state, fake_clock.now_ms)).toBe(45_000);
+  });
+
+  it("broadcast_that_confirms_the_pause_changes_neither_the_play_state_nor_the_progress", () => {
+    const { shelf_window_app_state, fake_clock, read_shown_strip_states } =
+      create_shelf_window_app_state_with_strip_recording();
+    shelf_window_app_state.apply_shelf_now_playing_state(create_now_playing_state(TRACK_T1_PLAYING_AT_42_SECONDS));
+    fake_clock.now_ms += 3_000;
+    shelf_window_app_state.show_provisional_play_pause_strip();
+    shelf_window_app_state.show_now_playing_strip_in_shelf_view();
+    fake_clock.now_ms += 1_000;
+    shelf_window_app_state.apply_shelf_now_playing_state(
+      create_now_playing_state({
+        ...TRACK_T1_PLAYING_AT_42_SECONDS,
+        is_playing: false,
+        track_progress_ms: 45_000,
+        track_progress_read_at_ms: fake_clock.now_ms,
+      }),
+    );
+    shelf_window_app_state.show_now_playing_strip_in_shelf_view();
+    const [provisional_strip_state, confirmed_strip_state] = read_shown_strip_states().slice(-2);
+    expect(confirmed_strip_state.is_playing).toBe(provisional_strip_state.is_playing);
+    expect(compute_now_playing_track_progress_ms(confirmed_strip_state, fake_clock.now_ms)).toBe(
+      compute_now_playing_track_progress_ms(provisional_strip_state, fake_clock.now_ms),
+    );
+  });
+
+  it("broadcast_of_another_play_state_replaces_the_provisional_play_pause_state", () => {
+    const { shelf_window_app_state, fake_clock, read_shown_strip_states } =
+      create_shelf_window_app_state_with_strip_recording();
+    shelf_window_app_state.apply_shelf_now_playing_state(create_now_playing_state(TRACK_T1_PLAYING_AT_42_SECONDS));
+    shelf_window_app_state.show_provisional_play_pause_strip();
+    fake_clock.now_ms += 1_000;
+    shelf_window_app_state.apply_shelf_now_playing_state(
+      create_now_playing_state({
+        ...TRACK_T1_PLAYING_AT_42_SECONDS,
+        track_progress_ms: 43_000,
+        track_progress_read_at_ms: fake_clock.now_ms,
+      }),
+    );
+    shelf_window_app_state.show_now_playing_strip_in_shelf_view();
+    const spotify_strip_state = read_shown_strip_states().at(-1)!;
+    expect(spotify_strip_state.is_playing).toBe(true);
+    expect(compute_now_playing_track_progress_ms(spotify_strip_state, fake_clock.now_ms)).toBe(43_000);
+  });
+
+  it("window_message_after_a_play_pause_tap_shows_the_message_and_the_state_from_before_the_tap", () => {
+    const { shelf_window_app_state, fake_clock, read_shown_strip_states, calls } =
+      create_shelf_window_app_state_with_strip_recording();
+    shelf_window_app_state.apply_shelf_now_playing_state(create_now_playing_state(TRACK_T1_PLAYING_AT_42_SECONDS));
+    fake_clock.now_ms += 3_000;
+    shelf_window_app_state.show_provisional_play_pause_strip();
+    shelf_window_app_state.show_now_playing_strip_in_shelf_view();
+    fake_clock.now_ms += 1_000;
+    shelf_window_app_state.apply_shelf_window_message({ message_text: "Shelf could not pause." });
+    const restored_strip_state = read_shown_strip_states().at(-1)!;
+    expect(calls).toContain("show_message Shelf could not pause.");
+    expect(restored_strip_state.is_playing).toBe(true);
+    expect(compute_now_playing_track_progress_ms(restored_strip_state, fake_clock.now_ms)).toBe(46_000);
+  });
+
+  it("play_pause_tap_on_the_resumable_paused_track_shows_it_playing_until_a_broadcast", () => {
+    const { shelf_window_app_state, fake_clock, read_shown_strip_states } =
+      create_shelf_window_app_state_with_strip_recording();
+    shelf_window_app_state.apply_shelf_now_playing_state({
+      now_playing_track: null,
+      now_playing_track_in_liked_songs: null,
+      resumable_paused_track: RESUMABLE_PAUSED_TRACK_T3_OF_ALBUM_1,
+      now_playing_guest_album: null,
+    });
+    shelf_window_app_state.show_provisional_play_pause_strip();
+    shelf_window_app_state.show_now_playing_strip_in_shelf_view();
+    const provisional_strip_state = read_shown_strip_states().at(-1)!;
+    expect(provisional_strip_state.track_name).toBe("Track t3");
+    expect(provisional_strip_state.is_playing).toBe(true);
+    expect(compute_now_playing_track_progress_ms(provisional_strip_state, fake_clock.now_ms + 1_000)).toBe(62_000);
+    shelf_window_app_state.apply_shelf_now_playing_state(
+      create_now_playing_state(create_now_playing_track(true, "album_1", "t3")),
+    );
+    shelf_window_app_state.show_now_playing_strip_in_shelf_view();
+    expect(read_shown_strip_states().at(-1)!.track_progress_ms).toBe(0);
+  });
+
   it("window_message_drops_the_provisional_strip_because_the_play_failed", () => {
     const { shelf_window_app_state, calls } = create_shelf_window_app_state_with_fakes("shelf_view");
     shelf_window_app_state.now_playing_track = playing_track;
@@ -637,6 +765,36 @@ describe("ShelfWindowAppState", () => {
     ]);
   });
 });
+
+/** Track t1 of album_1 plays, at 0:42 when the window clock starts. */
+const TRACK_T1_PLAYING_AT_42_SECONDS: SpotifyNowPlayingTrack = {
+  ...create_now_playing_track(true),
+  track_progress_ms: 42_000,
+  track_progress_read_at_ms: FAKE_NOW_MS,
+};
+
+function create_now_playing_state(now_playing_track: SpotifyNowPlayingTrack): ShelfNowPlayingState {
+  return {
+    now_playing_track,
+    now_playing_track_in_liked_songs: null,
+    resumable_paused_track: null,
+    now_playing_guest_album: null,
+  };
+}
+
+/** A window with a shown shelf view, whose fake view also keeps each strip state it gets. */
+function create_shelf_window_app_state_with_strip_recording() {
+  const window_with_fakes = create_shelf_window_app_state_with_fakes("shelf_view");
+  const shown_strip_states: ShelfNowPlayingStripState[] = [];
+  const record_strip_call = window_with_fakes.fake_shelf_view.show_now_playing_strip;
+  window_with_fakes.fake_shelf_view.show_now_playing_strip = (strip_state) => {
+    record_strip_call(strip_state);
+    if (strip_state) {
+      shown_strip_states.push(strip_state);
+    }
+  };
+  return { ...window_with_fakes, read_shown_strip_states: () => shown_strip_states };
+}
 
 function create_library_state_with_albums(...spotify_album_ids: string[]): ShelfLibraryState {
   return {
