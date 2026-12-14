@@ -96,7 +96,7 @@ The current `shelf` window becomes `shelf_popup`. Its behaviour does not change:
 
 - Each shelf window loads its own cover bitmaps from `$APPDATA/covers/` and keeps its own texture cache. Demo covers are drawn in the window.
 - The popup keeps today's behaviour on show: it opens the now-playing album in the middle.
-- The Edge shelf moves to the now-playing album when a new album starts to play, unless it was touched in the last 30 seconds. (Builder's call on the 30 seconds.)
+- The Edge shelf moves to the now-playing album when a new album starts to play, unless it was touched in the last 20 seconds. (Builder's call on 30 seconds; the user changed it to 20 seconds on 2026-12-14.)
 - The Spotify connection view (Settings) shows only in the popup, because it needs keyboard input. Without a connected account and without demo mode, the Edge shelf shows a line that says to connect in the menu bar.
 
 ### The Edge shelf's settings panel

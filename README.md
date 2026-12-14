@@ -59,7 +59,7 @@ If nothing plays, the shelf stays where you left it with no album open.
 While the shelf is open, it follows what Spotify plays: when a track of another album starts to play, the shelf moves to that album.
 A pause, or a pause and a resume of the same album, does not move the shelf.
 A scroll, a drag, a swipe, a click on a spine, or a click on the settings icon or in the settings panel starts browsing: the shelf stays where you put it.
-30 seconds after the last of these, the shelf closes the settings panel, goes back to the current album, playing or paused, and follows again.
+20 seconds after the last of these, the shelf closes the settings panel, goes back to the current album, playing or paused, and follows again.
 Without a current track, it goes back to the album of the track that ▶ resumes.
 A click on the open album, on a track, on the heart, on a playback button or on the "+" does not start browsing. The shelf follows the album that you play.
 When Spotify plays an album that is not in your library, a CD for it stands in the middle of the shelf, and a following shelf scrolls to it, as to any album.

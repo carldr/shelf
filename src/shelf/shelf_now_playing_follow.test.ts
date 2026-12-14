@@ -72,14 +72,14 @@ describe("ShelfNowPlayingAlbumFollower while browsing", () => {
     expect(follower.album_to_follow(track("album_2"), null)).toBeNull();
   });
 
-  it("return_before_30_seconds_does_nothing", () => {
+  it("return_before_20_seconds_does_nothing", () => {
     const follower = new ShelfNowPlayingAlbumFollower();
     follower.album_to_follow(track("album_1"), null);
     follower.note_interaction(1_000);
     expect(follower.album_to_return_to(1_000 + SHELF_RETURN_TO_NOW_PLAYING_AFTER_MS - 1)).toBeNull();
   });
 
-  it("return_30_seconds_after_the_last_interaction_goes_to_the_current_album", () => {
+  it("return_20_seconds_after_the_last_interaction_goes_to_the_current_album", () => {
     const follower = new ShelfNowPlayingAlbumFollower();
     follower.album_to_follow(track("album_1"), null);
     follower.note_interaction(1_000);
@@ -87,7 +87,7 @@ describe("ShelfNowPlayingAlbumFollower while browsing", () => {
     expect(follower.album_to_return_to(1_000 + SHELF_RETURN_TO_NOW_PLAYING_AFTER_MS)).toBe("album_2");
   });
 
-  it("a_later_interaction_restarts_the_30_seconds", () => {
+  it("a_later_interaction_restarts_the_20_seconds", () => {
     const follower = new ShelfNowPlayingAlbumFollower();
     follower.album_to_follow(track("album_1"), null);
     follower.note_interaction(1_000);

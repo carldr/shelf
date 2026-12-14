@@ -1,7 +1,7 @@
 import type { SpotifyNowPlayingTrack } from "../spotify/spotify_now_playing_poller";
 
 /** After the last browse interaction on a shelf, the shelf returns to the current album after this long. */
-export const SHELF_RETURN_TO_NOW_PLAYING_AFTER_MS = 30_000;
+export const SHELF_RETURN_TO_NOW_PLAYING_AFTER_MS = 20_000;
 
 /**
  * Decides when a shelf moves to the album Spotify plays. The shelf follows that album, or the user browses it.
