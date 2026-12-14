@@ -861,6 +861,7 @@ export class ShelfAppStateOwner {
    * Sends a play, pause, resume or skip to Spotify, and polls 1 s later.
    * A playback error and the demo notice go to the window that asked.
    * When Spotify refuses a pause, a resume or a skip, the window's state was old, so the owner polls at once and sends no message.
+   * Each of these polls broadcasts the now-playing state.
    */
   private async send_spotify_playback_command(
     window_label: ShelfWindowLabel,
@@ -885,7 +886,7 @@ export class ShelfAppStateOwner {
           ? (["play_album", command_error.play_album_error] as const)
           : ([spotify_playback_command_kind, command_error] as const);
       if (failed_command_kind !== "play_album" && is_spotify_playback_command_refused(playback_error)) {
-        void this.poll_now_playing_track(now_playing_poller);
+        void this.poll_now_playing_track_and_broadcast_it(now_playing_poller);
         return;
       }
       this.send_window_message(
@@ -895,9 +896,22 @@ export class ShelfAppStateOwner {
       return;
     }
     this.owner_dependencies.set_timeout(
-      () => void this.poll_now_playing_track(now_playing_poller),
+      () => void this.poll_now_playing_track_and_broadcast_it(now_playing_poller),
       NOW_PLAYING_POLL_AFTER_CHANGE_DELAY_MS,
     );
+  }
+
+  /**
+   * Polls after a playback command, and broadcasts the now-playing state also when the poller reports no change.
+   * A window that shows a provisional play-pause state then gets Spotify's state, whatever the poll finds.
+   */
+  private async poll_now_playing_track_and_broadcast_it(now_playing_poller: SpotifyNowPlayingPoller): Promise<void> {
+    const reported_track_before_poll = now_playing_poller.last_now_playing_track;
+    await this.poll_now_playing_track(now_playing_poller);
+    // A reported change already broadcast the state, so a second broadcast follows only when the poller reported none.
+    if (now_playing_poller.last_now_playing_track === reported_track_before_poll) {
+      this.broadcast_now_playing_state();
+    }
   }
 
   /**

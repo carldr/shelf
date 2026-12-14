@@ -552,6 +552,36 @@ describe("ShelfAppStateOwner", () => {
     expect(timeout_delays).toEqual([1_000]);
   });
 
+  it("poll_one_second_after_a_pause_broadcasts_the_now_playing_state_also_when_it_finds_no_change", async () => {
+    const fake_client = create_spotify_web_api_client_with_player([false]);
+    const { owner, send_request, broadcast_events, run_pending_timeouts } = create_owner_with_fakes({
+      create_spotify_web_api_client: () => fake_client.spotify_web_api_client,
+    });
+    await owner.start();
+    await send_request("shelf_popup", { request_kind: "poll_now_playing" }).handled;
+    await send_request("shelf_popup", { request_kind: "pause_playback" }).handled;
+    const now_playing_broadcast_count_before_poll = count_now_playing_broadcasts(broadcast_events);
+    run_pending_timeouts();
+    await settle_promises();
+    expect(count_now_playing_broadcasts(broadcast_events)).toBe(now_playing_broadcast_count_before_poll + 1);
+  });
+
+  it("refused_pause_broadcasts_the_now_playing_state_of_its_poll_also_when_the_poll_finds_no_change", async () => {
+    const fake_client = create_spotify_web_api_client_with_player([false]);
+    fake_client.spotify_web_api_client.send_request = async () => {
+      throw new SpotifyWebApiError(403, null, "Player command failed: Restriction violated");
+    };
+    const { owner, send_request, broadcast_events } = create_owner_with_fakes({
+      create_spotify_web_api_client: () => fake_client.spotify_web_api_client,
+    });
+    await owner.start();
+    await send_request("shelf_popup", { request_kind: "poll_now_playing" }).handled;
+    const now_playing_broadcast_count_before_pause = count_now_playing_broadcasts(broadcast_events);
+    await send_request("shelf_popup", { request_kind: "pause_playback" }).handled;
+    await settle_promises();
+    expect(count_now_playing_broadcasts(broadcast_events)).toBe(now_playing_broadcast_count_before_pause + 1);
+  });
+
   it("resume_sends_play_without_a_body_and_polls_one_second_later", async () => {
     const fake_client = create_spotify_web_api_client_with_player([false]);
     const { owner, send_request, timeout_delays } = create_owner_with_fakes({
@@ -1986,6 +2016,11 @@ function account_broadcasts(broadcast_events: RecordedEvent[]): ShelfAccountStat
   return broadcast_events
     .filter((broadcast_event) => broadcast_event.event_name === SHELF_ACCOUNT_STATE_CHANGED_EVENT)
     .map((broadcast_event) => broadcast_event.payload as ShelfAccountState);
+}
+
+function count_now_playing_broadcasts(broadcast_events: RecordedEvent[]): number {
+  return broadcast_events.filter((broadcast_event) => broadcast_event.event_name === SHELF_NOW_PLAYING_CHANGED_EVENT)
+    .length;
 }
 
 /** Lets the promises that a request or an interval tick started finish. */
