@@ -27,13 +27,14 @@
     },
     {
       "identifier": "shelf_windows",
-      "description": "Permissions for the shelf windows, which show the state and read the cached covers",
+      "description": "Permissions for the shelf windows, which show the state, read the cached covers and copy the link to the current track",
       "windows": ["shelf_popup", "shelf_edge"],
       "permissions": [
         "core:default",
         "opener:default",
         "fs:allow-appdata-read-recursive",
-        "fs:allow-appdata-meta-recursive"
+        "fs:allow-appdata-meta-recursive",
+        "clipboard-manager:allow-write-text"
       ]
     },
     {

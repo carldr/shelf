@@ -21,6 +21,8 @@ pub fn run() {
         .plugin(tauri_plugin_http::init())
         // On macOS, starting at login installs a Launch Agent plist under ~/Library/LaunchAgents.
         .plugin(tauri_plugin_autostart::init(tauri_plugin_autostart::MacosLauncher::LaunchAgent, None))
+        // The share icon on the open cover writes the link to the current track from the shelf window that was tapped.
+        .plugin(tauri_plugin_clipboard_manager::init())
         .setup(|app| {
             // Accessory apps have no Dock icon and no app menu; the tray icon is the only entry point.
             #[cfg(target_os = "macos")]
