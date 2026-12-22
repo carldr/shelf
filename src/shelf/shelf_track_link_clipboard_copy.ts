@@ -20,15 +20,23 @@ export class ShelfTrackLinkClipboardCopy {
   private copied_mark_timer: ReturnType<typeof setTimeout> | null = null;
   /** The link that the shown copied mark is for, or null while the share glyph shows. */
   private copied_mark_track_link: string | null = null;
+  /** The link of the track that the share icon copies now, or null while the icon hides. */
+  private shown_track_link: string | null = null;
 
   constructor(private readonly options: ShelfTrackLinkClipboardCopyOptions) {}
 
-  /** Writes `track_link` to the clipboard. Resolves when the write has succeeded or failed. */
+  /**
+   * Writes `track_link` to the clipboard. Resolves when the write has succeeded or failed.
+   * When the icon hid or shows another track before the write ends, a successful write shows no copied mark.
+   */
   async copy_track_link(track_link: string): Promise<void> {
     try {
       await this.options.write_text_to_clipboard(track_link);
     } catch (copy_error) {
       this.options.on_copy_failed(copy_error);
+      return;
+    }
+    if (this.shown_track_link !== track_link) {
       return;
     }
     this.clear_copied_mark_timer();
@@ -46,6 +54,7 @@ export class ShelfTrackLinkClipboardCopy {
    * When the copied mark is for another link, the share glyph shows again at once.
    */
   set_shown_track_link(shown_track_link: string | null): void {
+    this.shown_track_link = shown_track_link;
     if (this.copied_mark_track_link !== null && this.copied_mark_track_link !== shown_track_link) {
       this.remove_copied_mark();
     }

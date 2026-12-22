@@ -46,6 +46,7 @@ const OTHER_TRACK_LINK = "https://open.spotify.com/track/t2";
 describe("ShelfTrackLinkClipboardCopy", () => {
   it("writes_the_link_and_shows_the_copied_mark_for_its_duration", async () => {
     const fakes = create_track_link_clipboard_copy_with_fakes();
+    fakes.track_link_clipboard_copy.set_shown_track_link(TRACK_LINK);
     const copy_done = fakes.track_link_clipboard_copy.copy_track_link(TRACK_LINK);
     expect(fakes.written_clipboard_texts).toEqual([TRACK_LINK]);
     expect(fakes.copied_mark_changes).toEqual([]);
@@ -62,6 +63,7 @@ describe("ShelfTrackLinkClipboardCopy", () => {
 
   it("starts_the_duration_again_after_a_second_copy", async () => {
     const fakes = create_track_link_clipboard_copy_with_fakes();
+    fakes.track_link_clipboard_copy.set_shown_track_link(TRACK_LINK);
     const first_copy_done = fakes.track_link_clipboard_copy.copy_track_link(TRACK_LINK);
     fakes.clipboard_write_answers[0].resolve();
     await first_copy_done;
@@ -76,6 +78,7 @@ describe("ShelfTrackLinkClipboardCopy", () => {
 
   it("reports_a_failed_write_and_shows_no_copied_mark", async () => {
     const fakes = create_track_link_clipboard_copy_with_fakes();
+    fakes.track_link_clipboard_copy.set_shown_track_link(TRACK_LINK);
     const copy_done = fakes.track_link_clipboard_copy.copy_track_link(TRACK_LINK);
     const write_error = new Error("clipboard refused");
     fakes.clipboard_write_answers[0].reject(write_error);
@@ -87,6 +90,7 @@ describe("ShelfTrackLinkClipboardCopy", () => {
 
   it("removes_the_copied_mark_at_once_when_the_share_icon_hides", async () => {
     const fakes = create_track_link_clipboard_copy_with_fakes();
+    fakes.track_link_clipboard_copy.set_shown_track_link(TRACK_LINK);
     const copy_done = fakes.track_link_clipboard_copy.copy_track_link(TRACK_LINK);
     fakes.clipboard_write_answers[0].resolve();
     await copy_done;
@@ -99,6 +103,7 @@ describe("ShelfTrackLinkClipboardCopy", () => {
 
   it("removes_the_copied_mark_at_once_when_the_shown_track_changes", async () => {
     const fakes = create_track_link_clipboard_copy_with_fakes();
+    fakes.track_link_clipboard_copy.set_shown_track_link(TRACK_LINK);
     const copy_done = fakes.track_link_clipboard_copy.copy_track_link(TRACK_LINK);
     fakes.clipboard_write_answers[0].resolve();
     await copy_done;
@@ -107,5 +112,38 @@ describe("ShelfTrackLinkClipboardCopy", () => {
     fakes.track_link_clipboard_copy.set_shown_track_link(OTHER_TRACK_LINK);
     expect(fakes.copied_mark_changes).toEqual([true, false]);
     expect(fakes.pending_timeouts.size).toBe(0);
+  });
+
+  it("shows_no_copied_mark_for_a_write_that_ends_after_the_share_icon_hid", async () => {
+    const fakes = create_track_link_clipboard_copy_with_fakes();
+    fakes.track_link_clipboard_copy.set_shown_track_link(TRACK_LINK);
+    const copy_done = fakes.track_link_clipboard_copy.copy_track_link(TRACK_LINK);
+    fakes.track_link_clipboard_copy.set_shown_track_link(null);
+    fakes.clipboard_write_answers[0].resolve();
+    await copy_done;
+    fakes.track_link_clipboard_copy.set_shown_track_link(TRACK_LINK);
+    expect(fakes.copied_mark_changes).toEqual([]);
+    expect(fakes.pending_timeouts.size).toBe(0);
+  });
+
+  it("shows_no_copied_mark_for_a_write_that_ends_after_the_shown_track_changed", async () => {
+    const fakes = create_track_link_clipboard_copy_with_fakes();
+    fakes.track_link_clipboard_copy.set_shown_track_link(TRACK_LINK);
+    const copy_done = fakes.track_link_clipboard_copy.copy_track_link(TRACK_LINK);
+    fakes.track_link_clipboard_copy.set_shown_track_link(OTHER_TRACK_LINK);
+    fakes.clipboard_write_answers[0].resolve();
+    await copy_done;
+    expect(fakes.copied_mark_changes).toEqual([]);
+  });
+
+  it("reports_a_failed_write_that_ends_after_the_share_icon_hid", async () => {
+    const fakes = create_track_link_clipboard_copy_with_fakes();
+    fakes.track_link_clipboard_copy.set_shown_track_link(TRACK_LINK);
+    const copy_done = fakes.track_link_clipboard_copy.copy_track_link(TRACK_LINK);
+    fakes.track_link_clipboard_copy.set_shown_track_link(null);
+    const write_error = new Error("clipboard refused");
+    fakes.clipboard_write_answers[0].reject(write_error);
+    await copy_done;
+    expect(fakes.copy_failures).toEqual([write_error]);
   });
 });
