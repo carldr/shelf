@@ -77,7 +77,7 @@ export function build_provisional_now_playing_strip_state(
 
 /** The strip shows over the settled open album when that album is the strip's album, and the album shows its cover. */
 export function should_show_now_playing_strip(
-  strip_state: ShelfNowPlayingStripState | null,
+  strip_state: Pick<ShelfNowPlayingStripState, "spotify_album_id"> | null,
   settled_open_album_id: string | null,
   album_turned: boolean,
 ): boolean {

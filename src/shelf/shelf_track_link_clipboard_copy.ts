@@ -1,0 +1,55 @@
+/** After a copy, the share icon shows the copied mark this long, then the share glyph again. */
+export const TRACK_LINK_COPIED_MARK_DURATION_MS = 1_500;
+
+export interface ShelfTrackLinkClipboardCopyOptions {
+  /** Writes the text to the clipboard from this window. Rejects when the write fails. */
+  write_text_to_clipboard: (clipboard_text: string) => Promise<void>;
+  /** Receives true when the share icon must show the copied mark, and false when it must show the share glyph again. */
+  on_copied_mark_change: (shows_copied_mark: boolean) => void;
+  /** Receives the error of a failed write. */
+  on_copy_failed: (copy_error: unknown) => void;
+  set_timeout: (callback: () => void, delay_ms: number) => ReturnType<typeof setTimeout>;
+  clear_timeout: (timeout_handle: ReturnType<typeof setTimeout>) => void;
+}
+
+/**
+ * Copies the link to the current track after a tap on the share icon. After a write, the icon shows the copied mark
+ * for `TRACK_LINK_COPIED_MARK_DURATION_MS`. A second copy in that time starts the duration again.
+ */
+export class ShelfTrackLinkClipboardCopy {
+  private copied_mark_timer: ReturnType<typeof setTimeout> | null = null;
+
+  constructor(private readonly options: ShelfTrackLinkClipboardCopyOptions) {}
+
+  /** Writes `track_link` to the clipboard. Resolves when the write has succeeded or failed. */
+  async copy_track_link(track_link: string): Promise<void> {
+    try {
+      await this.options.write_text_to_clipboard(track_link);
+    } catch (copy_error) {
+      this.options.on_copy_failed(copy_error);
+      return;
+    }
+    this.clear_copied_mark_timer();
+    this.options.on_copied_mark_change(true);
+    this.copied_mark_timer = this.options.set_timeout(() => {
+      this.copied_mark_timer = null;
+      this.options.on_copied_mark_change(false);
+    }, TRACK_LINK_COPIED_MARK_DURATION_MS);
+  }
+
+  /** Shows the share glyph again at once, for example when the share icon hides. It does nothing without the mark. */
+  remove_copied_mark(): void {
+    if (this.copied_mark_timer === null) {
+      return;
+    }
+    this.clear_copied_mark_timer();
+    this.options.on_copied_mark_change(false);
+  }
+
+  private clear_copied_mark_timer(): void {
+    if (this.copied_mark_timer !== null) {
+      this.options.clear_timeout(this.copied_mark_timer);
+      this.copied_mark_timer = null;
+    }
+  }
+}
