@@ -66,7 +66,9 @@ and `xeneon_edge_touchscreen_status` with `"active"`, `"needs_input_monitoring"`
 
 To add a command, change three places: the `#[tauri::command]` function, the `generate_handler!` list in `lib.rs`, and the `invoke` call.
 To give the frontend a new plugin permission, add it to the window's capability in `src-tauri/capabilities/default.json`.
-The `shelf_app_state` capability has every permission. The `shelf_windows` capability has only those that a view needs.
+The `shelf_app_state` capability has every permission except `clipboard-manager:allow-write-text`. The `shelf_windows` capability has only those that a view needs.
+`lib.rs` registers the clipboard-manager plugin. It adds no command to `generate_handler!`.
+The share icon on the open cover calls the plugin's `writeText` from the window that was tapped, so only `shelf_windows` has `clipboard-manager:allow-write-text`.
 The `shelf_edge` capability lets only `shelf_edge` open the Input Monitoring page of System Settings.
 Capabilities do not limit the app's own commands, because no app manifest gates them. So the shelf windows can still invoke the Keychain commands.
 
@@ -113,7 +115,7 @@ Both shelves follow the album Spotify plays: when a track of another album start
 The popup shelf follows only while it shows. While it is hidden, it shows the current album at once.
 A browse interaction stops the following: a scroll, a drag, a swipe, a click on a spine, a click on the settings icon, or a click or swipe in the settings panel.
 `ShelfViewOptions.on_browse_interaction` reports each one. A click on another open album or on a track plays it, and the shelf follows that album. If the play fails, the shelf stays where it is, and 20 s later returns to the real current album, as after a browse interaction.
-A click on the current album does nothing. A click on the heart or on a playback button of the now-playing strip is no browse interaction.
+A click on the current album does nothing. A click on the heart or on a playback button of the now-playing strip is no browse interaction. Neither is a click on the "+" or on the share icon of the open cover.
 20 seconds after the last browse interaction, the shelf closes the settings panel, scrolls back to the current album, playing or paused, and follows again.
 Only a playing track counts. A pause, or a pause and a resume of the same album, does not move the shelf.
 `ShelfNowPlayingFollowController` in `src/shelf/shelf_now_playing_follow.ts` holds this rule. Both entries use it.

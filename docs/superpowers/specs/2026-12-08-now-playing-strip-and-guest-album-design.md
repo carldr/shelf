@@ -87,6 +87,12 @@ This section replaces the first design, in which a tap on the playing album paus
 - A tap on the cover of the current album, playing or paused, or of the resumable paused album, does nothing. It never starts the album again. A tap on an album that a tap just played does nothing too, until the poll reads the player.
 - Taps on other albums play them from track 1, as now.
 
+### Sharing the track
+
+- **The share icon copies a link.** A round icon on the open cover copies `https://open.spotify.com/track/<id>` of the strip's track, playing or paused, to the clipboard. The id comes from the track's `spotify_track_uri`. The icon has the style of the "+", with a box and an up arrow, and the label "Copy a link to the track". (User's decision, 2026-12-22.)
+- **Where it shows.** It sits 8 px in from the top right of the cover. While the "+" shows, it sits 8 px to the left of the "+". It shows only on the strip's album while that album is the settled open album, so the link matches the track on the strip. It hides while the album turns or shows its back, as the spin button does. (User's decision, 2026-12-22.)
+- **A tap.** The window that was tapped writes the link through the clipboard plugin. The icon then shows a tick for 1.5 s, and then the share glyph again. When the write fails, the shelf shows "Shelf could not copy the link." A tap is no browse interaction and does not change following. During a rate-limit block, the icon is blocked like the rest of the shelf. A scroll over the icon acts as a scroll over the cover, as on the "+". (User's decision, 2026-12-22.)
+
 ### Decisions after review (2026-12-08)
 
 - **What starts browsing.** A scroll, a drag, a swipe, or a tap on a spine starts browsing. A tap on the heart, a tap on a playback button, and a tap on an open album that plays it keep the shelf following. After a tap that plays an album, the shelf follows that album. (User's decision.)
