@@ -41,6 +41,7 @@ function create_track_link_clipboard_copy_with_fakes() {
 }
 
 const TRACK_LINK = "https://open.spotify.com/track/t1";
+const OTHER_TRACK_LINK = "https://open.spotify.com/track/t2";
 
 describe("ShelfTrackLinkClipboardCopy", () => {
   it("writes_the_link_and_shows_the_copied_mark_for_its_duration", async () => {
@@ -84,15 +85,27 @@ describe("ShelfTrackLinkClipboardCopy", () => {
     expect(fakes.pending_timeouts.size).toBe(0);
   });
 
-  it("removes_the_copied_mark_at_once_when_told_to", async () => {
+  it("removes_the_copied_mark_at_once_when_the_share_icon_hides", async () => {
     const fakes = create_track_link_clipboard_copy_with_fakes();
     const copy_done = fakes.track_link_clipboard_copy.copy_track_link(TRACK_LINK);
     fakes.clipboard_write_answers[0].resolve();
     await copy_done;
-    fakes.track_link_clipboard_copy.remove_copied_mark();
+    fakes.track_link_clipboard_copy.set_shown_track_link(null);
     expect(fakes.copied_mark_changes).toEqual([true, false]);
     expect(fakes.pending_timeouts.size).toBe(0);
-    fakes.track_link_clipboard_copy.remove_copied_mark();
+    fakes.track_link_clipboard_copy.set_shown_track_link(null);
     expect(fakes.copied_mark_changes).toEqual([true, false]);
+  });
+
+  it("removes_the_copied_mark_at_once_when_the_shown_track_changes", async () => {
+    const fakes = create_track_link_clipboard_copy_with_fakes();
+    const copy_done = fakes.track_link_clipboard_copy.copy_track_link(TRACK_LINK);
+    fakes.clipboard_write_answers[0].resolve();
+    await copy_done;
+    fakes.track_link_clipboard_copy.set_shown_track_link(TRACK_LINK);
+    expect(fakes.copied_mark_changes).toEqual([true]);
+    fakes.track_link_clipboard_copy.set_shown_track_link(OTHER_TRACK_LINK);
+    expect(fakes.copied_mark_changes).toEqual([true, false]);
+    expect(fakes.pending_timeouts.size).toBe(0);
   });
 });

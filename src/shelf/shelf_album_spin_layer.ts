@@ -279,15 +279,20 @@ export class ShelfAlbumSpinLayer {
     );
   }
 
+  /** The link to the strip's track while the share icon shows, or else null. */
+  private find_shown_track_link(): string | null {
+    if (this.copy_track_link_button.hidden || !this.now_playing_strip_track) {
+      return null;
+    }
+    return build_spotify_open_track_link(this.now_playing_strip_track.spotify_track_uri);
+  }
+
   /** Copies the link to the strip's track, while the share icon shows. */
   private copy_now_playing_track_link(): void {
-    const track_link = this.now_playing_strip_track
-      ? build_spotify_open_track_link(this.now_playing_strip_track.spotify_track_uri)
-      : null;
-    if (this.copy_track_link_button.hidden || !track_link) {
-      return;
+    const track_link = this.find_shown_track_link();
+    if (track_link) {
+      void this.track_link_clipboard_copy.copy_track_link(track_link);
     }
-    void this.track_link_clipboard_copy.copy_track_link(track_link);
   }
 
   /** Shows the spinner in the "+" while its request runs, and else the plus. It changes the glyph only when the state changes. */
@@ -315,9 +320,7 @@ export class ShelfAlbumSpinLayer {
       settled_open_album_id,
       settled_open_album_is_turned,
     );
-    if (this.copy_track_link_button.hidden) {
-      this.track_link_clipboard_copy.remove_copied_mark();
-    }
+    this.track_link_clipboard_copy.set_shown_track_link(this.find_shown_track_link());
     this.show_add_album_to_library_button_glyph(
       settled_open_album_id !== null && this.guest_album_library_save_requests.is_save_pending(settled_open_album_id),
     );

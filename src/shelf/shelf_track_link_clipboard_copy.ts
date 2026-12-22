@@ -18,6 +18,8 @@ export interface ShelfTrackLinkClipboardCopyOptions {
  */
 export class ShelfTrackLinkClipboardCopy {
   private copied_mark_timer: ReturnType<typeof setTimeout> | null = null;
+  /** The link that the shown copied mark is for, or null while the share glyph shows. */
+  private copied_mark_track_link: string | null = null;
 
   constructor(private readonly options: ShelfTrackLinkClipboardCopyOptions) {}
 
@@ -30,19 +32,28 @@ export class ShelfTrackLinkClipboardCopy {
       return;
     }
     this.clear_copied_mark_timer();
+    this.copied_mark_track_link = track_link;
     this.options.on_copied_mark_change(true);
     this.copied_mark_timer = this.options.set_timeout(() => {
       this.copied_mark_timer = null;
+      this.copied_mark_track_link = null;
       this.options.on_copied_mark_change(false);
     }, TRACK_LINK_COPIED_MARK_DURATION_MS);
   }
 
-  /** Shows the share glyph again at once, for example when the share icon hides. It does nothing without the mark. */
-  remove_copied_mark(): void {
-    if (this.copied_mark_timer === null) {
-      return;
+  /**
+   * Receives the link of the track that the share icon copies now, or null while the icon hides.
+   * When the copied mark is for another link, the share glyph shows again at once.
+   */
+  set_shown_track_link(shown_track_link: string | null): void {
+    if (this.copied_mark_track_link !== null && this.copied_mark_track_link !== shown_track_link) {
+      this.remove_copied_mark();
     }
+  }
+
+  private remove_copied_mark(): void {
     this.clear_copied_mark_timer();
+    this.copied_mark_track_link = null;
     this.options.on_copied_mark_change(false);
   }
 
