@@ -1,5 +1,6 @@
 /**
- * The round icons of the shelf: the settings icon, the spin and turn buttons, and the "+" that adds an album to the library.
+ * The round icons of the shelf: the settings icon, the spin and turn buttons, the "+" that adds an album to the library,
+ * and the share icon that copies a link to the current track.
  * The `.shelf_round_icon` class in styles.css gives each one its size, shape, colours and pressed state.
  * Each glyph is a 24-unit SVG with a stroke of 1.8 units and round ends.
  */
@@ -9,6 +10,21 @@ export const SHELF_ROUND_ICON_PLUS_GLYPH_SVG = `
   <svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true" fill="none" stroke="currentColor"
        stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
     <path d="M5 12h14M12 5v14"/>
+  </svg>`;
+
+/** A box with an arrow up out of it, on the share icon. A tap on it copies a link to the current track. */
+export const SHELF_ROUND_ICON_SHARE_GLYPH_SVG = `
+  <svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true" fill="none" stroke="currentColor"
+       stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M8.5 9.5H6.5v10.5h11V9.5h-2"/>
+    <path d="M12 3.5v11M8.5 7 12 3.5 15.5 7"/>
+  </svg>`;
+
+/** The tick that the share icon shows for a short time after it copied the link. */
+export const SHELF_ROUND_ICON_COPIED_GLYPH_SVG = `
+  <svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true" fill="none" stroke="currentColor"
+       stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M5 12.5 9.5 17 19 7.5"/>
   </svg>`;
 
 /**

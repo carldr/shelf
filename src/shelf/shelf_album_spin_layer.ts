@@ -7,10 +7,16 @@ import { choose_album_spine_and_label_css_colours } from "./shelf_spine_label";
 import type { VerticalScrollGestureGate } from "./vertical_scroll_gesture_gate";
 import {
   create_shelf_round_icon_button,
+  SHELF_ROUND_ICON_COPIED_GLYPH_SVG,
   SHELF_ROUND_ICON_PLUS_GLYPH_SVG,
+  SHELF_ROUND_ICON_SHARE_GLYPH_SVG,
   SHELF_SPINNER_GLYPH_SVG,
 } from "../views/shelf_round_icon";
+import type { ShelfNowPlayingStripState } from "../views/shelf_now_playing_strip";
+import { build_spotify_open_track_link } from "../spotify/spotify_open_track_link";
 import { shows_add_album_to_library_button } from "./shelf_add_album_to_library_button_visibility";
+import { shows_copy_track_link_button } from "./shelf_copy_track_link_button_visibility";
+import { ShelfTrackLinkClipboardCopy } from "./shelf_track_link_clipboard_copy";
 import { ShelfGuestAlbumLibrarySaveRequests } from "./shelf_guest_album_library_save_requests";
 import { choose_shelf_wheel_scroll_direction } from "./shelf_wheel_scroll_direction";
 import {
@@ -20,7 +26,10 @@ import {
 
 /** The turn from the cover to the back, and from the back to the cover, takes this long. */
 const ALBUM_SPIN_DURATION_MS = 400;
-/** The spin button sits this far in from the top left corner of the cover, and the "+" from the top right. */
+/**
+ * The spin button sits this far in from the top left corner of the cover, and the "+" from the top right.
+ * The share icon sits this far in from the top right too, or this far to the left of the "+" while the "+" shows.
+ */
 const SPIN_BUTTON_INSET = 8;
 /** A clockwise arrow, drawn with the stroke of the settings icon, so the two round buttons match. */
 const SPIN_BUTTON_ICON_SVG = `
@@ -43,15 +52,25 @@ export interface ShelfAlbumSpinLayerOptions {
    * In between, this layer draws the album, and the shelf must not move.
    */
   on_spinning_album_change: (spinning_album: SavedAlbum | null) => void;
-  /** Receives a vertical scroll over the spin button or the "+", which sit on the open cover. */
+  /** Receives a vertical scroll over the spin button, the "+" or the share icon, which sit on the open cover. */
   on_vertical_scroll_over_open_cover_button: (delta_y: number, saved_album: SavedAlbum) => void;
-  /** Receives a sideways wheel scroll over the spin button or the "+". `delta_mode` is the `WheelEvent.deltaMode`. */
+  /**
+   * Receives a sideways wheel scroll over the spin button, the "+" or the share icon.
+   * `delta_mode` is the `WheelEvent.deltaMode`.
+   */
   on_horizontal_wheel_scroll_over_open_cover_button: (delta_x: number, delta_mode: number) => void;
   /**
    * Asks Spotify to add the guest album to the library, after a tap on the "+". Resolves to whether Spotify added it.
    * The tap is no browse interaction.
    */
   on_add_album_to_library_click: (saved_album: SavedAlbum) => Promise<boolean>;
+  /**
+   * Writes the link to the current track to the clipboard from this window, after a tap on the share icon.
+   * Rejects when the write fails. The tap is no browse interaction.
+   */
+  write_text_to_clipboard: (clipboard_text: string) => Promise<void>;
+  /** Receives the error of a failed write of the link to the current track. */
+  on_copy_track_link_failed: (copy_error: unknown) => void;
   /** Shared with the shelf, so that one swipe acts once across the cover and its back. */
   vertical_scroll_gesture_gate: VerticalScrollGestureGate;
 }
@@ -73,10 +92,22 @@ export class ShelfAlbumSpinLayer {
     "Add the album to your library",
   );
   private readonly guest_album_library_save_requests = new ShelfGuestAlbumLibrarySaveRequests({
-    on_save_requests_change: () => this.update_spin_button_and_add_album_to_library_button(),
+    on_save_requests_change: () => this.update_open_cover_buttons(),
     set_timeout: (callback, delay_ms) => setTimeout(callback, delay_ms),
     clear_timeout: (timeout_handle) => clearTimeout(timeout_handle),
   });
+  /**
+   * The share icon at the top right of the settled open cover of the strip's album. A tap copies a link to the strip's track.
+   * It shows the tick for a short time after the copy.
+   */
+  private readonly copy_track_link_button = create_shelf_round_icon_button(
+    SHELF_ROUND_ICON_SHARE_GLYPH_SVG,
+    "Copy a link to the track",
+  );
+  private readonly track_link_clipboard_copy: ShelfTrackLinkClipboardCopy;
+  /** The album and the track of the now-playing strip, or null without a strip state. */
+  private now_playing_strip_track: Pick<ShelfNowPlayingStripState, "spotify_album_id" | "spotify_track_uri"> | null =
+    null;
   private settled_open_album: SettledOpenAlbum | null = null;
   private album_spin_state: AlbumSpinState = "showing_cover";
   private spin_stage: HTMLElement | null = null;
@@ -92,14 +123,29 @@ export class ShelfAlbumSpinLayer {
   private track_rows_by_spotify_track_id = new Map<string, HTMLElement>();
 
   constructor(private readonly options: ShelfAlbumSpinLayerOptions) {
+    this.track_link_clipboard_copy = new ShelfTrackLinkClipboardCopy({
+      write_text_to_clipboard: options.write_text_to_clipboard,
+      on_copied_mark_change: (shows_copied_mark) => {
+        this.copy_track_link_button.innerHTML = shows_copied_mark
+          ? SHELF_ROUND_ICON_COPIED_GLYPH_SVG
+          : SHELF_ROUND_ICON_SHARE_GLYPH_SVG;
+      },
+      on_copy_failed: options.on_copy_track_link_failed,
+      set_timeout: (callback, delay_ms) => setTimeout(callback, delay_ms),
+      clear_timeout: (timeout_handle) => clearTimeout(timeout_handle),
+    });
     this.spin_button.classList.add("shelf_album_spin_button");
     this.spin_button.hidden = true;
     this.spin_button.addEventListener("click", () => void this.turn_to_back());
     this.add_album_to_library_button.classList.add("shelf_album_add_to_library_button");
     this.add_album_to_library_button.hidden = true;
     this.add_album_to_library_button.addEventListener("click", () => this.add_settled_open_album_to_library());
+    this.copy_track_link_button.classList.add("shelf_album_copy_track_link_button");
+    this.copy_track_link_button.hidden = true;
+    // A `click` listener, because an Edge tap reaches the share icon only as `HTMLElement.click()`.
+    this.copy_track_link_button.addEventListener("click", () => this.copy_now_playing_track_link());
     // The buttons sit on the cover, so a scroll over one acts as one over the cover.
-    for (const open_cover_button of [this.spin_button, this.add_album_to_library_button]) {
+    for (const open_cover_button of [this.spin_button, this.add_album_to_library_button, this.copy_track_link_button]) {
       open_cover_button.addEventListener(
         "wheel",
         (wheel_event) => {
@@ -115,7 +161,7 @@ export class ShelfAlbumSpinLayer {
         { passive: false },
       );
     }
-    options.host_element.append(this.spin_button, this.add_album_to_library_button);
+    options.host_element.append(this.spin_button, this.add_album_to_library_button, this.copy_track_link_button);
   }
 
   /**
@@ -131,7 +177,7 @@ export class ShelfAlbumSpinLayer {
       this.spin_stage.style.left = `${settled_open_album.cover_left_x}px`;
       this.spin_stage.style.top = `${settled_open_album.cover_top_y}px`;
     }
-    this.update_spin_button_and_add_album_to_library_button();
+    this.update_open_cover_buttons();
   }
 
   /**
@@ -154,14 +200,26 @@ export class ShelfAlbumSpinLayer {
     }
   }
 
+  /** Receives each strip state of the window. The share icon shows on the strip's album, and copies a link to its track. */
+  set_now_playing_strip_state(strip_state: ShelfNowPlayingStripState | null): void {
+    this.now_playing_strip_track = strip_state
+      ? { spotify_album_id: strip_state.spotify_album_id, spotify_track_uri: strip_state.spotify_track_uri }
+      : null;
+    this.update_open_cover_buttons();
+  }
+
   /** Whether the open album has settled and can turn to its back now. */
   can_turn_to_back(): boolean {
     return this.settled_open_album !== null && this.spin_stage === null;
   }
 
-  /** Whether `node` is the spin button or the "+" on the open cover, or is in one of them. */
+  /** Whether `node` is the spin button, the "+" or the share icon on the open cover, or is in one of them. */
   is_in_open_cover_button(node: Node): boolean {
-    return this.spin_button.contains(node) || this.add_album_to_library_button.contains(node);
+    return (
+      this.spin_button.contains(node) ||
+      this.add_album_to_library_button.contains(node) ||
+      this.copy_track_link_button.contains(node)
+    );
   }
 
   /** Whether `node` is in the turned album. A case put back on the shelf does not count. */
@@ -205,7 +263,7 @@ export class ShelfAlbumSpinLayer {
     this.spin_box = null;
     this.track_rows_by_spotify_track_id.clear();
     this.album_spin_state = "showing_cover";
-    this.update_spin_button_and_add_album_to_library_button();
+    this.update_open_cover_buttons();
     this.options.on_spinning_album_change(null);
   }
 
@@ -221,6 +279,17 @@ export class ShelfAlbumSpinLayer {
     );
   }
 
+  /** Copies the link to the strip's track, while the share icon shows. */
+  private copy_now_playing_track_link(): void {
+    const track_link = this.now_playing_strip_track
+      ? build_spotify_open_track_link(this.now_playing_strip_track.spotify_track_uri)
+      : null;
+    if (this.copy_track_link_button.hidden || !track_link) {
+      return;
+    }
+    void this.track_link_clipboard_copy.copy_track_link(track_link);
+  }
+
   /** Shows the spinner in the "+" while its request runs, and else the plus. It changes the glyph only when the state changes. */
   private show_add_album_to_library_button_glyph(album_save_pending: boolean): void {
     if (this.add_album_to_library_button.getAttribute("aria-busy") === String(album_save_pending)) {
@@ -230,7 +299,8 @@ export class ShelfAlbumSpinLayer {
     this.add_album_to_library_button.innerHTML = album_save_pending ? SHELF_SPINNER_GLYPH_SVG : SHELF_ROUND_ICON_PLUS_GLYPH_SVG;
   }
 
-  private update_spin_button_and_add_album_to_library_button(): void {
+  /** Shows or hides the spin button, the "+" and the share icon, and places each one on the settled open cover. */
+  private update_open_cover_buttons(): void {
     const settled_open_album = this.settled_open_album;
     const settled_open_album_is_turned = this.spin_stage !== null;
     this.spin_button.hidden = !settled_open_album || settled_open_album_is_turned;
@@ -240,6 +310,14 @@ export class ShelfAlbumSpinLayer {
       settled_open_album_is_turned,
       settled_open_album_id !== null && this.guest_album_library_save_requests.is_save_succeeded(settled_open_album_id),
     );
+    this.copy_track_link_button.hidden = !shows_copy_track_link_button(
+      this.now_playing_strip_track,
+      settled_open_album_id,
+      settled_open_album_is_turned,
+    );
+    if (this.copy_track_link_button.hidden) {
+      this.track_link_clipboard_copy.remove_copied_mark();
+    }
     this.show_add_album_to_library_button_glyph(
       settled_open_album_id !== null && this.guest_album_library_save_requests.is_save_pending(settled_open_album_id),
     );
@@ -250,6 +328,12 @@ export class ShelfAlbumSpinLayer {
       this.add_album_to_library_button.style.left =
         `calc(${settled_open_album.cover_left_x + settled_open_album.cover_size - SPIN_BUTTON_INSET}px - var(--shelf_round_icon_size))`;
       this.add_album_to_library_button.style.top = `${settled_open_album.cover_top_y + SPIN_BUTTON_INSET}px`;
+      // While the "+" shows, the share icon sits the inset to the left of it. Else it takes the place of the "+".
+      const copy_track_link_button_right_x = this.add_album_to_library_button.hidden
+        ? `${settled_open_album.cover_left_x + settled_open_album.cover_size - SPIN_BUTTON_INSET}px`
+        : `${settled_open_album.cover_left_x + settled_open_album.cover_size - 2 * SPIN_BUTTON_INSET}px - var(--shelf_round_icon_size)`;
+      this.copy_track_link_button.style.left = `calc(${copy_track_link_button_right_x} - var(--shelf_round_icon_size))`;
+      this.copy_track_link_button.style.top = `${settled_open_album.cover_top_y + SPIN_BUTTON_INSET}px`;
     }
   }
 
@@ -271,7 +355,7 @@ export class ShelfAlbumSpinLayer {
     this.build_spin_stage(settled_open_album, cover_bitmap);
     cover_bitmap?.close();
     this.album_spin_state = "turning_to_back";
-    this.update_spin_button_and_add_album_to_library_button();
+    this.update_open_cover_buttons();
     this.options.on_spinning_album_change(saved_album);
     // One frame at the cover first, so the browser animates the turn instead of jumping to the back.
     requestAnimationFrame(() =>

@@ -57,6 +57,11 @@ export interface ShelfViewOptions {
    * Such a click is no browse interaction.
    */
   on_now_playing_playback_control_click: (playback_control_request_kind: ShelfNowPlayingPlaybackControlRequestKind) => void;
+  /**
+   * Writes the link to the current track to the clipboard from this window, after a click on the share icon
+   * on the open cover. Rejects when the write fails. A click on the share icon is no browse interaction.
+   */
+  write_text_to_clipboard: (clipboard_text: string) => Promise<void>;
   /** The album's stored tracks and a read of the rest from Spotify, or generated tracks in demo mode. */
   load_album_tracks: (saved_album: SavedAlbum) => AlbumTracksLoad;
   on_track_click: (saved_album: SavedAlbum, album_track: AlbumTrack) => void;
@@ -320,6 +325,11 @@ export async function create_shelf_view(container: HTMLElement, options: ShelfVi
     on_horizontal_wheel_scroll_over_open_cover_button: (delta_x, delta_mode) =>
       shelf_renderer.scroll_sideways_by_wheel(delta_x, delta_mode),
     on_add_album_to_library_click: options.on_add_guest_album_to_library,
+    write_text_to_clipboard: options.write_text_to_clipboard,
+    on_copy_track_link_failed: (copy_error) => {
+      console.warn("Shelf could not copy the link to the track", copy_error);
+      show_message("Shelf could not copy the link.");
+    },
     vertical_scroll_gesture_gate,
     // While the album turns or shows its back, the layer draws it and the shelf stays still.
     on_spinning_album_change: (spinning_album) => {
@@ -421,7 +431,7 @@ export async function create_shelf_view(container: HTMLElement, options: ShelfVi
         }
         return;
       }
-      // The spin button and the "+" sit on the open cover, so a swipe over one acts as one over the cover.
+      // The spin button, the "+" and the share icon sit on the open cover, so a swipe over one acts as one over the cover.
       if (swiped_element !== shelf_renderer.canvas && !album_spin_layer.is_in_open_cover_button(swiped_element)) {
         return;
       }
@@ -473,6 +483,7 @@ export async function create_shelf_view(container: HTMLElement, options: ShelfVi
     set_now_playing_track: (spotify_track_id) => album_spin_layer.set_now_playing_track(spotify_track_id),
     show_now_playing_strip(strip_state) {
       now_playing_strip_state = strip_state;
+      album_spin_layer.set_now_playing_strip_state(strip_state);
       if (window_shown) {
         now_playing_strip.show_strip_state(strip_state);
       }

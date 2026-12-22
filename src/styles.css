@@ -582,8 +582,12 @@ svg.shelf_spinner_glyph {
   left: 8px;
 }
 
-/* The "+" sits 8px in from the top right of the open cover. The spin layer places it. */
-.shelf_album_add_to_library_button {
+/*
+ * The "+" sits 8px in from the top right of the open cover. The share icon sits 8px to the left of the "+",
+ * or in its place while the "+" hides. The spin layer places both.
+ */
+.shelf_album_add_to_library_button,
+.shelf_album_copy_track_link_button {
   position: absolute;
   z-index: 1;
 }

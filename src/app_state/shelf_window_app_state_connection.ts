@@ -1,6 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { emitTo } from "@tauri-apps/api/event";
 import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
+import { writeText } from "@tauri-apps/plugin-clipboard-manager";
 import { draw_demo_album_cover_bitmap } from "../demo/demo_album_cover";
 import { generate_demo_album_tracks } from "../demo/demo_album_tracks";
 import {
@@ -166,6 +167,8 @@ export function create_shelf_window_shelf_view_options(parameters: ShelfWindowSh
         request_kind: "save_guest_album",
         spotify_album_id: saved_album.spotify_album_id,
       }),
+    // The window that was tapped writes the link itself. The `shelf_windows` capability allows it.
+    write_text_to_clipboard: (clipboard_text) => writeText(clipboard_text),
     load_album_tracks: (saved_album) =>
       load_album_tracks(saved_album, is_demo_mode_enabled(), shelf_app_state_request_client),
     on_track_click: (saved_album, album_track) => {
