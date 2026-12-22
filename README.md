@@ -274,6 +274,7 @@ src/                                   TypeScript frontend
     shelf_add_album_to_library_button_visibility.ts  When the "+" shows on the open cover
     shelf_guest_album_library_save_requests.ts  The guests whose "+" this window tapped: a spinner until Spotify answers, then hidden or shown again
     shelf_copy_track_link_button_visibility.ts  When the share icon shows on the open cover
+    shelf_copy_track_link_button_appearance.ts  The share icon's glyph and label, with and without the tick
     shelf_track_link_clipboard_copy.ts  Writes the link to the current track to the clipboard, and shows the tick for 1.5 seconds
     shelf_now_playing_follow.ts        When the popup shelf and the XENEON EDGE shelf move to the now-playing album
     shelf_edge_touch_gesture_recogniser.ts  Turns XENEON EDGE touches into taps, drags, flicks and swipes

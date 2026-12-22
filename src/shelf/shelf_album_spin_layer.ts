@@ -7,15 +7,14 @@ import { choose_album_spine_and_label_css_colours } from "./shelf_spine_label";
 import type { VerticalScrollGestureGate } from "./vertical_scroll_gesture_gate";
 import {
   create_shelf_round_icon_button,
-  SHELF_ROUND_ICON_COPIED_GLYPH_SVG,
   SHELF_ROUND_ICON_PLUS_GLYPH_SVG,
-  SHELF_ROUND_ICON_SHARE_GLYPH_SVG,
   SHELF_SPINNER_GLYPH_SVG,
 } from "../views/shelf_round_icon";
 import type { ShelfNowPlayingStripState } from "../views/shelf_now_playing_strip";
 import { build_spotify_open_track_link } from "../spotify/spotify_open_track_link";
 import { shows_add_album_to_library_button } from "./shelf_add_album_to_library_button_visibility";
 import { shows_copy_track_link_button } from "./shelf_copy_track_link_button_visibility";
+import { choose_copy_track_link_button_appearance } from "./shelf_copy_track_link_button_appearance";
 import { ShelfTrackLinkClipboardCopy } from "./shelf_track_link_clipboard_copy";
 import { ShelfGuestAlbumLibrarySaveRequests } from "./shelf_guest_album_library_save_requests";
 import { choose_shelf_wheel_scroll_direction } from "./shelf_wheel_scroll_direction";
@@ -101,8 +100,8 @@ export class ShelfAlbumSpinLayer {
    * It shows the tick for a short time after the copy.
    */
   private readonly copy_track_link_button = create_shelf_round_icon_button(
-    SHELF_ROUND_ICON_SHARE_GLYPH_SVG,
-    "Copy a link to the track",
+    choose_copy_track_link_button_appearance(false).glyph_svg,
+    choose_copy_track_link_button_appearance(false).accessible_label,
   );
   private readonly track_link_clipboard_copy: ShelfTrackLinkClipboardCopy;
   /** The album and the track of the now-playing strip, or null without a strip state. */
@@ -126,9 +125,10 @@ export class ShelfAlbumSpinLayer {
     this.track_link_clipboard_copy = new ShelfTrackLinkClipboardCopy({
       write_text_to_clipboard: options.write_text_to_clipboard,
       on_copied_mark_change: (shows_copied_mark) => {
-        this.copy_track_link_button.innerHTML = shows_copied_mark
-          ? SHELF_ROUND_ICON_COPIED_GLYPH_SVG
-          : SHELF_ROUND_ICON_SHARE_GLYPH_SVG;
+        const { glyph_svg, accessible_label } = choose_copy_track_link_button_appearance(shows_copied_mark);
+        this.copy_track_link_button.innerHTML = glyph_svg;
+        this.copy_track_link_button.title = accessible_label;
+        this.copy_track_link_button.setAttribute("aria-label", accessible_label);
       },
       on_copy_failed: options.on_copy_track_link_failed,
       set_timeout: (callback, delay_ms) => setTimeout(callback, delay_ms),
