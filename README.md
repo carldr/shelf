@@ -93,7 +93,7 @@ A click on the strip outside its buttons acts as a click on the album, so it doe
 A round share icon at the top right of the open cover copies a link to the current track, playing or paused, to the clipboard.
 It shows only on the album of the now-playing strip, so the link is always to the track on the strip. While the "+" shows, the share icon sits to its left.
 It hides for a track without a Spotify track link, such as a local file or a podcast episode.
-After a click or a tap, the icon shows a tick for 1.5 seconds. If Shelf cannot write the link, the shelf shows "Shelf could not copy the link."
+After a click or a tap, the icon shows a tick for 1.5 seconds, or until the track changes. If Shelf cannot write the link, the shelf shows "Shelf could not copy the link."
 
 When Spotify asks Shelf to wait because Shelf sent too many requests, the shelf dims, and a panel in the middle shows "Shelf can't use Spotify until 14:05".
 Under it, the panel says "Spotify asked Shelf to wait, because Shelf sent it too many requests. You can still play music in the Spotify app." and shows the time left, such as "32 min left". The time left goes down each minute.
